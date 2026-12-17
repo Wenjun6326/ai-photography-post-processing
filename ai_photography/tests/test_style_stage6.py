@@ -241,7 +241,16 @@ class LookPresetTests(unittest.TestCase):
         presets = list_looks()
         self.assertEqual(
             look_names(),
-            ("natural", "vivid", "rich", "golden", "cinematic", "airy", "dramatic"),
+            (
+                "natural",
+                "vivid",
+                "rich",
+                "golden",
+                "cinematic",
+                "airy",
+                "dramatic",
+                "filmic",
+            ),
         )
         self.assertEqual(tuple(preset.name for preset in presets), look_names())
         for preset in presets:
@@ -291,57 +300,135 @@ class LookPresetTests(unittest.TestCase):
         with self.assertRaises(AdjustmentError):
             LookPreset(name="custom", display_name="", description="x")
         with self.assertRaises(AdjustmentError):
-            LookPreset(name="custom", display_name="x", description="x", saturation=2.0)
+            LookPreset(name="custom", display_name="x", description="x", vibrance=2.0)
+        with self.assertRaises(AdjustmentError):
+            LookPreset(name="custom", display_name="x", description="x", filmic_contrast=2.0)
 
     def test_build_look_adjustments_scaling_and_preferences(self) -> None:
+        # 第七阶段：预设先用胶片柔调 + OKLab 自然饱和度，而不是硬对比 / 普通饱和度
         natural = build_look_adjustments("natural")
         self.assertEqual(
             [op.type_name for op in natural],
-            ["exposure", "highlights_shadows", "contrast", "soft_glow"],
+            ["filmic_tone", "vibrance", "soft_glow"],
         )
         by_type = {op.type_name: op.to_dict()["params"] for op in natural}
-        self.assertAlmostEqual(by_type["exposure"]["exposure_ev"], 0.01)
-        self.assertAlmostEqual(by_type["contrast"]["amount"], 0.03)
-        self.assertAlmostEqual(by_type["soft_glow"]["strength"], 0.05)
+        self.assertAlmostEqual(by_type["filmic_tone"]["strength"], 0.8)
+        self.assertAlmostEqual(by_type["filmic_tone"]["black_lift"], 0.018)
+        self.assertAlmostEqual(by_type["filmic_tone"]["shadow_lift"], 0.22)
+        self.assertAlmostEqual(by_type["filmic_tone"]["highlight_rolloff"], 0.40)
+        self.assertAlmostEqual(by_type["filmic_tone"]["contrast"], 0.08)
+        self.assertAlmostEqual(by_type["filmic_tone"]["highlight_desaturation"], 0.15)
+        self.assertAlmostEqual(by_type["vibrance"]["amount"], 0.12)
+        self.assertAlmostEqual(by_type["vibrance"]["warm_protection"], 0.65)
+        self.assertAlmostEqual(by_type["soft_glow"]["strength"], 0.035)
         self.assertEqual(build_look_adjustments("natural", strength=0.0), ())
-        half = {op.type_name: op.to_dict()["params"] for op in build_look_adjustments("natural", strength=0.5)}
-        self.assertAlmostEqual(half["contrast"]["amount"], 0.015)
-        self.assertAlmostEqual(half["soft_glow"]["strength"], 0.025)
+
+        half = {
+            op.type_name: op.to_dict()["params"]
+            for op in build_look_adjustments("natural", strength=0.5)
+        }
+        self.assertAlmostEqual(half["filmic_tone"]["strength"], 0.4)
+        self.assertAlmostEqual(half["filmic_tone"]["contrast"], 0.04)
+        self.assertAlmostEqual(half["vibrance"]["amount"], 0.06)
+        self.assertAlmostEqual(half["soft_glow"]["strength"], 0.0175)
 
         preference = StylePreference(
             saturation=0.2, contrast=0.1, warmth=0.2, glow=0.2, foliage=0.2, sunlight=0.2
         )
-        tuned = {op.type_name: op.to_dict()["params"] for op in build_look_adjustments("natural", preference=preference)}
-        self.assertAlmostEqual(tuned["saturation"]["amount"], 0.2)
-        self.assertAlmostEqual(tuned["contrast"]["amount"], 0.13)
+        tuned_ops = build_look_adjustments("natural", preference=preference)
+        tuned = {op.type_name: op.to_dict()["params"] for op in tuned_ops}
+        self.assertEqual(
+            [op.type_name for op in tuned_ops],
+            ["white_balance", "filmic_tone", "vibrance", "foliage", "sunlight", "soft_glow"],
+        )
         self.assertAlmostEqual(tuned["white_balance"]["temperature"], 0.2)
-        self.assertAlmostEqual(tuned["soft_glow"]["strength"], 0.25)
+        self.assertAlmostEqual(tuned["filmic_tone"]["contrast"], 0.18)
+        self.assertAlmostEqual(tuned["vibrance"]["amount"], 0.32)
         self.assertAlmostEqual(tuned["foliage"]["strength"], 0.2)
         self.assertAlmostEqual(tuned["sunlight"]["strength"], 0.2)
         self.assertEqual(tuned["sunlight"]["center_x"], 0.72)
         self.assertEqual(tuned["sunlight"]["center_y"], 0.22)
+        self.assertAlmostEqual(tuned["soft_glow"]["strength"], 0.235)
 
-        # 负偏好可以抵消节点（natural contrast=0.03 - 0.03 => 省略）
-        reduced = {op.type_name: op.to_dict()["params"] for op in build_look_adjustments("natural", preference=StylePreference(contrast=-0.03))}
-        self.assertNotIn("contrast", reduced)
+        # 负的对比偏好直接降低 filmic 对比，而不是移除 / 压死阴影
+        reduced = {
+            op.type_name: op.to_dict()["params"]
+            for op in build_look_adjustments("natural", preference=StylePreference(contrast=-0.08))
+        }
+        self.assertAlmostEqual(reduced["filmic_tone"]["contrast"], 0.0)
+        self.assertIn("filmic_tone", reduced)
+        # 负的饱和偏好把自然饱和度降为负值（降低彩度），节点仍存在
+        muted = {
+            op.type_name: op.to_dict()["params"]
+            for op in build_look_adjustments("natural", preference=StylePreference(saturation=-0.2))
+        }
+        self.assertAlmostEqual(muted["vibrance"]["amount"], -0.08)
 
-        golden = {op.type_name: op.to_dict()["params"] for op in build_look_adjustments("golden")}
+        golden_ops = build_look_adjustments("golden")
+        golden = {op.type_name: op.to_dict()["params"] for op in golden_ops}
+        self.assertEqual(
+            [op.type_name for op in golden_ops],
+            [
+                "white_balance",
+                "filmic_tone",
+                "vibrance",
+                "foliage",
+                "golden_hour",
+                "sunlight",
+                "soft_glow",
+            ],
+        )
         self.assertIn("golden_hour", golden)
         self.assertIn("sunlight", golden)
         self.assertIn("foliage", golden)
         self.assertGreater(golden["sunlight"]["strength"], 0.2)
+        self.assertLess(golden["sunlight"]["strength"], 0.36)  # 比第六阶段更克制、更柔和
+        self.assertAlmostEqual(golden["filmic_tone"]["black_lift"], 0.018)
+        self.assertGreater(golden["filmic_tone"]["shadow_lift"], 0.2)
+        self.assertGreater(golden["filmic_tone"]["highlight_rolloff"], 0.4)
+
         vivid = {op.type_name for op in build_look_adjustments("vivid")}
+        self.assertIn("filmic_tone", vivid)
+        self.assertIn("vibrance", vivid)
         self.assertIn("foliage", vivid)
         rich = {op.type_name for op in build_look_adjustments("rich")}
+        self.assertIn("filmic_tone", rich)
+        self.assertIn("vibrance", rich)
         self.assertIn("foliage", rich)
-        dramatic = {op.type_name: op.to_dict()["params"] for op in build_look_adjustments("dramatic")}
+        filmic = {op.type_name for op in build_look_adjustments("filmic")}
+        self.assertIn("filmic_tone", filmic)
+        self.assertIn("vibrance", filmic)
+        self.assertIn("soft_glow", filmic)
+
+        dramatic = {
+            op.type_name: op.to_dict()["params"]
+            for op in build_look_adjustments("dramatic")
+        }
         natural_map = {op.type_name: op.to_dict()["params"] for op in natural}
-        self.assertGreater(dramatic["contrast"]["amount"], natural_map["contrast"]["amount"])
-        self.assertGreater(dramatic["saturation"]["amount"], 0.0)
+        self.assertGreater(
+            dramatic["filmic_tone"]["contrast"], natural_map["filmic_tone"]["contrast"]
+        )
+        self.assertGreater(dramatic["vibrance"]["amount"], 0.0)
+        self.assertGreater(dramatic["filmic_tone"]["black_lift"], 0.0)
+        # 旧版第六阶段式的硬对比 / 负阴影 / 普通饱和度不应再出现在预设里
+        all_preset_types = {
+            op.type_name
+            for look in look_names()
+            for op in build_look_adjustments(look)
+        }
+        self.assertNotIn("contrast", all_preset_types)
+        self.assertNotIn("highlights_shadows", all_preset_types)
+        self.assertNotIn("saturation", all_preset_types)
+        self.assertIn("filmic_tone", all_preset_types)
+        self.assertIn("vibrance", all_preset_types)
 
         # 力度上限与非法参数
-        bold = {op.type_name: op.to_dict()["params"] for op in build_look_adjustments("dramatic", strength=1.5)}
-        self.assertLessEqual(abs(bold["contrast"]["amount"]), 1.0)
+        bold = {
+            op.type_name: op.to_dict()["params"]
+            for op in build_look_adjustments("dramatic", strength=1.5)
+        }
+        self.assertLessEqual(bold["filmic_tone"]["strength"], 1.0)
+        self.assertLessEqual(abs(bold["filmic_tone"]["contrast"]), 0.8)
         self.assertLessEqual(bold["sunlight"]["strength"], 1.0)
         for kwargs in (
             {"look": "unknown"},
@@ -358,11 +445,9 @@ class LookPresetTests(unittest.TestCase):
         preference = StylePreference(saturation=0.1, contrast=0.05)
         node_ids = apply_look(editor, "golden", strength=0.8, preference=preference)
         expected_types = [
-            "exposure",
-            "highlights_shadows",
             "white_balance",
-            "contrast",
-            "saturation",
+            "filmic_tone",
+            "vibrance",
             "foliage",
             "golden_hour",
             "sunlight",
@@ -421,11 +506,9 @@ class LookPresetTests(unittest.TestCase):
             self.assertEqual(
                 node_types,
                 [
-                    "exposure",
-                    "highlights_shadows",
                     "white_balance",
-                    "contrast",
-                    "saturation",
+                    "filmic_tone",
+                    "vibrance",
                     "foliage",
                     "golden_hour",
                     "sunlight",
@@ -450,10 +533,19 @@ class AgentStyleToolTests(unittest.TestCase):
 
         listed = toolbox.execute("list_looks")
         self.assertTrue(listed.ok)
-        self.assertEqual(len(listed.result["looks"]), 7)
+        self.assertEqual(len(listed.result["looks"]), 8)
         self.assertEqual(
             [item["name"] for item in listed.result["looks"]],
-            ["natural", "vivid", "rich", "golden", "cinematic", "airy", "dramatic"],
+            [
+                "natural",
+                "vivid",
+                "rich",
+                "golden",
+                "cinematic",
+                "airy",
+                "dramatic",
+                "filmic",
+            ],
         )
         self.assertEqual(
             listed.result["preference"]["fields"],
@@ -479,26 +571,24 @@ class AgentStyleToolTests(unittest.TestCase):
         self.assertEqual(
             [item["type"] for item in applied.result["operations"]],
             [
-                "exposure",
-                "highlights_shadows",
                 "white_balance",
-                "contrast",
-                "saturation",
+                "filmic_tone",
+                "vibrance",
                 "foliage",
                 "golden_hour",
                 "sunlight",
                 "soft_glow",
             ],
         )
-        self.assertEqual(len(applied.result["node_ids"]), 9)
-        self.assertEqual(applied.result["audit_length"], 9)
+        self.assertEqual(len(applied.result["node_ids"]), 7)
+        self.assertEqual(applied.result["audit_length"], 7)
         self.assertEqual([node.adjustment.type_name for node in editor.nodes], [item["type"] for item in applied.result["operations"]])
 
         zero = toolbox.execute("apply_look", {"look": "natural", "strength": 0.0})
         self.assertTrue(zero.ok)
         self.assertEqual(zero.result["node_ids"], [])
         self.assertEqual(zero.result["operations"], [])
-        self.assertEqual(len(editor.nodes), 9)
+        self.assertEqual(len(editor.nodes), 7)
 
         for arguments in (
             {"look": "unknown"},

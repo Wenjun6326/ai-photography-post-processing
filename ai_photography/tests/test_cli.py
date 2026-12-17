@@ -464,17 +464,27 @@ class CliTests(unittest.TestCase):
         looks = json.loads(stdout)
         self.assertEqual(
             [item["name"] for item in looks["looks"]],
-            ["natural", "vivid", "rich", "golden", "cinematic", "airy", "dramatic"],
+            [
+                "natural",
+                "vivid",
+                "rich",
+                "golden",
+                "cinematic",
+                "airy",
+                "dramatic",
+                "filmic",
+            ],
         )
-        self.assertEqual(len(looks["looks"]), 7)
+        self.assertEqual(len(looks["looks"]), 8)
         self.assertEqual(
             looks["preference"]["fields"],
             ["saturation", "contrast", "warmth", "glow", "foliage", "sunlight"],
         )
         code, stdout, stderr = self._run(["looks"])
         self.assertEqual(code, 0, msg=stderr)
-        self.assertIn("可用风格预设（7 个", stdout)
+        self.assertIn("可用风格预设（8 个", stdout)
         self.assertIn("golden（暖阳）", stdout)
+        self.assertIn("filmic（胶片柔调）", stdout)
 
         output = self.root / "style_out.jpg"
         dataset_dir = self.root / "style_training"
@@ -528,8 +538,17 @@ class CliTests(unittest.TestCase):
         self.assertEqual(sample.feedback.rating, 4)
         self.assertEqual(sample.feedback.tags, ("bold", "style"))
         node_types = [node.type for node in sample.nodes]
-        for type_name in ("contrast", "saturation", "foliage", "golden_hour", "soft_glow", "sky_tone"):
+        for type_name in (
+            "filmic_tone",
+            "vibrance",
+            "foliage",
+            "golden_hour",
+            "soft_glow",
+            "sky_tone",
+        ):
             self.assertIn(type_name, node_types)
+        self.assertNotIn("contrast", node_types)
+        self.assertNotIn("saturation", node_types)
         self.assertEqual(len(sample.masks), 1)
         self.assertTrue((dataset_dir / "samples.jsonl").is_file())
 

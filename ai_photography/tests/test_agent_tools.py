@@ -17,6 +17,7 @@ from ai_photography import (
     CurvesAdjustment,
     Editor,
     ExposureAdjustment,
+    FilmicToneEffect,
     FoliageEffect,
     GoldenHourEffect,
     HighlightsShadowsAdjustment,
@@ -39,6 +40,7 @@ from ai_photography import (
     ToolSpec,
     ToolValidationError,
     TrainingDataset,
+    VibranceAdjustment,
     WhiteBalanceAdjustment,
     available_adjustments,
     build_adjustment,
@@ -487,7 +489,7 @@ class CatalogAndMaskTests(unittest.TestCase):
         catalog = operation_catalog()
         by_type = {spec.type_name: spec for spec in catalog}
         self.assertEqual(set(by_type), set(available_adjustments()))
-        self.assertEqual(len(catalog), 14)
+        self.assertEqual(len(catalog), 16)
         self.assertEqual(len(by_type), len(catalog))
 
         instances = [
@@ -496,6 +498,7 @@ class CatalogAndMaskTests(unittest.TestCase):
             HighlightsShadowsAdjustment(),
             WhiteBalanceAdjustment(),
             SaturationAdjustment(),
+            VibranceAdjustment(),
             CurvesAdjustment(),
             HSLAdjustment(),
             AerialPerspectiveEffect(),
@@ -505,6 +508,7 @@ class CatalogAndMaskTests(unittest.TestCase):
             SunlightEffect(),
             SkyToneEffect(),
             FoliageEffect(),
+            FilmicToneEffect(),
         ]
         for instance in instances:
             with self.subTest(type_name=instance.type_name):
@@ -726,7 +730,7 @@ class AgentToolboxTests(unittest.TestCase):
 
         ops = self.toolbox.execute("list_operations")
         self.assertTrue(ops.ok)
-        self.assertEqual(len(ops.result["operations"]), 14)
+        self.assertEqual(len(ops.result["operations"]), 16)
         self.assertEqual(
             [item["kind"] for item in ops.result["mask_kinds"]],
             ["rectangular", "linear_gradient", "radial_gradient", "polygon", "brush"],

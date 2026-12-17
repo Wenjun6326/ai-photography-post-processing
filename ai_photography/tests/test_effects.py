@@ -19,6 +19,7 @@ from ai_photography import (
 )
 from ai_photography.effects import (
     AerialPerspectiveEffect,
+    FilmicToneEffect,
     FoliageEffect,
     GoldenHourEffect,
     MistEffect,
@@ -36,6 +37,7 @@ class EffectRegistryTests(unittest.TestCase):
             available_effects(),
             (
                 "aerial_perspective",
+                "filmic_tone",
                 "foliage",
                 "golden_hour",
                 "mist",
@@ -54,11 +56,12 @@ class EffectRegistryTests(unittest.TestCase):
             SunlightEffect,
             SkyToneEffect,
             FoliageEffect,
+            FilmicToneEffect,
         ):
             effect = effect_cls()
             self.assertIsInstance(effect, VisualEffect)
             self.assertEqual(effect.category, "effect")
-            self.assertIn(effect.effect_family, {"atmosphere", "light", "color"})
+            self.assertIn(effect.effect_family, {"atmosphere", "light", "color", "tone"})
 
     def test_effects_json_round_trip(self) -> None:
         effects = [

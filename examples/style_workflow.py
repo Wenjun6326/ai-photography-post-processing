@@ -1,16 +1,18 @@
-"""第六阶段示例：更鲜明但真实的风格预设、偏好覆盖与天空调色。
+"""第六 / 七阶段示例：柔和写实的风格预设、偏好覆盖与天空调色。
 
 演示内容：
 
 1. 读取照片并做基础分析（不修改原图）；
-2. 用一个风格预设（自然 / 鲜明 / 浓郁 / 暖阳 / 电影 / 通透 / 戏剧）+ 力度 + 个人偏好
-   （饱和度 / 对比度 / 暖度 / 光晕 / 植被 / 阳光）生成一组普通编辑节点；
+2. 用一个风格预设（自然 / 鲜明 / 浓郁 / 暖阳 / 电影 / 通透 / 戏剧 / 胶片柔调）+ 力度 +
+   个人偏好（自然饱和度 / 柔和对比 / 暖度 / 光晕 / 植被 / 阳光）生成一组普通编辑节点；
+   第七阶段起，预设以胶片柔调 + OKLab 自然饱和度为基础，避免死黑与油腻；
 3. 可选叠加天空色调（用线性渐变天空蒙版限制在画面上方，不替换云层或生成天空）；
 4. 导出成片、对比前后启发式统计；可选把当前编辑记录为训练样本（只记录，不训练）。
 
 用法::
 
     python -m examples.style_workflow 输入照片.jpg 成片.jpg --look golden
+    python -m examples.style_workflow 输入照片.jpg 成片.jpg --look filmic
     python -m examples.style_workflow 输入照片.jpg 成片.jpg --look rich \\
         --strength 1.1 --saturation-bias 0.12 --contrast-bias 0.08
     python -m examples.style_workflow examples/output/demo_synthetic_source.jpg \\
@@ -18,7 +20,8 @@
         --dataset-dir build/style_training --rating 4 --tags golden,sky --split train
 
 注意：本示例不调用 LLM、不做审美学习、不训练模型；太阳是程序化光照，天空是已有像素
-的色调处理，植被是已有绿色的选择性增强；不新增 / 替换物体，不生成式重绘。
+的色调处理，植被是已有绿色的选择性增强，胶片柔调 / 自然饱和度只改影调与色彩；不新增 /
+替换物体，不生成式重绘。感知柔化不是训练出的审美模型，依据见 docs/research/perceptual-soft-looks.md。
 """
 
 from __future__ import annotations
@@ -153,15 +156,15 @@ def run_style_workflow(
 
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="第六阶段示例：风格预设 + 用户偏好 + 可选天空调色（非生成式、不训练模型）"
+        description="第六 / 七阶段示例：柔和写实风格预设 + 用户偏好 + 可选天空调色（非生成式、不训练模型）"
     )
     parser.add_argument("input", help="输入照片路径（只读使用）")
     parser.add_argument("output", help="成片输出路径（不能与输入相同）")
     parser.add_argument("--look", choices=look_names(), default="golden", help="风格预设，默认 golden")
     parser.add_argument("--strength", type=float, default=1.0, help="整体力度 [0, 1.5]，默认 1.0")
     for flag, label in (
-        ("saturation", "饱和度"),
-        ("contrast", "对比度"),
+        ("saturation", "自然饱和度"),
+        ("contrast", "胶片柔调中段对比"),
         ("warmth", "暖度"),
         ("glow", "光晕"),
         ("foliage", "植被"),

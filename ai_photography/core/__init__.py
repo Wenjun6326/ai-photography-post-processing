@@ -3,6 +3,13 @@
 from .colorspace import linear_to_srgb, srgb_to_linear
 from .editor import Editor, EditorError, NodeNotFoundError
 from .history import History, HistoryEntry
+from .oklab import (
+    compress_linear_rgb_to_srgb_gamut,
+    oklab_to_linear_rgb,
+    oklab_to_rgb,
+    oklch_to_oklab,
+    rgb_to_oklab,
+)
 from .image import (
     ImageData,
     ImageIOError,
@@ -30,8 +37,13 @@ __all__ = [
     "PipelineError",
     "SourceOverwriteError",
     "UnsupportedImageFormatError",
+    "compress_linear_rgb_to_srgb_gamut",
     "linear_to_srgb",
     "load_image",
+    "oklab_to_linear_rgb",
+    "oklab_to_rgb",
+    "oklch_to_oklab",
+    "rgb_to_oklab",
     "save_image",
     "srgb_to_linear",
 ]
