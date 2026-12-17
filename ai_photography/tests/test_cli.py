@@ -8,10 +8,25 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from ai_photography import load_image, save_image
+import numpy as np
+
+from ai_photography import (
+    ContrastAdjustment,
+    CurvesAdjustment,
+    Editor,
+    ExposureAdjustment,
+    HighlightsShadowsAdjustment,
+    HSLAdjustment,
+    MaskManager,
+    SaturationAdjustment,
+    WhiteBalanceAdjustment,
+    load_image,
+    save_image,
+)
 from ai_photography.tests._helpers import make_image
 from examples.basic_adjustments import adjust_photo
-from main import main as cli_main
+from examples.local_adjustments import edit_with_sky_mask
+from main import _parse_curve_points, main as cli_main
 
 
 class CliTests(unittest.TestCase):
@@ -92,10 +107,110 @@ class CliTests(unittest.TestCase):
         self.assertTrue(edited.is_file())
         self.assertIn("合成演示", stdout)
         self.assertIn("原图保护检查通过", stdout)
+        self.assertIn("白平衡", stdout)
+        self.assertIn("高光与阴影", stdout)
+        self.assertIn("曲线", stdout)
+        self.assertIn("HSL", stdout)
+        self.assertIn("局部调整", stdout)
+        self.assertIn("天空渐变", stdout)
         source_image = load_image(source)
         edited_image = load_image(edited)
         self.assertEqual((source_image.width, source_image.height), (160, 120))
         self.assertEqual((edited_image.width, edited_image.height), (160, 120))
+        # 演示应产生可见的像素变化，而不是只跑通命令
+        source_pixels = np.asarray(source_image.pixels)
+        edited_pixels = np.asarray(edited_image.pixels)
+        self.assertGreater(float(np.mean(np.abs(edited_pixels - source_pixels))), 0.005)
+
+    def test_edit_command_supports_stage2_adjustments(self) -> None:
+        destination = self.root / "stage2.png"
+        curve_text = "0:0,0.25:0.2,0.75:0.8,1:1"
+        code, stdout, stderr = self._run(
+            [
+                "edit",
+                str(self.source),
+                str(destination),
+                "--exposure",
+                "0.2",
+                "--contrast",
+                "0.1",
+                "--saturation",
+                "0.05",
+                "--temperature",
+                "0.2",
+                "--tint",
+                "0.05",
+                "--highlights",
+                "-0.2",
+                "--shadows",
+                "0.15",
+                "--hsl-hue",
+                "8",
+                "--hsl-saturation",
+                "0.1",
+                "--hsl-lightness",
+                "-0.05",
+                "--hsl-range",
+                "blue",
+                "--curve",
+                curve_text,
+            ]
+        )
+
+        self.assertEqual(code, 0, msg=stderr)
+        self.assertEqual(stderr, "")
+        self.assertIn("白平衡", stdout)
+        self.assertIn("高光与阴影", stdout)
+        self.assertIn("HSL", stdout)
+        self.assertIn("曲线", stdout)
+        self.assertTrue(destination.is_file())
+        self.assertEqual(self.source.read_bytes(), self.original_bytes)
+
+        # CLI 生成的成片应与等价 Python API 的渲染结果一致
+        reference = Editor(load_image(self.source))
+        reference.add_adjustment(ExposureAdjustment(exposure_ev=0.2))
+        reference.add_adjustment(ContrastAdjustment(amount=0.1))
+        reference.add_adjustment(SaturationAdjustment(amount=0.05))
+        reference.add_adjustment(WhiteBalanceAdjustment(temperature=0.2, tint=0.05))
+        reference.add_adjustment(HighlightsShadowsAdjustment(highlights=-0.2, shadows=0.15))
+        reference.add_adjustment(
+            HSLAdjustment(
+                hue_shift=8.0,
+                saturation=0.1,
+                lightness=-0.05,
+                color_range="blue",
+            )
+        )
+        reference.add_adjustment(CurvesAdjustment(master=_parse_curve_points(curve_text)))
+        expected = np.rint(reference.render().pixels * 255.0) / 255.0
+        exported = load_image(destination)
+        np.testing.assert_allclose(exported.pixels, expected, atol=1e-6)
+
+    def test_curve_argument_parsing(self) -> None:
+        self.assertEqual(
+            _parse_curve_points("0:0, 0.5:0.6, 1:1"),
+            ((0.0, 0.0), (0.5, 0.6), (1.0, 1.0)),
+        )
+        self.assertEqual(_parse_curve_points("0.5:0.7"), ((0.0, 0.0), (0.5, 0.7), (1.0, 1.0)))
+        for invalid in ("", "0:0,0.5", "0:0,abc:0.5", "0:0,1:2", "0:0,0.5:0.6,1:1,0.5:0.4"):
+            with self.subTest(value=invalid):
+                with self.assertRaises(Exception) as context:
+                    _parse_curve_points(invalid)
+                self.assertIn("ArgumentTypeError", type(context.exception).__name__)
+
+    def test_edit_command_reports_invalid_stage2_parameters(self) -> None:
+        destination = self.root / "bad.png"
+        for flag, value, expected_text in (
+            ("--temperature", "2.0", "temperature"),
+            ("--highlights", "-2.0", "highlights"),
+            ("--hsl-hue", "200", "hue_shift"),
+        ):
+            with self.subTest(flag=flag):
+                code, stdout, stderr = self._run(["edit", str(self.source), str(destination), flag, value])
+                self.assertEqual(code, 1)
+                self.assertEqual(stdout, "")
+                self.assertIn(expected_text, stderr)
+                self.assertFalse(destination.exists())
 
     def test_example_function_exports_and_keeps_source_unchanged(self) -> None:
         destination = self.root / "example_out" / "edited.png"
@@ -113,6 +228,30 @@ class CliTests(unittest.TestCase):
         self.assertTrue(destination.is_file())
         self.assertIn("操作历史", stdout.getvalue())
         self.assertEqual(self.source.read_bytes(), self.original_bytes)
+
+    def test_stage2_example_with_sky_mask_exports_image_and_mask(self) -> None:
+        destination = self.root / "masked_edit.png"
+        mask_path = self.root / "sky_mask.png"
+        stdout = io.StringIO()
+        with contextlib.redirect_stdout(stdout):
+            written = edit_with_sky_mask(
+                self.source, destination, mask_output=mask_path, quality=95
+            )
+
+        self.assertEqual(written, destination)
+        self.assertTrue(destination.is_file())
+        self.assertTrue(mask_path.is_file())
+        saved_mask = MaskManager.load(mask_path)
+        self.assertEqual((saved_mask.width, saved_mask.height), (16, 12))
+        self.assertEqual(saved_mask.name, "sky_mask")
+        self.assertIn("天空渐变", stdout.getvalue())
+        self.assertIn("已保存蒙版", stdout.getvalue())
+        self.assertEqual(self.source.read_bytes(), self.original_bytes)
+        exported = load_image(destination)
+        original = load_image(self.source)
+        # 蒙版只限制作用范围，输出仍是合法可显示的 8 位图像
+        self.assertEqual((exported.width, exported.height), (original.width, original.height))
+        self.assertFalse(np.allclose(exported.pixels, original.pixels))
 
 
 if __name__ == "__main__":

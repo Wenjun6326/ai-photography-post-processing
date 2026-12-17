@@ -54,8 +54,8 @@
 
 | 阶段 | 内容 | 状态 | 记录 |
 | --- | --- | --- | --- |
-| 第一阶段 | 图像 I/O、曝光/对比度/饱和度、非破坏性流水线、历史、导出、CLI、示例、测试 | 已完成并提交 | 本阶段初始提交 |
-| 第二阶段 | 蒙版系统与局部调整、白平衡/色温/色调/高光/阴影/曲线/HSL 基础调整 | 进行中 | 完成后更新 |
+| 第一阶段 | 图像 I/O、曝光/对比度/饱和度、非破坏性流水线、历史、导出、CLI、示例、测试 | 已完成并提交 | 初始提交 `317c0c6` |
+| 第二阶段 | 蒙版系统（矩形 / 渐变 / 多边形 / 画笔，保存加载，`MaskProvider` 预留接口）与局部调整、白平衡（色温/色调）、高光与阴影、曲线、HSL | 已完成并提交 | 本阶段提交 `feat(stage-2): add masks, local adjustments, and extended color controls` |
 | 第三阶段 | 基础图像分析、氛围与光照效果基础版 | 未开始 | 见 README 路线图 |
 | 第四阶段 | 内容守卫与审计、SQLite 工程持久化 | 未开始 | 见 README 路线图 |
 | 第五阶段 | AI Agent 工具调用、审美学习、可选语义分析接口 | 未开始 | 见 README 路线图 |
@@ -80,14 +80,17 @@
 # 安装依赖
 python -m pip install -r requirements.txt
 
-# 运行全部测试（当前阶段完成后会更新测试数量）
+# 运行全部测试（第二阶段完成后共 144 个）
 python -m unittest discover -s ai_photography/tests -t . -v
 
-# 运行合成演示（合成图不是 AI 生成，也不是真实照片）
+# 运行合成演示（第二阶段含白平衡、高光阴影、曲线与天空蒙版局部 HSL；合成图不是 AI 生成，也不是真实照片）
 python main.py demo
 
-# 编辑照片
+# 编辑照片（基础三件套；更多第二阶段选项见 README / `python main.py edit --help`）
 python main.py edit 输入照片 输出照片 --exposure 0.35 --contrast 0.12 --saturation 0.18
+
+# 第二阶段示例：扩展调整 + 天空渐变蒙版局部 HSL
+python -m examples.local_adjustments 输入照片 输出照片 --mask-output 蒙版.png
 
 # 查看 Git 状态与远程
 git status
@@ -95,22 +98,40 @@ git remote -v
 git log --oneline --decorate -5
 ```
 
-## 当前代码地图（第一阶段完成时）
+## 当前代码地图（第二阶段完成时，版本 0.2.0）
 
 ```text
 ai_photography/
   core/image.py         # ImageData、load_image、save_image、覆盖原图保护
   core/colorspace.py    # sRGB <-> 线性光
-  core/pipeline.py      # AdjustmentNode、Pipeline（按顺序渲染并最终裁剪）
-  core/history.py       # History 不可变快照时间线
-  core/editor.py        # Editor 稳定公开 API
+  core/pipeline.py      # AdjustmentNode（含可选 Mask）、Pipeline（渲染 + 蒙版混合 + 最终裁剪）
+  core/history.py       # History 不可变节点快照时间线（含蒙版）
+  core/editor.py        # Editor 稳定公开 API（含 add_adjustment(mask=...)、set_mask、clear_mask）
   adjustments/base.py   # Adjustment 抽象、参数校验、注册表、序列化
-  adjustments/exposure.py  # ExposureAdjustment、ContrastAdjustment
-  adjustments/color.py     # SaturationAdjustment
-  tests/                # unittest 测试
-examples/               # 可运行示例与合成演示图生成器
-main.py                 # CLI：edit / demo
+  adjustments/exposure.py  # ExposureAdjustment、ContrastAdjustment、HighlightsShadowsAdjustment
+  adjustments/color.py     # SaturationAdjustment、WhiteBalanceAdjustment
+  adjustments/curves.py    # CurvesAdjustment（RGB 主曲线 + R/G/B 通道曲线，PCHIP）
+  adjustments/hsl.py       # HSLAdjustment（色相 / 饱和度 / 明度，8 个颜色范围）
+  masks/base.py            # Mask 不可变权重蒙版与异常
+  masks/mask_manager.py    # MaskManager、BrushStroke（创建 / 加载 / 保存 / from_provider）
+  masks/providers.py       # MaskSubject、MaskProvider 协议（自动识别预留接口，无内置实现）
+  tests/                # unittest 测试（144 个）
+examples/
+  basic_adjustments.py  # 第一阶段示例
+  local_adjustments.py  # 第二阶段蒙版与扩展调整示例
+  generate_sample.py    # 程序绘制的合成演示图生成器
+main.py                 # CLI：edit / demo（第二阶段扩展选项）
 README.md               # 项目说明、限制、路线图
+CLAUDE.md               # 本文件：长期规则与阶段状态
 ```
 
-后续阶段可能新增 `ai_photography/masks/`、`ai_photography/analysis/`、`ai_photography/effects/`、`ai_photography/protection/`、`ai_photography/storage/`、`ai_photography/agent/` 等目录；只有功能真实实现并测试通过后才创建对应公开 API。
+后续阶段可能新增 `ai_photography/analysis/`、`ai_photography/effects/`、`ai_photography/protection/`、`ai_photography/storage/`、`ai_photography/agent/` 等目录；只有功能真实实现并测试通过后才创建对应公开 API。
+
+## 第二阶段已确立的架构约定（后续阶段必须保持）
+
+- **蒙版**是节点的一部分（`AdjustmentNode.mask: Mask | None`），与图像等宽高的 float32 只读权重图（[0,1]）；历史快照因此自动包含蒙版，撤销 / 重做、启停、改参数、重排都不会丢失蒙版。
+- **局部渲染**：先全局执行 `adjustment.apply(working)`，再按 `working*(1-w) + result*w` 混合，所有节点结束后才统一裁剪；不要在调整内部直接读写蒙版或原图。
+- **蒙版来源**：`MaskManager` 负责几何 / 手动蒙版与 16 位 PNG/TIFF 读写；`MaskProvider.predict(image, subject) -> Mask` 是自动识别预留接口，当前**没有内置提供器**；未来模型只能产出蒙版 / 分析结果，不得生成式重绘。
+- **新增全局调整**沿用注册表：冻结 dataclass + `apply` + `@register_adjustment`；自动局部能力不需要改 Pipeline。
+- **版本**：`ai_photography.__version__ == "0.2.0"`；第三阶段完成后应升级版本号并同步 README / 本文件 / 测试数量。
+- **测试**：仍使用标准库 `unittest`，不新增测试框架依赖；当前 144 个测试全部通过。

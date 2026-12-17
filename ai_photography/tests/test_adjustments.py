@@ -23,7 +23,18 @@ from ai_photography.tests._helpers import gradient_pixels
 
 class AdjustmentContractTests(unittest.TestCase):
     def test_registry_contains_only_implemented_adjustments(self) -> None:
-        self.assertEqual(available_adjustments(), ("contrast", "exposure", "saturation"))
+        self.assertEqual(
+            available_adjustments(),
+            (
+                "contrast",
+                "curves",
+                "exposure",
+                "highlights_shadows",
+                "hsl",
+                "saturation",
+                "white_balance",
+            ),
+        )
         self.assertEqual(ExposureAdjustment.type_name, "exposure")
         self.assertEqual(ContrastAdjustment.type_name, "contrast")
         self.assertEqual(SaturationAdjustment.type_name, "saturation")

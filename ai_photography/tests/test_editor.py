@@ -335,6 +335,7 @@ class EditorStateTests(unittest.TestCase):
                     "display_name": "曝光",
                     "params": {"exposure_ev": 0.35},
                     "enabled": True,
+                    "mask": None,
                 },
                 {
                     "id": contrast_id,
@@ -342,6 +343,7 @@ class EditorStateTests(unittest.TestCase):
                     "display_name": "对比度",
                     "params": {"amount": 0.12},
                     "enabled": False,
+                    "mask": None,
                 },
                 {
                     "id": saturation_id,
@@ -349,6 +351,7 @@ class EditorStateTests(unittest.TestCase):
                     "display_name": "饱和度",
                     "params": {"amount": 0.18},
                     "enabled": True,
+                    "mask": None,
                 },
             ],
         )

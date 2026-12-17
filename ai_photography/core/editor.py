@@ -1,4 +1,4 @@
-"""非破坏性照片编辑器：第一阶段的稳定 Python API。"""
+"""非破坏性照片编辑器：稳定的 Python 编辑 API。"""
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ from typing import Any
 from uuid import uuid4
 
 from ..adjustments.base import Adjustment
+from ..masks.base import Mask, MaskDimensionError
 from .history import History, HistoryEntry
 from .image import ImageData, save_image
 from .pipeline import AdjustmentNode, Pipeline
@@ -24,20 +25,27 @@ class NodeNotFoundError(EditorError, LookupError):
 class Editor:
     """管理一张照片的非破坏性编辑会话。
 
-    原始 :class:`ImageData` 由编辑器只读持有；所有编辑都表现为调整节点和参数
-    的变化，保存在不可变的历史快照中。``render()`` / ``export()`` 每次都从原图
-    重新计算，因此：
+    原始 :class:`ImageData` 由编辑器只读持有；所有编辑都表现为调整节点、参数和
+    可选局部蒙版的变化，保存在不可变的历史快照中。``render()`` / ``export()``
+    每次都从原图重新计算，因此：
 
-    * 撤销、重做、关闭单个效果和修改参数都是可逆的；
+    * 撤销、重做、关闭单个效果、修改参数、设置 / 移除蒙版都是可逆的；
     * ``reset()`` 可恢复原始外观（本身也可撤销）；
     * 原始图片文件永远不会被写入，导出路径不能与原图相同。
 
+    蒙版是节点的一部分（保存在节点快照中，自动参与撤销 / 重做）；蒙版尺寸必须
+    与原图一致。没有蒙版的节点作用于整张图像。
+
     示例::
 
-        editor = Editor(load_image("input.jpg"))
+        photo = load_image("input.jpg")
+        editor = Editor(photo)
         editor.add_adjustment(ExposureAdjustment(exposure_ev=0.35))
-        editor.add_adjustment(ContrastAdjustment(amount=0.12))
-        editor.add_adjustment(SaturationAdjustment(amount=0.18))
+        sky = MaskManager.create_linear_gradient(
+            photo.width, photo.height, start=(0, 0), end=(0, int(photo.height * 0.55)),
+            name="天空渐变",
+        )
+        editor.add_adjustment(HSLAdjustment(saturation=0.2, color_range="blue"), mask=sky)
         editor.export("output.jpg", quality=95)
     """
 
@@ -93,28 +101,33 @@ class Editor:
     # ------------------------------------------------------------------
     # 编辑操作（全部记录历史）
     # ------------------------------------------------------------------
-    def add_adjustment(self, adjustment: Adjustment) -> str:
+    def add_adjustment(self, adjustment: Adjustment, *, mask: Mask | None = None) -> str:
         """向流水线末尾添加一个调整节点。
 
         Args:
             adjustment: 已实现并校验参数的调整对象。
+            mask: 可选局部蒙版；提供后该节点的调整只作用于蒙版权重非零的区域。
+                蒙版尺寸必须与原图一致。
 
         Returns:
-            新节点的 id，后续可用它修改参数、启停或删除节点。
+            新节点的 id，后续可用它修改参数、启停、设置蒙版或删除节点。
 
         Raises:
-            TypeError: 不是 Adjustment 实例。
+            TypeError: adjustment 不是 Adjustment 实例，或 mask 不是 Mask / None。
             ValueError: 调整参数无效。
+            MaskDimensionError: 蒙版尺寸与原图不一致。
         """
         if not isinstance(adjustment, Adjustment):
             raise TypeError("adjustment 必须是 Adjustment 实例。")
         adjustment.validate()
+        if mask is not None:
+            self._validate_mask(mask)
         node_id = self._new_node_id()
-        node = AdjustmentNode(id=node_id, adjustment=adjustment, enabled=True)
-        self._history.record(
-            f"添加 {adjustment.display_name or adjustment.type_name} [{node_id}]",
-            (*self.nodes, node),
-        )
+        node = AdjustmentNode(id=node_id, adjustment=adjustment, enabled=True, mask=mask)
+        action = f"添加 {adjustment.display_name or adjustment.type_name} [{node_id}]"
+        if mask is not None:
+            action += f"（蒙版：{mask.name or '未命名'}）"
+        self._history.record(action, (*self.nodes, node))
         return node_id
 
     def set_adjustment(self, node_id: str, adjustment: Adjustment) -> None:
@@ -140,7 +153,9 @@ class Editor:
             )
         if adjustment == node.adjustment:
             return
-        updated = AdjustmentNode(id=node.id, adjustment=adjustment, enabled=node.enabled)
+        updated = AdjustmentNode(
+            id=node.id, adjustment=adjustment, enabled=node.enabled, mask=node.mask
+        )
         nodes = list(self.nodes)
         nodes[index] = updated
         self._history.record(
@@ -156,9 +171,57 @@ class Editor:
         if node.enabled == enabled:
             return
         nodes = list(self.nodes)
-        nodes[index] = AdjustmentNode(id=node.id, adjustment=node.adjustment, enabled=enabled)
+        nodes[index] = AdjustmentNode(
+            id=node.id, adjustment=node.adjustment, enabled=enabled, mask=node.mask
+        )
         display = node.adjustment.display_name or node.adjustment.type_name
         self._history.record(f"{'启用' if enabled else '停用'} {display} [{node_id}]", nodes)
+
+    def set_mask(self, node_id: str, mask: Mask) -> None:
+        """为节点设置或替换局部蒙版。
+
+        蒙版保存在节点快照中，因此设置蒙版可撤销 / 重做；修改节点参数或启停节点
+        不会丢失蒙版。传入与当前完全相同的蒙版不会新增历史记录。
+
+        Raises:
+            NodeNotFoundError: 节点不存在。
+            TypeError: mask 不是 Mask。
+            MaskDimensionError: 蒙版尺寸与原图不一致。
+        """
+        if not isinstance(mask, Mask):
+            raise TypeError("mask 必须是 Mask。")
+        self._validate_mask(mask)
+        index, node = self._find_node(node_id)
+        if node.mask is not None and node.mask == mask:
+            return
+        nodes = list(self.nodes)
+        nodes[index] = AdjustmentNode(
+            id=node.id, adjustment=node.adjustment, enabled=node.enabled, mask=mask
+        )
+        label = mask.name or "未命名"
+        display = node.adjustment.display_name or node.adjustment.type_name
+        if node.mask is None:
+            action = f"为 {display} [{node_id}] 设置蒙版「{label}」"
+        else:
+            previous_label = node.mask.name or "未命名"
+            action = f"更新 {display} [{node_id}] 的蒙版「{previous_label}」为「{label}」"
+        self._history.record(action, nodes)
+
+    def clear_mask(self, node_id: str) -> None:
+        """移除节点的局部蒙版，使调整重新作用于整张图像（可撤销）。
+
+        Raises:
+            NodeNotFoundError: 节点不存在。
+        """
+        index, node = self._find_node(node_id)
+        if node.mask is None:
+            return
+        nodes = list(self.nodes)
+        nodes[index] = AdjustmentNode(
+            id=node.id, adjustment=node.adjustment, enabled=node.enabled, mask=None
+        )
+        display = node.adjustment.display_name or node.adjustment.type_name
+        self._history.record(f"移除 {display} [{node_id}] 的蒙版", nodes)
 
     def remove_adjustment(self, node_id: str) -> AdjustmentNode:
         """删除节点并返回被删除的节点。"""
@@ -237,6 +300,7 @@ class Editor:
                     "display_name": node.adjustment.display_name,
                     "params": node.adjustment.to_dict()["params"],
                     "enabled": node.enabled,
+                    "mask": node.mask.summary() if node.mask is not None else None,
                 }
                 for node in self.nodes
             ],
@@ -255,6 +319,15 @@ class Editor:
             candidate = f"adj-{uuid4().hex[:8]}"
             if candidate not in existing:
                 return candidate
+
+    def _validate_mask(self, mask: Mask) -> None:
+        if not isinstance(mask, Mask):
+            raise TypeError("mask 必须是 Mask。")
+        if mask.width != self._original.width or mask.height != self._original.height:
+            raise MaskDimensionError(
+                f"蒙版尺寸必须与原图一致：蒙版 {mask.width}x{mask.height}，"
+                f"原图 {self._original.width}x{self._original.height}。"
+            )
 
     def _find_node(self, node_id: str) -> tuple[int, AdjustmentNode]:
         for index, node in enumerate(self.nodes):
