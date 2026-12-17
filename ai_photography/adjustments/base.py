@@ -48,8 +48,15 @@ def register_adjustment(cls: type[AdjustmentT]) -> type[AdjustmentT]:
 
 
 def available_adjustments() -> tuple[str, ...]:
-    """返回当前已注册的调整类型名（排序后）。"""
+    """返回当前已注册的全部编辑操作类型名（含普通调整与视觉效果，排序后）。"""
     return tuple(sorted(_ADJUSTMENT_TYPES))
+
+
+def available_effects() -> tuple[str, ...]:
+    """返回当前已注册且 ``category == "effect"`` 的视觉效果类型名（排序后）。"""
+    return tuple(
+        sorted(name for name, cls in _ADJUSTMENT_TYPES.items() if cls.category == "effect")
+    )
 
 
 def validate_parameter(
@@ -111,8 +118,11 @@ class Adjustment(ABC):
     Attributes:
         type_name: 序列化时使用的唯一类型名。
         display_name: 面向用户展示的中文名称。
-        effect_family: 效果类别，当前使用 ``"tone"``（明暗）或 ``"color"``（色彩）。
-            该元数据为后续的内容保护策略和审计预留，不影响像素运算。
+        effect_family: 效果类别，例如 ``"tone"``（明暗）、``"color"``（色彩）、
+            ``"atmosphere"``（氛围）或 ``"light"``（光照）。该元数据为后续的内容
+            保护策略和审计预留，不影响像素运算。
+        category: ``"adjustment"``（普通色调 / 色彩调整）或 ``"effect"``（氛围 /
+            光照效果）；用于区分可用操作，并帮助后续 Agent 与训练数据标注。
 
     子类必须是冻结的 dataclass，不得在 ``apply`` 中修改输入数组，也不得读取
     或改写原始图片文件。``apply`` 的返回值允许暂时超过 1.0；流水线会在所有
@@ -122,6 +132,7 @@ class Adjustment(ABC):
     type_name: ClassVar[str] = ""
     display_name: ClassVar[str] = ""
     effect_family: ClassVar[str] = ""
+    category: ClassVar[str] = "adjustment"
 
     @abstractmethod
     def apply(self, pixels: np.ndarray) -> np.ndarray:

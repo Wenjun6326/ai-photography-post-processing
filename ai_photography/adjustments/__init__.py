@@ -10,6 +10,7 @@ from .base import (
     UnknownAdjustmentError,
     adjustment_from_dict,
     available_adjustments,
+    available_effects,
     register_adjustment,
 )
 from .color import SaturationAdjustment, WhiteBalanceAdjustment
@@ -34,5 +35,6 @@ __all__ = [
     "WhiteBalanceAdjustment",
     "adjustment_from_dict",
     "available_adjustments",
+    "available_effects",
     "register_adjustment",
 ]

@@ -3,12 +3,16 @@
 颜色范围采用基于色相环的平滑权重：中心附近完全生效，远离中心逐渐衰减到 0；
 接近中性灰的颜色（饱和度很低）不参与定向颜色调整，避免"调整蓝色却改变了灰色"
 的情况。该操作是传统色彩空间变换，不改变物体结构或纹理。
+
+性能：RGB ↔ HLS 转换使用 OpenCV 的向量化实现（H 单位度，L/S 在 [0,1]），
+权重与参数计算用 NumPy 向量化完成；比纯 NumPy 逐分支实现明显更快。
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 
+import cv2
 import numpy as np
 
 from .base import (
@@ -41,72 +45,6 @@ _CHROMA_HIGH = 0.12
 def _smoothstep(values: np.ndarray) -> np.ndarray:
     t = np.clip(values, 0.0, 1.0)
     return (t * t * (3.0 - 2.0 * t)).astype(np.float32, copy=False)
-
-
-def _rgb_to_hsl(rgb: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """把 [0,1] 的 RGB 数组转换为 HSL（H 单位为度，S/L 在 [0,1]）。"""
-    red = rgb[..., 0]
-    green = rgb[..., 1]
-    blue = rgb[..., 2]
-    max_channel = np.max(rgb, axis=-1)
-    min_channel = np.min(rgb, axis=-1)
-    delta = max_channel - min_channel
-
-    lightness = ((max_channel + min_channel) * np.float32(0.5)).astype(np.float32)
-    denominator = np.float32(1.0) - np.abs(2.0 * lightness - np.float32(1.0))
-    saturation = np.zeros_like(lightness, dtype=np.float32)
-    np.divide(
-        delta,
-        denominator,
-        out=saturation,
-        where=denominator > np.float32(1e-7),
-    )
-
-    hue = np.zeros_like(lightness, dtype=np.float32)
-    chromatic = delta > np.float32(1e-7)
-    red_max = chromatic & (max_channel == red)
-    green_max = chromatic & ~red_max & (max_channel == green)
-    blue_max = chromatic & ~red_max & ~green_max
-    safe_delta = np.where(chromatic, delta, np.float32(1.0))
-
-    hue[red_max] = ((green[red_max] - blue[red_max]) / safe_delta[red_max]) % np.float32(6.0)
-    hue[green_max] = (
-        (blue[green_max] - red[green_max]) / safe_delta[green_max] + np.float32(2.0)
-    )
-    hue[blue_max] = (
-        (red[blue_max] - green[blue_max]) / safe_delta[blue_max] + np.float32(4.0)
-    )
-    hue = ((hue * np.float32(60.0)) % np.float32(360.0)).astype(np.float32)
-    return hue, saturation, lightness
-
-
-def _hsl_to_rgb(hue: np.ndarray, saturation: np.ndarray, lightness: np.ndarray) -> np.ndarray:
-    """把 HSL 数组转换回 float32 RGB，数值范围 [0,1]。"""
-    hue = np.mod(hue, np.float32(360.0))
-    sector = hue / np.float32(60.0)
-    chroma = (
-        (np.float32(1.0) - np.abs(2.0 * lightness - np.float32(1.0))) * saturation
-    ).astype(np.float32)
-    second = chroma * (
-        np.float32(1.0) - np.abs(np.mod(sector, np.float32(2.0)) - np.float32(1.0))
-    )
-    zeros = np.zeros_like(chroma, dtype=np.float32)
-    offset = lightness - chroma * np.float32(0.5)
-
-    conditions = [
-        sector < 1.0,
-        sector < 2.0,
-        sector < 3.0,
-        sector < 4.0,
-        sector < 5.0,
-        sector < 6.0,
-    ]
-    red = np.select(conditions, [chroma, second, zeros, zeros, second, chroma], default=zeros)
-    green = np.select(conditions, [second, chroma, chroma, second, zeros, zeros], default=zeros)
-    blue = np.select(conditions, [zeros, zeros, second, chroma, chroma, second], default=zeros)
-    return (np.stack([red + offset, green + offset, blue + offset], axis=-1)).astype(
-        np.float32, copy=False
-    )
 
 
 def _selection_weight(hue: np.ndarray, saturation: np.ndarray, color_range: str) -> np.ndarray:
@@ -195,7 +133,10 @@ class HSLAdjustment(Adjustment):
 
         excess = np.maximum(array - np.float32(1.0), np.float32(0.0))
         base = np.minimum(array, np.float32(1.0))
-        hue, saturation, lightness = _rgb_to_hsl(base)
+        hls = cv2.cvtColor(np.ascontiguousarray(base), cv2.COLOR_RGB2HLS)
+        hue = hls[:, :, 0]
+        lightness = hls[:, :, 1]
+        saturation = hls[:, :, 2]
         weight = _selection_weight(hue, saturation, self.color_range)
 
         if self.hue_shift != 0.0:
@@ -210,8 +151,13 @@ class HSLAdjustment(Adjustment):
             amount = np.float32(self.lightness) * weight
             positive = np.maximum(amount, np.float32(0.0))
             negative = np.minimum(amount, np.float32(0.0))
-            lightness = lightness + (np.float32(1.0) - lightness) * positive + lightness * negative
+            lightness = (
+                lightness + (np.float32(1.0) - lightness) * positive + lightness * negative
+            )
 
-        adjusted = _hsl_to_rgb(hue, saturation, lightness)
+        adjusted = cv2.cvtColor(
+            np.ascontiguousarray(np.stack([hue, lightness, saturation], axis=-1)),
+            cv2.COLOR_HLS2RGB,
+        )
         result = adjusted + excess
         return np.maximum(result, np.float32(0.0)).astype(np.float32, copy=False)

@@ -26,12 +26,16 @@ class AdjustmentContractTests(unittest.TestCase):
         self.assertEqual(
             available_adjustments(),
             (
+                "aerial_perspective",
                 "contrast",
                 "curves",
                 "exposure",
+                "golden_hour",
                 "highlights_shadows",
                 "hsl",
+                "mist",
                 "saturation",
+                "soft_glow",
                 "white_balance",
             ),
         )

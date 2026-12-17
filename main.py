@@ -4,9 +4,10 @@
 
     python main.py edit 输入照片 输出照片 [选项]
     python main.py demo [选项]
+    python main.py analyze 输入照片 [--json] [--bins 256]
 
-``edit`` 读取照片、添加可选的非破坏性调整并导出新文件。默认包含曝光、对比度、
-饱和度三个基础调整；新增第二阶段选项仅在传入非中性值时添加：
+``edit`` 读取照片、添加可选的非破坏性调整 / 效果并导出新文件。默认包含曝光、
+对比度、饱和度三个基础调整；其他选项仅在传入非中性值时添加：
 
     --temperature / --tint            白平衡（色温 / 色调，[-1, 1]）
     --highlights / --shadows          高光与阴影（[-1, 1]）
@@ -14,9 +15,12 @@
                                       HSL 调整（色相 [-180,180]，其余 [-1,1]）
     --curve "0:0,0.25:0.2,0.75:0.8,1:1"
                                       RGB 主曲线控制点（x:y 列表）
+    --aerial-perspective / --mist / --golden-hour / --glow
+                                      非生成式氛围与光照效果强度 [0, 1]
 
 ``demo`` 生成一张程序绘制的合成演示图（不是 AI 生成，也不是真实照片），
-并额外示范白平衡、高光/阴影、曲线以及带渐变蒙版的局部 HSL 调整。
+依次示范基础调整、扩展调整、蒙版局部 HSL 以及氛围 / 光照效果。
+``analyze`` 输出不依赖大模型的基础影调、色彩、质量统计；``--json`` 输出完整 JSON。
 """
 
 from __future__ import annotations
@@ -27,17 +31,24 @@ from pathlib import Path
 from typing import Callable
 
 from ai_photography import (
+    AerialPerspectiveEffect,
     AdjustmentError,
+    AnalysisError,
     ContrastAdjustment,
     CurvesAdjustment,
     Editor,
     EditorError,
     ExposureAdjustment,
+    GoldenHourEffect,
     HighlightsShadowsAdjustment,
     HSLAdjustment,
+    ImageAnalysis,
+    ImageAnalyzer,
     ImageIOError,
     MaskManager,
+    MistEffect,
     SaturationAdjustment,
+    SoftGlowEffect,
     WhiteBalanceAdjustment,
     load_image,
     save_image,
@@ -68,6 +79,30 @@ def _add_adjustment_arguments(parser: argparse.ArgumentParser) -> None:
         default=None,
         metavar="x:y,x:y,...",
         help='RGB 主曲线控制点，例如 "0:0,0.25:0.2,0.75:0.8,1:1"；默认不添加曲线',
+    )
+    parser.add_argument(
+        "--aerial-perspective",
+        type=float,
+        default=0.0,
+        help="空气透视强度 [0, 1]，默认 0（不添加）",
+    )
+    parser.add_argument(
+        "--mist",
+        type=float,
+        default=0.0,
+        help="薄雾强度 [0, 1]（固定 seed=7、height=0.55），默认 0（不添加）",
+    )
+    parser.add_argument(
+        "--golden-hour",
+        type=float,
+        default=0.0,
+        help="黄金时刻氛围强度 [0, 1]，默认 0（不添加）",
+    )
+    parser.add_argument(
+        "--glow",
+        type=float,
+        default=0.0,
+        help="柔光辉光强度 [0, 1]（阈值 0.6、半径 0.03），默认 0（不添加）",
     )
 
 
@@ -120,6 +155,14 @@ def _add_configured_adjustments(editor: Editor, args: argparse.Namespace) -> Non
         )
     if args.curve is not None:
         editor.add_adjustment(CurvesAdjustment(master=args.curve))
+    if args.aerial_perspective != 0.0:
+        editor.add_adjustment(AerialPerspectiveEffect(amount=args.aerial_perspective))
+    if args.mist != 0.0:
+        editor.add_adjustment(MistEffect(intensity=args.mist, seed=7))
+    if args.golden_hour != 0.0:
+        editor.add_adjustment(GoldenHourEffect(strength=args.golden_hour))
+    if args.glow != 0.0:
+        editor.add_adjustment(SoftGlowEffect(strength=args.glow))
 
 
 def _add_demo_stage2_adjustments(editor: Editor, width: int, height: int) -> None:
@@ -140,6 +183,14 @@ def _add_demo_stage2_adjustments(editor: Editor, width: int, height: int) -> Non
         HSLAdjustment(saturation=0.20, lightness=-0.03, color_range="blue"),
         mask=sky_mask,
     )
+
+
+def _add_demo_stage3_adjustments(editor: Editor) -> None:
+    """演示第三阶段能力：空气透视、薄雾、黄金时刻与柔光辉光（均为非生成式）。"""
+    editor.add_adjustment(AerialPerspectiveEffect(amount=0.10, horizon=0.57))
+    editor.add_adjustment(MistEffect(intensity=0.16, height=0.60, seed=7))
+    editor.add_adjustment(GoldenHourEffect(strength=0.30))
+    editor.add_adjustment(SoftGlowEffect(strength=0.20, threshold=0.65, radius=0.03))
 
 
 def _run_edit(
@@ -178,6 +229,55 @@ def _command_edit(args: argparse.Namespace) -> int:
     return 0
 
 
+def _format_analysis_text(report: ImageAnalysis) -> str:
+    """把分析报告格式化为适合终端阅读的中文摘要。"""
+    basic = report.basic
+    tone = report.tone
+    color = report.color
+    quality = report.quality
+    dominant = (
+        "无（缺少足够彩色的像素）"
+        if color.dominant_hue_degrees is None
+        else f"{color.dominant_hue_degrees:.1f}°"
+    )
+    lines = [
+        f"图像：{basic.width} x {basic.height}，{basic.megapixels:.2f} MP，"
+        f"宽高比 {basic.aspect_ratio:.3f}，透明通道：{'有' if basic.has_alpha else '无'}，"
+        f"来源：{basic.source_format or '未知'} / {basic.source_dtype or '未知'}",
+        "影调：",
+        f"  平均亮度 {tone.mean_luminance:.4f}，中位数 {tone.median_luminance:.4f}，"
+        f"标准差 {tone.std_luminance:.4f}，动态范围(P99-P01) {tone.dynamic_range:.4f}",
+        f"  分位：P01 {tone.luminance_p01:.4f} / P05 {tone.luminance_p05:.4f} / "
+        f"P95 {tone.luminance_p95:.4f} / P99 {tone.luminance_p99:.4f}",
+        f"  阴影 {tone.shadows_fraction * 100:.2f}%，中间调 {tone.midtones_fraction * 100:.2f}%，"
+        f"高光 {tone.highlights_fraction * 100:.2f}%",
+        f"  暗部通道裁切 {tone.dark_clipped_fraction * 100:.2f}%，"
+        f"亮部通道裁切 {tone.bright_clipped_fraction * 100:.2f}%，"
+        f"亮度熵 {tone.tonal_entropy_bits:.3f} bit",
+        "色彩：",
+        f"  RGB 均值 ({color.mean_red:.4f}, {color.mean_green:.4f}, {color.mean_blue:.4f})，"
+        f"平均饱和度 {color.mean_saturation:.4f}，饱和度标准差 {color.saturation_std:.4f}",
+        f"  冷暖平衡 {color.warm_cool_balance:+.4f}（正值偏暖 / 负值偏冷），"
+        f"中性色占比 {color.neutral_fraction * 100:.2f}%，主色相 {dominant}",
+        "基础质量（启发式指标，不是审美评分）：",
+        f"  锐度 Laplacian 方差 {quality.sharpness_laplacian_variance:.6f}，"
+        f"噪声 sigma 估计 {quality.noise_sigma_estimate:.6f}",
+        "说明：以上为传统统计指标，不代表曝光一定正确，也不构成审美判断。",
+    ]
+    return "\n".join(lines)
+
+
+def _command_analyze(args: argparse.Namespace) -> int:
+    photo = load_image(args.input)
+    analyzer = ImageAnalyzer(histogram_bins=args.bins)
+    report = analyzer.analyze(photo, include_histograms=args.json)
+    if args.json:
+        print(report.to_json(indent=2))
+    else:
+        print(_format_analysis_text(report))
+    return 0
+
+
 def _command_demo(args: argparse.Namespace) -> int:
     output_dir = Path(args.output_dir)
     source_path = output_dir / "demo_synthetic_source.jpg"
@@ -193,6 +293,7 @@ def _command_demo(args: argparse.Namespace) -> int:
         _add_configured_adjustments(editor, args)
         # 演示额外加入固定展示项；若命令行已显式加入同类调整，两者会按顺序叠加。
         _add_demo_stage2_adjustments(editor, sample.width, sample.height)
+        _add_demo_stage3_adjustments(editor)
 
     _run_edit(source_path, output_path, quality=args.quality, add_adjustments=add_adjustments)
     if source_path.read_bytes() != source_bytes:
@@ -215,13 +316,27 @@ def build_parser() -> argparse.ArgumentParser:
     edit_parser.add_argument("--quality", type=int, default=95, help="JPEG/WebP 质量 1-100，默认 95")
     edit_parser.set_defaults(handler=_command_edit)
 
-    demo_parser = subparsers.add_parser("demo", help="生成合成演示图并运行完整链路（含蒙版局部调整）")
+    demo_parser = subparsers.add_parser(
+        "demo", help="生成合成演示图并运行完整链路（含蒙版局部调整与氛围效果）"
+    )
     demo_parser.add_argument("--output-dir", default="examples/output", help="演示输出目录")
     demo_parser.add_argument("--width", type=int, default=1200, help="演示图宽度，默认 1200")
     demo_parser.add_argument("--height", type=int, default=800, help="演示图高度，默认 800")
     _add_adjustment_arguments(demo_parser)
     demo_parser.add_argument("--quality", type=int, default=95, help="JPEG/WebP 质量 1-100，默认 95")
     demo_parser.set_defaults(handler=_command_demo)
+
+    analyze_parser = subparsers.add_parser(
+        "analyze", help="分析照片的影调、色彩与基础质量指标（不依赖大模型）"
+    )
+    analyze_parser.add_argument("input", help="输入照片路径")
+    analyze_parser.add_argument(
+        "--json", action="store_true", help="输出完整 JSON（包含直方图 counts 与提供器结果）"
+    )
+    analyze_parser.add_argument(
+        "--bins", type=int, default=256, help="直方图分箱数 2-1024，默认 256"
+    )
+    analyze_parser.set_defaults(handler=_command_analyze)
     return parser
 
 
@@ -230,7 +345,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         return int(args.handler(args))
-    except (ImageIOError, AdjustmentError, EditorError, OSError, ValueError) as exc:
+    except (ImageIOError, AdjustmentError, AnalysisError, EditorError, OSError, ValueError) as exc:
         print(f"错误：{exc}", file=sys.stderr)
         return 1
 

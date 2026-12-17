@@ -4,6 +4,9 @@
 之间产生不自然的过冲。曲线定义在 sRGB 编码值 [0, 1] 上；对大于 1 的高光余量，
 按"端点输出值 + 超出 1 的部分"的方式延伸，避免在这一步直接裁掉高光信息。
 
+性能：每条曲线按控制点缓存为 16385 点查找表，应用时用向量化索引查表（常规曲线
+误差约 1e-4 量级，远小于 8 位导出量化步长），避免对每个像素做三次插值。
+
 说明：曲线是传统色调映射工具，不改变物体结构或纹理。
 """
 
@@ -26,7 +29,7 @@ from .base import (
 CurvePoints = tuple[tuple[float, float], ...]
 
 _IDENTITY_CURVE: CurvePoints = ((0.0, 0.0), (1.0, 1.0))
-_CURVE_GRID = np.linspace(0.0, 1.0, 4097, dtype=np.float32)
+_CURVE_GRID = np.linspace(0.0, 1.0, 16385, dtype=np.float32)
 _CURVE_GRID.setflags(write=False)
 
 
@@ -109,7 +112,7 @@ def _pchip_slopes(x: np.ndarray, y: np.ndarray) -> np.ndarray:
 
 @lru_cache(maxsize=64)
 def _curve_table(points: CurvePoints) -> np.ndarray:
-    """把曲线采样为 4097 点查找表（只读、按控制点缓存）。"""
+    """把曲线采样为 16385 点查找表（只读、按控制点缓存）。"""
     x = np.array([point[0] for point in points], dtype=np.float64)
     y = np.array([point[1] for point in points], dtype=np.float64)
     intervals = np.diff(x)
@@ -138,10 +141,18 @@ def _curve_table(points: CurvePoints) -> np.ndarray:
 
 
 def _apply_curve(values: np.ndarray, table: np.ndarray) -> np.ndarray:
-    """对数组应用曲线查找表；超过 1.0 的高光余量按端点输出整体平移保留。"""
+    """对数组应用曲线查找表；超过 1.0 的高光余量按端点输出整体平移保留。
+
+    使用最近网格点的向量化查表，而不是 ``numpy.interp`` 的通用插值循环。表有
+    16385 个网格点，常规曲线上由此产生的误差在 1e-4 量级，对 8 位输出（量化步长
+    约 0.0039）基本不可见；对大于 1.0 的部分仍保持精确平移。
+    """
     array = np.asarray(values, dtype=np.float32)
     flat = array.reshape(-1)
-    result = np.interp(flat, _CURVE_GRID, table).astype(np.float32)
+    table_size = table.shape[0]
+    index = np.rint(flat * np.float32(table_size - 1)).astype(np.int32)
+    np.clip(index, 0, table_size - 1, out=index)
+    result = table[index]
     high = flat > 1.0
     if np.any(high):
         # 例如端点输出为 0.9 时，x=1.2 -> 0.9 + 0.2 = 1.1：保留超出 1 的余量。

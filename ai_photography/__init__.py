@@ -1,15 +1,16 @@
 """AI Photography Post-Processing — 真实照片，真实后期。
 
-当前版本（第二阶段）提供真实可用的基础能力：
+当前版本（第三阶段）提供真实可用的基础能力：
 
 * 图片读取、格式转换、导出与原始图片保护；
 * 曝光、对比度、高光与阴影、白平衡（色温/色调）、饱和度、RGB/通道曲线、HSL；
-* 手动 / 几何蒙版（矩形、线性渐变、径向渐变、多边形、画笔）与局部调整；
-* 非破坏性处理流水线、撤销 / 重做历史；
-* 自动主体识别的预留接口（当前不内置任何识别模型）。
+* 手动 / 几何蒙版与局部调整；非破坏性流水线、撤销 / 重做历史；
+* 非生成式氛围与光照效果：空气透视、薄雾、柔光辉光、黄金时刻；
+* 不依赖大模型的基础图像分析与可插拔分析模型接口（AnalysisProvider）；
+* 未来模型训练的数据预留：统一的 TrainingSample 格式与 TrainingDataset 记录器。
 
-尚未实现：基础图像分析、氛围与光照效果、完整内容守卫、SQLite 工程管理、
-AI Agent 工具层、审美学习。详见 README。
+尚未实现、也不伪造的能力：模型训练流程 / 模型权重、自动语义分割或主体识别模型、
+完整内容守卫、SQLite 工程管理、AI Agent 工具层、审美学习。详见 README。
 """
 
 from .adjustments import (
@@ -25,6 +26,7 @@ from .adjustments import (
     WhiteBalanceAdjustment,
     adjustment_from_dict,
     available_adjustments,
+    available_effects,
     register_adjustment,
 )
 from .core import (
@@ -57,48 +59,117 @@ from .masks import (
     MaskProvider,
     MaskSubject,
 )
+from .analysis import (
+    AnalysisError,
+    AnalysisProvider,
+    BasicStats,
+    ColorStats,
+    Histogram,
+    Histograms,
+    ImageAnalysis,
+    ImageAnalyzer,
+    ProviderResult,
+    QualityStats,
+    ToneStats,
+    analyze_image,
+    channel_histogram,
+    luminance_histogram,
+    luminance_values,
+    rgb_histograms,
+)
+from .effects import (
+    AerialPerspectiveEffect,
+    GoldenHourEffect,
+    MistEffect,
+    SoftGlowEffect,
+    VisualEffect,
+)
+from .training import (
+    SCHEMA_VERSION,
+    AdjustmentProposal,
+    AdjustmentRecommender,
+    ArtifactRef,
+    Feedback,
+    MaskAsset,
+    TrainingDataError,
+    TrainingDataset,
+    TrainingNode,
+    TrainingSample,
+)
 
-__version__ = "0.2.0"
+__version__ = "0.3.0"
 
 __all__ = [
     "Adjustment",
     "AdjustmentError",
     "AdjustmentNode",
+    "AdjustmentProposal",
+    "AdjustmentRecommender",
+    "AerialPerspectiveEffect",
+    "AnalysisError",
+    "AnalysisProvider",
+    "ArtifactRef",
+    "BasicStats",
     "BrushStroke",
+    "ColorStats",
     "ContrastAdjustment",
     "CurvesAdjustment",
     "Editor",
     "EditorError",
     "ExposureAdjustment",
+    "Feedback",
+    "GoldenHourEffect",
     "HighlightsShadowsAdjustment",
+    "Histogram",
+    "Histograms",
     "History",
     "HistoryEntry",
     "HSLAdjustment",
+    "ImageAnalysis",
+    "ImageAnalyzer",
     "ImageData",
     "ImageIOError",
     "ImageLoadError",
     "ImageSaveError",
     "Mask",
+    "MaskAsset",
     "MaskDimensionError",
     "MaskError",
     "MaskIOError",
     "MaskManager",
     "MaskProvider",
     "MaskSubject",
+    "MistEffect",
     "NodeNotFoundError",
     "Pipeline",
     "PipelineError",
+    "ProviderResult",
+    "QualityStats",
     "SaturationAdjustment",
+    "SCHEMA_VERSION",
+    "SoftGlowEffect",
     "SourceOverwriteError",
+    "ToneStats",
+    "TrainingDataError",
+    "TrainingDataset",
+    "TrainingNode",
+    "TrainingSample",
     "UnknownAdjustmentError",
     "UnsupportedImageFormatError",
+    "VisualEffect",
     "WhiteBalanceAdjustment",
     "__version__",
     "adjustment_from_dict",
+    "analyze_image",
     "available_adjustments",
+    "available_effects",
+    "channel_histogram",
     "linear_to_srgb",
     "load_image",
+    "luminance_histogram",
+    "luminance_values",
     "register_adjustment",
+    "rgb_histograms",
     "save_image",
     "srgb_to_linear",
 ]

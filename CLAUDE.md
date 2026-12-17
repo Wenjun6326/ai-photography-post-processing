@@ -55,9 +55,9 @@
 | 阶段 | 内容 | 状态 | 记录 |
 | --- | --- | --- | --- |
 | 第一阶段 | 图像 I/O、曝光/对比度/饱和度、非破坏性流水线、历史、导出、CLI、示例、测试 | 已完成并提交 | 初始提交 `317c0c6` |
-| 第二阶段 | 蒙版系统（矩形 / 渐变 / 多边形 / 画笔，保存加载，`MaskProvider` 预留接口）与局部调整、白平衡（色温/色调）、高光与阴影、曲线、HSL | 已完成并提交 | 本阶段提交 `feat(stage-2): add masks, local adjustments, and extended color controls` |
-| 第三阶段 | 基础图像分析、氛围与光照效果基础版 | 未开始 | 见 README 路线图 |
-| 第四阶段 | 内容守卫与审计、SQLite 工程持久化 | 未开始 | 见 README 路线图 |
+| 第二阶段 | 蒙版系统（矩形 / 渐变 / 多边形 / 画笔，保存加载，`MaskProvider` 预留接口）与局部调整、白平衡（色温/色调）、高光与阴影、曲线、HSL | 已完成并提交 | 提交 `2a3e87d` |
+| 第三阶段 | 基础图像分析（直方图 / 影调 / 色彩 / 质量 + `AnalysisProvider`）、非生成式氛围与光照效果（空气透视 / 薄雾 / 柔光辉光 / 黄金时刻）、统一训练样本格式与 `TrainingDataset`、算法 / 性能优化 | 已完成并提交 | 本阶段提交 `feat(stage-3): add analysis, non-generative atmosphere effects, training hooks, and algorithm optimizations` |
+| 第四阶段 | 内容守卫与审计、SQLite 工程持久化、训练脚本准备 | 未开始 | 见 README 路线图 |
 | 第五阶段 | AI Agent 工具调用、审美学习、可选语义分析接口 | 未开始 | 见 README 路线图 |
 
 > 阶段完成后请更新本表（状态与提交信息/哈希）。阶段划分以 `README.md` 路线图为准。
@@ -80,17 +80,24 @@
 # 安装依赖
 python -m pip install -r requirements.txt
 
-# 运行全部测试（第二阶段完成后共 144 个）
+# 运行全部测试（第三阶段完成后共 200 个）
 python -m unittest discover -s ai_photography/tests -t . -v
 
-# 运行合成演示（第二阶段含白平衡、高光阴影、曲线与天空蒙版局部 HSL；合成图不是 AI 生成，也不是真实照片）
+# 运行合成演示（含基础调整、扩展调整、天空蒙版局部 HSL、四种氛围效果；合成图不是 AI 生成，也不是真实照片）
 python main.py demo
 
-# 编辑照片（基础三件套；更多第二阶段选项见 README / `python main.py edit --help`）
+# 编辑照片（基础三件套；更多调整 / 效果选项见 README / `python main.py edit --help`）
 python main.py edit 输入照片 输出照片 --exposure 0.35 --contrast 0.12 --saturation 0.18
+
+# 基础图像分析（文本摘要 / 完整 JSON）
+python main.py analyze 输入照片
+python main.py analyze 输入照片 --json --bins 256
 
 # 第二阶段示例：扩展调整 + 天空渐变蒙版局部 HSL
 python -m examples.local_adjustments 输入照片 输出照片 --mask-output 蒙版.png
+
+# 第三阶段示例：分析 + 氛围效果 + 可选记录训练样本（只记录数据，不训练模型）
+python -m examples.stage3_workflow 输入照片 成片.jpg --dataset-dir build/training_demo --rating 4 --tags warm,haze --split train
 
 # 查看 Git 状态与远程
 git status
@@ -98,7 +105,7 @@ git remote -v
 git log --oneline --decorate -5
 ```
 
-## 当前代码地图（第二阶段完成时，版本 0.2.0）
+## 当前代码地图（第三阶段完成时，版本 0.3.0）
 
 ```text
 ai_photography/
@@ -107,31 +114,45 @@ ai_photography/
   core/pipeline.py      # AdjustmentNode（含可选 Mask）、Pipeline（渲染 + 蒙版混合 + 最终裁剪）
   core/history.py       # History 不可变节点快照时间线（含蒙版）
   core/editor.py        # Editor 稳定公开 API（含 add_adjustment(mask=...)、set_mask、clear_mask）
-  adjustments/base.py   # Adjustment 抽象、参数校验、注册表、序列化
+  adjustments/base.py   # Adjustment 抽象、参数校验、注册表、序列化、available_effects
   adjustments/exposure.py  # ExposureAdjustment、ContrastAdjustment、HighlightsShadowsAdjustment
   adjustments/color.py     # SaturationAdjustment、WhiteBalanceAdjustment
-  adjustments/curves.py    # CurvesAdjustment（RGB 主曲线 + R/G/B 通道曲线，PCHIP）
-  adjustments/hsl.py       # HSLAdjustment（色相 / 饱和度 / 明度，8 个颜色范围）
+  adjustments/curves.py    # CurvesAdjustment（PCHIP -> 16385 点缓存 LUT；RGB + R/G/B 通道曲线）
+  adjustments/hsl.py       # HSLAdjustment（OpenCV HLS；色相 / 饱和度 / 明度，8 个颜色范围）
   masks/base.py            # Mask 不可变权重蒙版与异常
   masks/mask_manager.py    # MaskManager、BrushStroke（创建 / 加载 / 保存 / from_provider）
   masks/providers.py       # MaskSubject、MaskProvider 协议（自动识别预留接口，无内置实现）
-  tests/                # unittest 测试（144 个）
+  analysis/histogram.py    # Histogram、亮度 / RGB 直方图（bincount 优化）
+  analysis/providers.py    # AnalysisProvider 协议（分析模型预留接口，无内置实现）
+  analysis/image_analyzer.py  # ImageAnalyzer、ImageAnalysis、影调 / 色彩 / 质量统计
+  effects/base.py          # VisualEffect（category="effect"）与辅助校验
+  effects/atmosphere.py    # AerialPerspectiveEffect、MistEffect（低分辨率缓存噪声）
+  effects/lighting.py      # SoftGlowEffect（降采样大半径模糊）、GoldenHourEffect
+  training/schema.py       # TrainingSample / TrainingNode / Feedback 等统一数据格式（schema 1.0）
+  training/dataset.py      # TrainingDataset：JSONL + originals / results / masks 产物
+  training/interfaces.py   # AdjustmentRecommender 协议与 AdjustmentProposal（预留，无内置实现）
+  tests/                   # unittest 测试（200 个）
 examples/
-  basic_adjustments.py  # 第一阶段示例
-  local_adjustments.py  # 第二阶段蒙版与扩展调整示例
-  generate_sample.py    # 程序绘制的合成演示图生成器
-main.py                 # CLI：edit / demo（第二阶段扩展选项）
-README.md               # 项目说明、限制、路线图
-CLAUDE.md               # 本文件：长期规则与阶段状态
+  basic_adjustments.py     # 第一阶段示例
+  local_adjustments.py     # 第二阶段蒙版与扩展调整示例
+  stage3_workflow.py       # 第三阶段：分析 + 氛围效果 + 可选训练样本记录
+  generate_sample.py       # 程序绘制的合成演示图生成器
+main.py                    # CLI：edit / demo / analyze（含第三阶段效果与选项）
+README.md                  # 项目说明、指标定义、性能记录、限制、路线图
+CLAUDE.md                  # 本文件：长期规则与阶段状态
 ```
 
-后续阶段可能新增 `ai_photography/analysis/`、`ai_photography/effects/`、`ai_photography/protection/`、`ai_photography/storage/`、`ai_photography/agent/` 等目录；只有功能真实实现并测试通过后才创建对应公开 API。
+后续阶段可能新增 `ai_photography/protection/`、`ai_photography/storage/`、`ai_photography/agent/` 等目录；只有功能真实实现并测试通过后才创建对应公开 API。
 
-## 第二阶段已确立的架构约定（后续阶段必须保持）
+## 已确立的架构约定（后续阶段必须保持）
 
-- **蒙版**是节点的一部分（`AdjustmentNode.mask: Mask | None`），与图像等宽高的 float32 只读权重图（[0,1]）；历史快照因此自动包含蒙版，撤销 / 重做、启停、改参数、重排都不会丢失蒙版。
-- **局部渲染**：先全局执行 `adjustment.apply(working)`，再按 `working*(1-w) + result*w` 混合，所有节点结束后才统一裁剪；不要在调整内部直接读写蒙版或原图。
+- **蒙版**是节点的一部分（`AdjustmentNode.mask: Mask | None`），与图像等宽高的 float32 只读权重图（[0,1]）；历史快照自动包含蒙版，撤销 / 重做、启停、改参数、重排都不会丢失蒙版。
+- **局部渲染**：先全局执行 `operation.apply(working)`，再按 `working*(1-w) + result*w` 混合，所有节点结束后才统一裁剪；不要在调整 / 效果内部直接读写蒙版或原图。
 - **蒙版来源**：`MaskManager` 负责几何 / 手动蒙版与 16 位 PNG/TIFF 读写；`MaskProvider.predict(image, subject) -> Mask` 是自动识别预留接口，当前**没有内置提供器**；未来模型只能产出蒙版 / 分析结果，不得生成式重绘。
-- **新增全局调整**沿用注册表：冻结 dataclass + `apply` + `@register_adjustment`；自动局部能力不需要改 Pipeline。
-- **版本**：`ai_photography.__version__ == "0.2.0"`；第三阶段完成后应升级版本号并同步 README / 本文件 / 测试数量。
-- **测试**：仍使用标准库 `unittest`，不新增测试框架依赖；当前 144 个测试全部通过。
+- **新增普通调整**：冻结 dataclass + `apply` + `@register_adjustment`；**新增氛围 / 光照效果**：继承 `VisualEffect`（`category="effect"`）并注册；两者自动进入流水线、历史、蒙版局部化、序列化与训练样本，不需要改 Pipeline。
+- **分析**：`ImageAnalyzer` 只读取 `ImageData`，输出不可变、可严格 JSON 序列化的 `ImageAnalysis`；`AnalysisProvider` 模型只返回 JSON 映射，结果放在报告的 `providers` 中；执行失败必须抛 `AnalysisError`。当前没有内置任何模型。
+- **效果边界**：空气透视、薄雾、柔光辉光、黄金时刻均为传统非生成式像素运算，不生成或增删内容；薄雾噪声必须由 `seed` 可复现；大半径辉光使用降采样模糊优化。
+- **训练预留**：`TrainingSample`（`schema_version="1.0"`）统一记录原图 / 成片 / 节点（含停用节点）/ 蒙版 / 分析快照 / 反馈 / split；`TrainingDataset` 用 JSONL + `originals/ results/ masks/` 目录记录；**不做模型训练**，不提供模型权重或训练循环。未来模型接口：`AnalysisProvider`、`MaskProvider`、`AdjustmentRecommender`（均无内置实现）。数据集改动必须保持向后兼容或显式升级 `schema_version`。
+- **算法优化约定**：直方图用 `np.bincount`；HSL 用 OpenCV HLS；曲线使用缓存 LUT；大半径高斯辉光先降采样；薄雾噪声源按宽高比 / seed 缓存。优化不得改变公开 API 与视觉语义，测试中不做易波动的时间断言，性能数据记录在 README。
+- **版本**：`ai_photography.__version__ == "0.3.0"`；第四阶段完成后应升级版本号并同步 README / 本文件 / 测试数量。
+- **测试**：仍使用标准库 `unittest`，不新增测试框架依赖；当前 200 个测试全部通过。新增运行依赖必须有明确理由，目前仍只有 `numpy` + `opencv-python-headless`。

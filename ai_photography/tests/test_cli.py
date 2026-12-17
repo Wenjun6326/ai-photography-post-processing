@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import io
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -11,21 +12,28 @@ from pathlib import Path
 import numpy as np
 
 from ai_photography import (
+    AerialPerspectiveEffect,
     ContrastAdjustment,
     CurvesAdjustment,
     Editor,
     ExposureAdjustment,
+    GoldenHourEffect,
     HighlightsShadowsAdjustment,
     HSLAdjustment,
     MaskManager,
+    MistEffect,
     SaturationAdjustment,
+    SoftGlowEffect,
+    TrainingDataset,
     WhiteBalanceAdjustment,
+    analyze_image,
     load_image,
     save_image,
 )
 from ai_photography.tests._helpers import make_image
 from examples.basic_adjustments import adjust_photo
 from examples.local_adjustments import edit_with_sky_mask
+from examples.stage3_workflow import analyze_and_enhance
 from main import _parse_curve_points, main as cli_main
 
 
@@ -113,6 +121,8 @@ class CliTests(unittest.TestCase):
         self.assertIn("HSL", stdout)
         self.assertIn("局部调整", stdout)
         self.assertIn("天空渐变", stdout)
+        for effect_name in ("空气透视", "薄雾", "黄金时刻", "柔光辉光"):
+            self.assertIn(effect_name, stdout)
         source_image = load_image(source)
         edited_image = load_image(edited)
         self.assertEqual((source_image.width, source_image.height), (160, 120))
@@ -198,6 +208,92 @@ class CliTests(unittest.TestCase):
                     _parse_curve_points(invalid)
                 self.assertIn("ArgumentTypeError", type(context.exception).__name__)
 
+    def test_edit_command_supports_stage3_effects(self) -> None:
+        destination = self.root / "stage3.png"
+        code, stdout, stderr = self._run(
+            [
+                "edit",
+                str(self.source),
+                str(destination),
+                "--aerial-perspective",
+                "0.2",
+                "--mist",
+                "0.3",
+                "--golden-hour",
+                "0.2",
+                "--glow",
+                "0.25",
+            ]
+        )
+
+        self.assertEqual(code, 0, msg=stderr)
+        self.assertEqual(stderr, "")
+        for effect_name in ("空气透视", "薄雾", "黄金时刻", "柔光辉光"):
+            self.assertIn(effect_name, stdout)
+        self.assertEqual(self.source.read_bytes(), self.original_bytes)
+
+        reference = Editor(load_image(self.source))
+        reference.add_adjustment(ExposureAdjustment(exposure_ev=0.35))
+        reference.add_adjustment(ContrastAdjustment(amount=0.12))
+        reference.add_adjustment(SaturationAdjustment(amount=0.18))
+        reference.add_adjustment(AerialPerspectiveEffect(amount=0.2))
+        reference.add_adjustment(MistEffect(intensity=0.3, seed=7))
+        reference.add_adjustment(GoldenHourEffect(strength=0.2))
+        reference.add_adjustment(SoftGlowEffect(strength=0.25))
+        expected = np.rint(reference.render().pixels * 255.0) / 255.0
+        np.testing.assert_allclose(load_image(destination).pixels, expected, atol=1e-6)
+
+    def test_edit_command_reports_invalid_effect_parameters(self) -> None:
+        destination = self.root / "bad_effect.png"
+        for flag, value, expected_text in (
+            ("--mist", "2.0", "intensity"),
+            ("--glow", "-1.0", "strength"),
+            ("--aerial-perspective", "1.5", "amount"),
+            ("--golden-hour", "nan", "strength"),
+        ):
+            with self.subTest(flag=flag):
+                code, stdout, stderr = self._run(
+                    ["edit", str(self.source), str(destination), flag, value]
+                )
+                self.assertEqual(code, 1)
+                self.assertEqual(stdout, "")
+                self.assertIn(expected_text, stderr)
+                self.assertFalse(destination.exists())
+
+    def test_analyze_command_text_and_json(self) -> None:
+        code, stdout, stderr = self._run(["analyze", str(self.source)])
+        self.assertEqual(code, 0, msg=stderr)
+        self.assertEqual(stderr, "")
+        self.assertIn("影调", stdout)
+        self.assertIn("色彩", stdout)
+        self.assertIn("基础质量", stdout)
+        self.assertIn("16 x 12", stdout)
+
+        code, json_stdout, stderr = self._run(["analyze", str(self.source), "--json", "--bins", "8"])
+        self.assertEqual(code, 0, msg=stderr)
+        self.assertEqual(stderr, "")
+        payload = json.loads(json_stdout)
+        self.assertEqual(payload["basic"]["width"], 16)
+        self.assertEqual(payload["basic"]["height"], 12)
+        self.assertEqual(payload["histograms"]["bins"], 8)
+        self.assertEqual(len(payload["histograms"]["luminance"]["counts"]), 8)
+        self.assertEqual(payload["histograms"]["luminance"]["total"], 192)
+        self.assertEqual(payload["providers"], [])
+
+        direct = analyze_image(load_image(self.source), histogram_bins=8).to_dict()
+        self.assertEqual(payload, json.loads(json.dumps(direct)))
+
+    def test_analyze_command_errors(self) -> None:
+        code, stdout, stderr = self._run(["analyze", str(self.source), "--bins", "1"])
+        self.assertEqual(code, 1)
+        self.assertEqual(stdout, "")
+        self.assertIn("bins", stderr)
+
+        code, stdout, stderr = self._run(["analyze", str(self.root / "missing.png")])
+        self.assertEqual(code, 1)
+        self.assertEqual(stdout, "")
+        self.assertIn("不存在", stderr)
+
     def test_edit_command_reports_invalid_stage2_parameters(self) -> None:
         destination = self.root / "bad.png"
         for flag, value, expected_text in (
@@ -252,6 +348,48 @@ class CliTests(unittest.TestCase):
         # 蒙版只限制作用范围，输出仍是合法可显示的 8 位图像
         self.assertEqual((exported.width, exported.height), (original.width, original.height))
         self.assertFalse(np.allclose(exported.pixels, original.pixels))
+
+    def test_stage3_example_exports_effects_and_records_training_sample(self) -> None:
+        destination = self.root / "stage3_workflow.png"
+        dataset_dir = self.root / "training_dataset"
+        stdout = io.StringIO()
+        with contextlib.redirect_stdout(stdout):
+            written = analyze_and_enhance(
+                self.source,
+                destination,
+                dataset_dir=dataset_dir,
+                rating=4,
+                tags=("haze", "warm"),
+                notes="示例反馈",
+                split="train",
+                quality=95,
+            )
+
+        self.assertEqual(written, destination)
+        self.assertTrue(destination.is_file())
+        self.assertEqual(self.source.read_bytes(), self.original_bytes)
+        text = stdout.getvalue()
+        self.assertIn("原图分析", text)
+        self.assertIn("已记录训练样本", text)
+        self.assertIn("不训练模型", text)
+
+        dataset = TrainingDataset(dataset_dir)
+        samples = list(dataset.iter_samples())
+        self.assertEqual(len(samples), 1)
+        sample = samples[0]
+        self.assertEqual(sample.split, "train")
+        self.assertEqual(sample.feedback.rating, 4)
+        self.assertEqual(sample.feedback.tags, ("haze", "warm"))
+        self.assertEqual(sample.feedback.notes, "示例反馈")
+        self.assertEqual(
+            [node.type for node in sample.nodes],
+            ["aerial_perspective", "mist", "golden_hour", "soft_glow"],
+        )
+        assert sample.analysis is not None
+        self.assertIsNone(sample.analysis["histograms"])  # 示例传入的是不含直方图的报告
+        for artifact in (sample.source, sample.result, *sample.masks):
+            self.assertTrue((dataset_dir / artifact.path).is_file())
+        self.assertTrue((dataset_dir / "samples.jsonl").is_file())
 
 
 if __name__ == "__main__":
