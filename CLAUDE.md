@@ -58,7 +58,7 @@
 | 第二阶段 | 蒙版系统（矩形 / 渐变 / 多边形 / 画笔，保存加载，`MaskProvider` 预留接口）与局部调整、白平衡（色温/色调）、高光与阴影、曲线、HSL | 已完成并提交 | 提交 `2a3e87d` |
 | 第三阶段 | 基础图像分析（直方图 / 影调 / 色彩 / 质量 + `AnalysisProvider`）、非生成式氛围与光照效果（空气透视 / 薄雾 / 柔光辉光 / 黄金时刻）、统一训练样本格式与 `TrainingDataset`、算法 / 性能优化 | 已完成并提交 | 提交 `65de907` |
 | 第四阶段 | 内容守卫与只追加审计（`ContentGuard` / `AuditLog`，接入 Editor 全部操作）、SQLite 工程数据库与 `ProjectManager`（项目创建 / 保存 / 加载 / 删除，完整历史 / 蒙版 / 审计 / 导出记录，完整性校验）、工程 → 训练样本导出桥 | 已完成并提交 | 提交 `c3b747f`（`feat(stage-4): add content guard, audit log, and SQLite project persistence`） |
-| 第五阶段 | AI 工具调用接口：`ToolRegistry` / `AgentToolbox`、JSON Schema 参数校验、OpenAI-compatible 工具清单与 `tool_calls` 解析、结构化错误与确认门控、11 种操作参数目录与 5 种蒙版 JSON 描述、工程 / 训练记录工具、`main.py tools`、模拟工具调用示例 | 已完成并提交 | 本阶段提交 `feat(stage-5): add AI tool calling interface with OpenAI-compatible tools` |
+| 第五阶段 | AI 工具调用接口：`ToolRegistry` / `AgentToolbox`、JSON Schema 参数校验、OpenAI-compatible 工具清单与 `tool_calls` 解析、结构化错误与确认门控、11 种操作参数目录与 5 种蒙版 JSON 描述、工程 / 训练记录工具、`main.py tools`、模拟工具调用示例 | 已完成并提交 | 提交 `82b077e`（`feat(stage-5): add AI tool calling interface with OpenAI-compatible tools`） |
 | 后续阶段 | LLM 实际接入与 Agent 自动编排（可选）、个人审美学习（按用户安排靠后）、可选语义分析 / 蒙版 / 参数建议模型接入（只分析与建议，不生成重绘）、更多效果与保护能力 | 未开始 | 见 README 路线图 |
 
 > **用户约定（第四阶段确认，第五阶段延续）**：后续模型训练由用户自行实施；本仓库只负责预留训练数据格式、模型接口、工程 → 训练样本导出桥与必要的文档，不实现训练脚本、训练循环或模型权重。除非用户明确要求，不要把训练流程加入本仓库。
