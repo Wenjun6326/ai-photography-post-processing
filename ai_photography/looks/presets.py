@@ -1,16 +1,27 @@
-"""风格预设与用户偏好（确定性、非生成式、可审计）。
+"""风格预设与用户偏好（确定性、非生成式、感知友好）。
 
-风格不是用大模型"生成"的：每个预设都是若干已登记调整 / 效果的**固定配方**
-（曝光、高光阴影、白平衡、对比度、饱和度、植被、黄金时刻、阳光、柔光）。
-用户可以：
+第七阶段在第六阶段"大胆但写实"的基础上，依据摄影 / 电影调色与视觉感知研究重做
+了预设的底层配方：
 
-* 选择预设（自然 / 鲜明 / 浓郁 / 暖阳 / 电影 / 通透 / 戏剧）；
-* 用 ``strength`` 调整整体力度（0 关闭，1 标准，最高 1.5 更大胆）；
-* 用 ``StylePreference`` 在预设计算结果上追加个人偏好（饱和度、对比度、
-  暖度、光晕、植被、阳光），部分用户可以更高饱和，部分用户可以更高对比。
+* 不再用硬对比、硬压阴影与全局高饱和来制造"大片感"；
+* 用 ``FilmicToneEffect`` 做抬黑位、托阴影、柔和高光肩部与高光降彩度，避免死黑、
+  硬截断与油腻的高光；
+* 用 OKLab 感知空间的 ``VibranceAdjustment`` 替代普通饱和度：优先提升中低彩度，
+  保护暖色 / 肤色记忆色，已经高饱和的颜色克制处理；
+* 保留植被、阳光、黄金时刻、柔光等非生成式手段，但整体更克制，强调"柔和、
+  有空气感、仍然有层次"。
 
-所有结果仍然通过 ``Editor.add_adjustment`` 写入普通节点（可撤销、可关闭、
-有审计、可进入训练样本），不会绕过内容守卫，也不会生成或替换图像内容。
+审美评分 / 自动选择预设 / 审美学习仍不在本模块，训练由使用者自行实施；
+研究依据与限制见 ``docs/research/perceptual-soft-looks.md``。
+
+用户仍通过 ``StylePreference`` 显式表达偏好：
+
+* ``saturation``：自然饱和度增量（映射到 OKLab vibrance，而非普通全局饱和）；
+* ``contrast``：中段柔和对比增量（映射到 filmic 的 contrast）；
+* ``warmth``：白平衡暖度增量；
+* ``glow``：柔光辉光强度增量；
+* ``foliage``：植被增强强度增量；
+* ``sunlight``：程序化阳光强度增量。
 """
 
 from __future__ import annotations
@@ -39,11 +50,13 @@ class StylePreference:
 
     每个字段范围为 [-0.5, 0.5]，默认 0（不改变预设）。例如：
 
-    * ``StylePreference(saturation=0.20, contrast=0.15)``：希望更饱和、更高对比；
-    * ``StylePreference(saturation=-0.15)``：希望更克制、更自然；
+    * ``StylePreference(saturation=0.20, contrast=0.15)``：希望更鲜活、层次更强；
+    * ``StylePreference(saturation=-0.15)``：希望更克制、更低彩度；
     * ``StylePreference(foliage=0.25, sunlight=0.20)``：希望植被更绿、阳光更亮。
 
-    这些偏好只影响对应节点的强度 / 参数，不改变项目原则，也不修改原始照片。
+    注意：``saturation`` 现在驱动 **OKLab 自然饱和度**（低彩度提升多、高彩度与
+    暖色 / 肤色受保护），不是把整张图统一乘饱和系数；因此"高饱和偏好"也不容易
+    出现荧光橙 / 油腻感。``contrast`` 驱动胶片柔调的中段柔和对比，不会压死黑位。
     """
 
     saturation: float = 0.0
@@ -89,10 +102,16 @@ class LookPreset:
         display_name: 中文显示名。
         description: 风格说明与适用场景。
         exposure_ev: 曝光补偿（EV），范围 [-2, 10]。
-        highlights / shadows: 高光 / 阴影增量，范围 [-1, 1]。
         temperature: 白平衡色温偏移，范围 [-1, 1]（正值偏暖）。
-        contrast: 对比度增量，范围 [-1, 1]。
-        saturation: 饱和度增量，范围 [-1, 1]。
+        filmic_strength: 胶片柔调强度，范围 [0, 1]；包含抬黑位、托阴影、高光肩部、
+            柔和中段对比与高光降彩度。
+        filmic_black_lift: 胶片黑位抬升，范围 [0, 0.15]，默认 0.018。
+        filmic_shadow_lift: 胶片阴影托举，范围 [0, 1]，默认 0.25。
+        filmic_highlight_rolloff: 高光肩部压缩，范围 [0, 1]，默认 0.50。
+        filmic_contrast: 中段柔和对比，范围 [-0.8, 0.8]，默认 0.15。
+        filmic_highlight_desaturation: 高光降彩度，范围 [0, 1]，默认 0.20。
+        vibrance: OKLab 自然饱和度基础增量，范围 [0, 1]；低彩度提升多、高彩度克制，
+            暖色 / 肤色受保护。
         foliage: 植被增强强度，范围 [0, 1]。
         golden_hour: 黄金时刻强度，范围 [0, 1]。
         sunlight: 程序化阳光强度，范围 [0, 1]。
@@ -103,11 +122,14 @@ class LookPreset:
     display_name: str
     description: str
     exposure_ev: float = 0.0
-    highlights: float = 0.0
-    shadows: float = 0.0
     temperature: float = 0.0
-    contrast: float = 0.0
-    saturation: float = 0.0
+    filmic_strength: float = 0.0
+    filmic_black_lift: float = 0.018
+    filmic_shadow_lift: float = 0.25
+    filmic_highlight_rolloff: float = 0.50
+    filmic_contrast: float = 0.15
+    filmic_highlight_desaturation: float = 0.20
+    vibrance: float = 0.0
     foliage: float = 0.0
     golden_hour: float = 0.0
     sunlight: float = 0.0
@@ -129,11 +151,14 @@ class LookPreset:
             raise AdjustmentError("LookPreset.description 必须是非空字符串。")
         ranges = {
             "exposure_ev": (-2.0, 10.0),
-            "highlights": (-1.0, 1.0),
-            "shadows": (-1.0, 1.0),
             "temperature": (-1.0, 1.0),
-            "contrast": (-1.0, 1.0),
-            "saturation": (-1.0, 1.0),
+            "filmic_strength": (0.0, 1.0),
+            "filmic_black_lift": (0.0, 0.15),
+            "filmic_shadow_lift": (0.0, 1.0),
+            "filmic_highlight_rolloff": (0.0, 1.0),
+            "filmic_contrast": (-0.8, 0.8),
+            "filmic_highlight_desaturation": (0.0, 1.0),
+            "vibrance": (0.0, 1.0),
             "foliage": (0.0, 1.0),
             "golden_hour": (0.0, 1.0),
             "sunlight": (0.0, 1.0),
@@ -152,11 +177,14 @@ class LookPreset:
             "display_name": self.display_name,
             "description": self.description,
             "exposure_ev": self.exposure_ev,
-            "highlights": self.highlights,
-            "shadows": self.shadows,
             "temperature": self.temperature,
-            "contrast": self.contrast,
-            "saturation": self.saturation,
+            "filmic_strength": self.filmic_strength,
+            "filmic_black_lift": self.filmic_black_lift,
+            "filmic_shadow_lift": self.filmic_shadow_lift,
+            "filmic_highlight_rolloff": self.filmic_highlight_rolloff,
+            "filmic_contrast": self.filmic_contrast,
+            "filmic_highlight_desaturation": self.filmic_highlight_desaturation,
+            "vibrance": self.vibrance,
             "foliage": self.foliage,
             "golden_hour": self.golden_hour,
             "sunlight": self.sunlight,
@@ -168,96 +196,133 @@ _LOOKS: tuple[LookPreset, ...] = (
     LookPreset(
         name="natural",
         display_name="自然",
-        description="克制的基础优化：轻压高光、轻抬阴影、极少对比与柔光，尽量保持原始观感。",
-        exposure_ev=0.01,
-        highlights=-0.10,
-        shadows=0.06,
-        contrast=0.03,
-        glow=0.05,
+        description="克制的基础优化：胶片柔调轻抬黑位、柔化高光，少量自然饱和度与柔光；尽量保持原始观感，暗部通透不死黑。",
+        filmic_strength=0.80,
+        filmic_black_lift=0.018,
+        filmic_shadow_lift=0.22,
+        filmic_highlight_rolloff=0.40,
+        filmic_contrast=0.08,
+        filmic_highlight_desaturation=0.15,
+        vibrance=0.12,
+        glow=0.035,
     ),
     LookPreset(
         name="vivid",
         display_name="鲜明",
-        description="更明快通透：适度提高对比与饱和度，提亮阴影并让植被更绿；适合旅行、花卉、日常记录。",
-        exposure_ev=0.02,
-        highlights=-0.16,
-        shadows=0.10,
-        temperature=-0.02,
-        contrast=0.12,
-        saturation=0.18,
-        foliage=0.32,
-        golden_hour=0.04,
-        glow=0.08,
+        description="明快但不油腻：柔和的胶片对比与自然饱和度，阴影托举、高光滚降，植被更绿；适合旅行、花卉、日常记录。",
+        exposure_ev=0.01,
+        temperature=-0.01,
+        filmic_strength=1.00,
+        filmic_black_lift=0.016,
+        filmic_shadow_lift=0.20,
+        filmic_highlight_rolloff=0.42,
+        filmic_contrast=0.22,
+        filmic_highlight_desaturation=0.18,
+        vibrance=0.34,
+        foliage=0.28,
+        golden_hour=0.03,
+        glow=0.06,
     ),
     LookPreset(
         name="rich",
         display_name="浓郁",
-        description="高对比、高饱和的浓郁风格：压高光、加深层次、强化植被与暖调光感；适合花木、人物与色彩丰富的场景。",
-        highlights=-0.22,
-        shadows=0.07,
-        temperature=0.03,
-        contrast=0.22,
-        saturation=0.22,
-        foliage=0.40,
+        description="有层次的浓郁色调：较深的中间调、柔和高光、自然饱和度与植被增强；抬黑托阴影，避免旧版硬对比与死黑。",
+        temperature=0.02,
+        filmic_strength=1.00,
+        filmic_black_lift=0.016,
+        filmic_shadow_lift=0.20,
+        filmic_highlight_rolloff=0.50,
+        filmic_contrast=0.44,
+        filmic_highlight_desaturation=0.22,
+        vibrance=0.42,
+        foliage=0.36,
         golden_hour=0.08,
-        glow=0.12,
+        glow=0.08,
     ),
     LookPreset(
         name="golden",
         display_name="暖阳",
-        description="阳光感更强的暖调：金色时刻氛围 + 右上角程序化阳光光晕 + 暖白平衡与柔光；适合逆光、黄昏、花卉与开阔场景。",
-        exposure_ev=0.02,
-        highlights=-0.18,
-        shadows=0.10,
-        temperature=0.18,
-        contrast=0.08,
-        saturation=0.10,
-        foliage=0.25,
-        golden_hour=0.28,
-        sunlight=0.36,
-        glow=0.16,
+        description="柔和暖阳：轻暖白平衡 + 适量阳光光晕 + 柔和黄金时刻，保留阴影细节与高光层次；温暖但不发黄、不油腻。",
+        temperature=0.12,
+        filmic_strength=1.00,
+        filmic_black_lift=0.018,
+        filmic_shadow_lift=0.24,
+        filmic_highlight_rolloff=0.48,
+        filmic_contrast=0.20,
+        filmic_highlight_desaturation=0.20,
+        vibrance=0.30,
+        foliage=0.22,
+        golden_hour=0.22,
+        sunlight=0.26,
+        glow=0.10,
     ),
     LookPreset(
         name="cinematic",
         display_name="电影",
-        description="偏冷阴影、较高对比与克制的饱和度，配轻微暖光与光晕；适合叙事、街景、建筑与情绪化画面。",
-        exposure_ev=-0.03,
-        highlights=-0.26,
-        shadows=0.05,
-        temperature=-0.07,
-        contrast=0.20,
-        saturation=-0.05,
-        foliage=0.18,
-        golden_hour=0.10,
-        sunlight=0.14,
-        glow=0.10,
+        description="电影感但柔和：偏冷阴影、克制的自然饱和度与中段层次，轻微暖光与光晕；高光滚降、暗部有细节。",
+        exposure_ev=-0.02,
+        temperature=-0.05,
+        filmic_strength=1.00,
+        filmic_black_lift=0.020,
+        filmic_shadow_lift=0.22,
+        filmic_highlight_rolloff=0.52,
+        filmic_contrast=0.26,
+        filmic_highlight_desaturation=0.24,
+        vibrance=0.16,
+        foliage=0.16,
+        golden_hour=0.08,
+        sunlight=0.10,
+        glow=0.07,
     ),
     LookPreset(
         name="airy",
         display_name="通透",
-        description="明亮、轻盈、阴影通透：提高曝光与阴影、压低对比、轻微增饱和；适合人像、室内与日系清新风格。",
-        exposure_ev=0.09,
-        highlights=-0.12,
-        shadows=0.20,
-        temperature=-0.03,
-        saturation=0.06,
-        foliage=0.12,
-        glow=0.09,
+        description="明亮、轻盈、有空气感：更高黑位与阴影托举、柔和低对比、轻自然饱和度；适合人像、室内与日系清新风格。",
+        exposure_ev=0.05,
+        temperature=-0.02,
+        filmic_strength=0.95,
+        filmic_black_lift=0.025,
+        filmic_shadow_lift=0.32,
+        filmic_highlight_rolloff=0.42,
+        filmic_contrast=0.06,
+        filmic_highlight_desaturation=0.16,
+        vibrance=0.18,
+        foliage=0.10,
+        glow=0.06,
     ),
     LookPreset(
         name="dramatic",
         display_name="戏剧",
-        description="大胆但仍然写实：强对比、压高光、加深阴影、较高饱和度与明显阳光光晕；适合需要强烈光影氛围的画面。",
+        description="大胆但柔和的戏剧感：较高但温和的中段对比、抬黑托阴影、柔和高光肩部、自然饱和度与暖光；强烈光影但不死黑、不油腻。",
         exposure_ev=-0.03,
-        highlights=-0.30,
-        shadows=-0.10,
-        temperature=0.05,
-        contrast=0.28,
-        saturation=0.14,
-        foliage=0.22,
-        golden_hour=0.16,
-        sunlight=0.28,
-        glow=0.12,
+        temperature=0.04,
+        filmic_strength=1.00,
+        filmic_black_lift=0.014,
+        filmic_shadow_lift=0.18,
+        filmic_highlight_rolloff=0.58,
+        filmic_contrast=0.62,
+        filmic_highlight_desaturation=0.24,
+        vibrance=0.34,
+        foliage=0.24,
+        golden_hour=0.14,
+        sunlight=0.20,
+        glow=0.08,
+    ),
+    LookPreset(
+        name="filmic",
+        display_name="胶片柔调",
+        description="柔和的胶片 / 哑光质感：明显抬黑位、柔和低对比、高光降彩度与轻微暖调；适合人像、日常、逆光与想要温柔空气感的画面。",
+        temperature=0.04,
+        filmic_strength=1.00,
+        filmic_black_lift=0.030,
+        filmic_shadow_lift=0.30,
+        filmic_highlight_rolloff=0.55,
+        filmic_contrast=0.14,
+        filmic_highlight_desaturation=0.26,
+        vibrance=0.22,
+        foliage=0.14,
+        golden_hour=0.06,
+        glow=0.08,
     ),
 )
 

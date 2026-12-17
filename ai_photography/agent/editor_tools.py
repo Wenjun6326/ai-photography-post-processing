@@ -234,8 +234,9 @@ def register_editor_tools(
                 "max": PREFERENCE_LIMIT,
                 "description": (
                     "用户偏好增量：在预设力度缩放后的参数上做加法并裁剪到合法范围。"
-                    "例如 saturation=0.2 表示更饱和，contrast=0.15 表示更高对比；"
-                    "负值表示更克制。"
+                    "第七阶段起 saturation 驱动 OKLab 自然饱和度（低 / 中彩度多提、高彩度与暖色受保护），"
+                    "contrast 驱动胶片柔调的中段柔和对比；例如 saturation=0.2 更鲜活、"
+                    "contrast=0.15 更有层次（不会压死黑位）。负值表示更克制。"
                 ),
             },
             "strength": {"min": 0.0, "max": 1.5, "default": 1.0},
@@ -243,8 +244,8 @@ def register_editor_tools(
 
     registry.register_tool(
         "list_looks",
-        "列出全部风格预设（自然 / 鲜明 / 浓郁 / 暖阳 / 电影 / 通透 / 戏剧）的说明、基础参数，"
-        "以及用户偏好（饱和度 / 对比度 / 暖度 / 光晕 / 植被 / 阳光）的范围与力度范围。只读；"
+        "列出全部风格预设（自然 / 鲜明 / 浓郁 / 暖阳 / 电影 / 通透 / 戏剧 / 胶片柔调）的说明、基础参数，"
+        "以及用户偏好（自然饱和度 / 柔和对对比 / 暖度 / 光晕 / 植被 / 阳光）的范围与力度范围。只读；"
         "准备套用风格前先调用。",
         _EMPTY_PARAMETERS,
         list_looks,
@@ -405,10 +406,11 @@ def register_editor_tools(
 
     registry.register_tool(
         "apply_look",
-        "套用风格预设（自然 / 鲜明 / 浓郁 / 暖阳 / 电影 / 通透 / 戏剧）到编辑器，展开为若干普通节点；"
+        "套用风格预设（自然 / 鲜明 / 浓郁 / 暖阳 / 电影 / 通透 / 戏剧 / 胶片柔调）到编辑器，展开为若干普通节点；"
+        "第七阶段起预设以胶片柔调 + OKLab 自然饱和度为基础，避免死黑、硬截断与油腻高光；"
         "strength 控制整体力度 [0, 1.5]（0 不添加，1 标准，>1 更大胆）；preference 可选，在预设基础上"
         "追加个人偏好（saturation / contrast / warmth / glow / foliage / sunlight，各 [-0.5, 0.5]），"
-        "例如 saturation=0.2 更饱和、contrast=0.15 对比更高。所有节点仍受内容守卫约束、可撤销、写入审计；"
+        "例如 saturation=0.2 提升自然饱和度、contrast=0.15 增加柔和层次。所有节点仍受内容守卫约束、可撤销、写入审计；"
         "若策略拒绝其中任一操作，会在修改前整体失败且不留下部分节点。",
         {
             "type": "object",

@@ -1,14 +1,17 @@
 """AI Photography Post-Processing — 真实照片，真实后期。
 
-当前版本（第六阶段）提供真实可用的基础能力：
+当前版本（第七阶段）提供真实可用的基础能力：
 
 * 图片读取、格式转换、导出与原始图片保护；
-* 曝光、对比度、高光与阴影、白平衡（色温/色调）、饱和度、RGB/通道曲线、HSL；
+* 曝光、对比度、高光与阴影、白平衡（色温/色调）、饱和度、自然饱和度（OKLab）、
+  RGB/通道曲线、HSL；
 * 手动 / 几何蒙版与局部调整；非破坏性流水线、撤销 / 重做历史；
 * 非生成式氛围与光照效果：空气透视、薄雾、柔光辉光、黄金时刻、程序化阳光光晕、
-  天空色调（建议配合天空蒙版）、植被增强；
-* 风格预设（自然 / 鲜明 / 浓郁 / 暖阳 / 电影 / 通透 / 戏剧）与用户偏好
-  （饱和度 / 对比度 / 暖度 / 光晕 / 植被 / 阳光），全部展开为可撤销节点；
+  天空色调（建议配合天空蒙版）、植被增强，以及第七阶段的胶片柔调（抬黑位 / 托阴影 /
+  高光肩部 / 高光降彩度，逐像素无光晕）；
+* 风格预设（自然 / 鲜明 / 浓郁 / 暖阳 / 电影 / 通透 / 戏剧 / 胶片柔调）与用户偏好
+  （自然饱和度 / 柔和对比 / 暖度 / 光晕 / 植被 / 阳光），全部展开为可撤销节点；
+  第七阶段以调研为依据重做影调与色彩，重点避免死黑、硬截断与油腻高光；
 * 不依赖大模型的基础图像分析与可插拔分析模型接口（AnalysisProvider）；
 * 内容守卫与只追加审计：默认允许已登记的非生成式调整 / 效果，拒绝结构性 /
   生成式操作，并记录每次操作的类型、参数、作用区域、允许状态；
@@ -34,6 +37,7 @@ from .adjustments import (
     HSLAdjustment,
     SaturationAdjustment,
     UnknownAdjustmentError,
+    VibranceAdjustment,
     WhiteBalanceAdjustment,
     adjustment_from_dict,
     available_adjustments,
@@ -55,8 +59,13 @@ from .core import (
     PipelineError,
     SourceOverwriteError,
     UnsupportedImageFormatError,
+    compress_linear_rgb_to_srgb_gamut,
     linear_to_srgb,
     load_image,
+    oklab_to_linear_rgb,
+    oklab_to_rgb,
+    oklch_to_oklab,
+    rgb_to_oklab,
     save_image,
     srgb_to_linear,
 )
@@ -90,6 +99,7 @@ from .analysis import (
 )
 from .effects import (
     AerialPerspectiveEffect,
+    FilmicToneEffect,
     FoliageEffect,
     GoldenHourEffect,
     MistEffect,
@@ -163,7 +173,7 @@ from .agent import (
     validate_schema_definition,
 )
 
-__version__ = "0.6.0"
+__version__ = "0.7.0"
 
 __all__ = [
     "Adjustment",
@@ -191,6 +201,7 @@ __all__ = [
     "ExposureAdjustment",
     "ExportRecord",
     "Feedback",
+    "FilmicToneEffect",
     "FoliageEffect",
     "GoldenHourEffect",
     "GuardDecision",
@@ -257,6 +268,7 @@ __all__ = [
     "TrainingSample",
     "UnknownAdjustmentError",
     "UnsupportedImageFormatError",
+    "VibranceAdjustment",
     "VisualEffect",
     "WhiteBalanceAdjustment",
     "__version__",
@@ -269,10 +281,15 @@ __all__ = [
     "build_look_adjustments",
     "build_mask_spec",
     "channel_histogram",
+    "compress_linear_rgb_to_srgb_gamut",
     "get_look",
     "linear_to_srgb",
     "list_looks",
     "look_names",
+    "oklab_to_linear_rgb",
+    "oklab_to_rgb",
+    "oklch_to_oklab",
+    "rgb_to_oklab",
     "load_image",
     "luminance_histogram",
     "luminance_values",

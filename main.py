@@ -27,7 +27,8 @@
 ``tools`` 列出绑定到某张照片的 Agent 工具定义（只读，不调用 LLM）；``--format openai``
 输出可直接传给 OpenAI / DeepSeek 兼容函数调用 API 的 ``tools`` JSON。
 ``looks`` 列出风格预设；``style`` 套用风格预设 + 个人偏好 + 可选天空调色并导出成片
-（非生成式、不训练模型；偏好如饱和度 / 对比度可调）。
+（非生成式、不训练模型；第七阶段以胶片柔调 + OKLab 自然饱和度为基础，偏好中的
+saturation 驱动自然饱和度、contrast 驱动柔和对比；可用 --look filmic 选择最柔和档）。
 """
 
 from __future__ import annotations
@@ -350,8 +351,8 @@ def _command_looks(args: argparse.Namespace) -> int:
         for preset in looks:
             print(f"- {preset.name}（{preset.display_name}）：{preset.description}")
         print(
-            "个人偏好：--saturation-bias / --contrast-bias / --warmth-bias / "
-            "--glow-bias / --foliage-bias / --sunlight-bias（各 [-0.5, 0.5]）；"
+            "个人偏好：--saturation-bias（自然饱和度） / --contrast-bias（胶片柔调中段对比） / "
+            "--warmth-bias / --glow-bias / --foliage-bias / --sunlight-bias（各 [-0.5, 0.5]）；"
             "--strength 控制整体力度 [0, 1.5]。"
         )
         print(
@@ -482,8 +483,8 @@ def build_parser() -> argparse.ArgumentParser:
         "--strength", type=float, default=1.0, help="整体力度 [0, 1.5]，默认 1.0"
     )
     for flag, label in (
-        ("saturation", "饱和度"),
-        ("contrast", "对比度"),
+        ("saturation", "自然饱和度"),
+        ("contrast", "胶片柔调中段对比"),
         ("warmth", "暖度"),
         ("glow", "光晕"),
         ("foliage", "植被"),

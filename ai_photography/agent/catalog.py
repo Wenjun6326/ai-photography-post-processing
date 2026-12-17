@@ -389,6 +389,68 @@ _OPERATION_DEFINITIONS: dict[str, dict[str, Any]] = {
             }
         ),
     },
+    "filmic_tone": {
+        "summary": "胶片柔调（非生成式影调映射）：抬黑位、托阴影、柔和高光肩部、温和中段对比与高光降彩度；逐像素运算、无空间模糊 / 光晕，不生成或替换内容。用于避免死黑、硬截断与'油腻'高光。",
+        "params_schema": _params_schema(
+            {
+                "strength": _number(
+                    "整体强度，范围 [0, 1]；0 不生效，默认 0.0",
+                    default=0.0,
+                    minimum=0.0,
+                    maximum=1.0,
+                ),
+                "black_lift": _number(
+                    "输出黑位抬升，范围 [0, 0.15]，默认 0.018；避免纯黑死黑",
+                    default=0.018,
+                    minimum=0.0,
+                    maximum=0.15,
+                ),
+                "shadow_lift": _number(
+                    "阴影托举，范围 [0, 1]，默认 0.25；越大暗部越通透",
+                    default=0.25,
+                    minimum=0.0,
+                    maximum=1.0,
+                ),
+                "highlight_rolloff": _number(
+                    "高光肩部压缩，范围 [0, 1]，默认 0.50；越大高光越柔和",
+                    default=0.50,
+                    minimum=0.0,
+                    maximum=1.0,
+                ),
+                "contrast": _number(
+                    "中段柔和对比，范围 [-0.8, 0.8]，默认 0.15；正值更有层次，负值更柔",
+                    default=0.15,
+                    minimum=-0.8,
+                    maximum=0.8,
+                ),
+                "highlight_desaturation": _number(
+                    "高光降彩度，范围 [0, 1]，默认 0.20；越高高光越柔和、越不油腻",
+                    default=0.20,
+                    minimum=0.0,
+                    maximum=1.0,
+                ),
+            }
+        ),
+    },
+    "vibrance": {
+        "summary": "自然饱和度（OKLab 感知彩度）：优先提升中低彩度，高彩度克制，保护暖色 / 肤色记忆色；保持感知亮度与色相，色域柔和压缩。比普通饱和度更不容易产生荧光橙 / 油腻感。",
+        "params_schema": _params_schema(
+            {
+                "amount": _number(
+                    "自然饱和度增量，范围 [-1, 1]；正值提升、负值降低，0 不变，默认 0.0",
+                    default=0.0,
+                    minimum=-1.0,
+                    maximum=1.0,
+                ),
+                "warm_protection": _number(
+                    "暖色 / 肤色记忆色保护，范围 [0, 1]，默认 0.65；越大暖橙红越克制",
+                    default=0.65,
+                    minimum=0.0,
+                    maximum=1.0,
+                ),
+            }
+        ),
+    },
 }
 
 

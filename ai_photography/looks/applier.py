@@ -1,4 +1,14 @@
-"""把风格预设 + 用户偏好展开为普通编辑节点，并通过 Editor 应用。"""
+"""把风格预设 + 用户偏好展开为普通编辑节点，并通过 Editor 应用。
+
+第七阶段起，预设不再使用硬对比 / 硬压阴影 / 全局饱和度，而是展开为：
+
+曝光 → 白平衡 → 胶片柔调（抬黑位 / 托阴影 / 高光肩部 / 中段柔和对比 / 高光降彩度）
+→ 自然饱和度（OKLab，低彩度多提、高彩度克制、保护暖色记忆色）→ 植被增强 →
+黄金时刻 → 程序化阳光 → 柔光辉光。
+
+所有操作仍然是普通已登记的非生成式节点，经过内容守卫预检、历史、审计、撤销重做
+与训练样本；不生成或替换内容。研究依据见 ``docs/research/perceptual-soft-looks.md``。
+"""
 
 from __future__ import annotations
 
@@ -7,14 +17,13 @@ from typing import TYPE_CHECKING
 from ..adjustments import (
     Adjustment,
     AdjustmentError,
-    ContrastAdjustment,
     ExposureAdjustment,
-    HighlightsShadowsAdjustment,
-    SaturationAdjustment,
+    VibranceAdjustment,
     WhiteBalanceAdjustment,
 )
 from ..adjustments.base import validate_parameter
 from ..effects import (
+    FilmicToneEffect,
     FoliageEffect,
     GoldenHourEffect,
     SoftGlowEffect,
@@ -34,13 +43,14 @@ if TYPE_CHECKING:
 
 _SUNLIGHT_CENTER_X = 0.72
 _SUNLIGHT_CENTER_Y = 0.22
-_SUNLIGHT_RADIUS = 0.42
-_SUNLIGHT_WARMTH = 0.68
-_SUNLIGHT_RAYS = 0.18
-_GLOW_THRESHOLD = 0.72
-_GLOW_RADIUS = 0.03
-_FOLIAGE_LUSHNESS = 0.65
-_FOLIAGE_DEEPEN = 0.35
+_SUNLIGHT_RADIUS = 0.55
+_SUNLIGHT_WARMTH = 0.62
+_SUNLIGHT_RAYS = 0.12
+_GLOW_THRESHOLD = 0.74
+_GLOW_RADIUS = 0.04
+_FOLIAGE_LUSHNESS = 0.62
+_FOLIAGE_DEEPEN = 0.28
+_VIBRANCE_WARM_PROTECTION = 0.65
 
 
 def _clamp(value: float, minimum: float, maximum: float) -> float:
@@ -55,15 +65,13 @@ def build_look_adjustments(
 ) -> tuple[Adjustment, ...]:
     """把预设 + 力度 + 用户偏好展开为不可变调整 / 效果节点（不修改 Editor）。
 
-    计算方式：``预设基础值 × strength``，再对相应维度加上 **偏好增量**
-    （``StylePreference``），最后裁剪到各操作的合法范围；接近 0 的节点会被省略。
-    返回顺序：曝光 → 高光/阴影 → 白平衡 → 对比度 → 饱和度 → 植被 → 黄金时刻
-    → 阳光 → 柔光辉光。
+    计算方式：``预设基础值 × strength``；再对相应维度加上 **偏好增量**
+    （``StylePreference``），最后裁剪到各操作的合法范围；接近 0 的节点省略。
 
-    Args:
-        look: 预设名称或 :class:`LookPreset`。
-        strength: 整体力度，范围 [0, 1.5]，默认 1.0；0 返回空元组。
-        preference: 可选个人偏好增量；None 视为全 0。
+    * ``preference.saturation`` → ``VibranceAdjustment.amount``（自然饱和度，保护暖色）；
+    * ``preference.contrast`` → ``FilmicToneEffect.contrast``（中段柔和对比，不压死黑）；
+    * ``preference.warmth`` → ``WhiteBalanceAdjustment.temperature``；
+    * ``preference.glow / foliage / sunlight`` → 对应效果强度。
 
     Returns:
         调整 / 效果节点元组；均为已登记的非生成式操作，可直接交给 Editor。
@@ -81,11 +89,12 @@ def build_look_adjustments(
         raise AdjustmentError("preference 必须是 StylePreference 或 None。")
 
     exposure_ev = _clamp(preset.exposure_ev * scale, -10.0, 10.0)
-    highlights = _clamp(preset.highlights * scale, -1.0, 1.0)
-    shadows = _clamp(preset.shadows * scale, -1.0, 1.0)
     temperature = _clamp(preset.temperature * scale + preference.warmth, -1.0, 1.0)
-    contrast = _clamp(preset.contrast * scale + preference.contrast, -1.0, 1.0)
-    saturation = _clamp(preset.saturation * scale + preference.saturation, -1.0, 1.0)
+    filmic_strength = _clamp(preset.filmic_strength * scale, 0.0, 1.0)
+    filmic_contrast = _clamp(
+        preset.filmic_contrast * scale + preference.contrast, -0.8, 0.8
+    )
+    vibrance = _clamp(preset.vibrance * scale + preference.saturation, -1.0, 1.0)
     foliage = _clamp(preset.foliage * scale + preference.foliage, 0.0, 1.0)
     golden_hour = _clamp(preset.golden_hour * scale, 0.0, 1.0)
     sunlight = _clamp(preset.sunlight * scale + preference.sunlight, 0.0, 1.0)
@@ -94,14 +103,25 @@ def build_look_adjustments(
     operations: list[Adjustment] = []
     if abs(exposure_ev) > 1e-9:
         operations.append(ExposureAdjustment(exposure_ev))
-    if abs(highlights) > 1e-9 or abs(shadows) > 1e-9:
-        operations.append(HighlightsShadowsAdjustment(highlights=highlights, shadows=shadows))
     if abs(temperature) > 1e-9:
         operations.append(WhiteBalanceAdjustment(temperature=temperature, tint=0.0))
-    if abs(contrast) > 1e-9:
-        operations.append(ContrastAdjustment(contrast))
-    if abs(saturation) > 1e-9:
-        operations.append(SaturationAdjustment(saturation))
+    if filmic_strength > 1e-9:
+        operations.append(
+            FilmicToneEffect(
+                strength=filmic_strength,
+                black_lift=preset.filmic_black_lift,
+                shadow_lift=preset.filmic_shadow_lift,
+                highlight_rolloff=preset.filmic_highlight_rolloff,
+                contrast=filmic_contrast,
+                highlight_desaturation=preset.filmic_highlight_desaturation,
+            )
+        )
+    if abs(vibrance) > 1e-9:
+        operations.append(
+            VibranceAdjustment(
+                amount=vibrance, warm_protection=_VIBRANCE_WARM_PROTECTION
+            )
+        )
     if foliage > 1e-9:
         operations.append(
             FoliageEffect(

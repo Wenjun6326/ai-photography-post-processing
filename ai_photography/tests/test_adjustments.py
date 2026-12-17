@@ -30,6 +30,7 @@ class AdjustmentContractTests(unittest.TestCase):
                 "contrast",
                 "curves",
                 "exposure",
+                "filmic_tone",
                 "foliage",
                 "golden_hour",
                 "highlights_shadows",
@@ -39,6 +40,7 @@ class AdjustmentContractTests(unittest.TestCase):
                 "sky_tone",
                 "soft_glow",
                 "sunlight",
+                "vibrance",
                 "white_balance",
             ),
         )
