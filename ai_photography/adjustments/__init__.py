@@ -13,6 +13,7 @@ from .base import (
     available_effects,
     is_registered_operation,
     register_adjustment,
+    registered_adjustment_class,
 )
 from .color import SaturationAdjustment, WhiteBalanceAdjustment
 from .curves import CurvesAdjustment
@@ -39,4 +40,5 @@ __all__ = [
     "available_effects",
     "is_registered_operation",
     "register_adjustment",
+    "registered_adjustment_class",
 ]

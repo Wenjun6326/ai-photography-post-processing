@@ -153,6 +153,26 @@ class ProjectInfo:
     history_length: int
     export_count: int
 
+    def to_dict(self) -> dict[str, Any]:
+        """转换为 JSON 友好的字典（供工具调用 / 日志使用）。"""
+        return {
+            "id": self.id,
+            "name": self.name,
+            "path": str(self.path),
+            "created_at": self.created_at,
+            "updated_at": self.updated_at,
+            "app_version": self.app_version,
+            "source_path": str(self.source_path),
+            "source_sha256": self.source_sha256,
+            "source_width": self.source_width,
+            "source_height": self.source_height,
+            "source_format": self.source_format,
+            "source_dtype": self.source_dtype,
+            "history_index": self.history_index,
+            "history_length": self.history_length,
+            "export_count": self.export_count,
+        }
+
 
 @dataclass(frozen=True)
 class ExportRecord:
@@ -166,6 +186,19 @@ class ExportRecord:
     height: int
     quality: int
     exported_at: str
+
+    def to_dict(self) -> dict[str, Any]:
+        """转换为 JSON 友好的字典（供工具调用 / 日志使用）。"""
+        return {
+            "id": self.id,
+            "project_id": self.project_id,
+            "output_path": self.output_path,
+            "sha256": self.sha256,
+            "width": self.width,
+            "height": self.height,
+            "quality": self.quality,
+            "exported_at": self.exported_at,
+        }
 
 
 class ProjectManager:

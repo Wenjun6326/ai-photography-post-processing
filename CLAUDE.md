@@ -57,10 +57,13 @@
 | 第一阶段 | 图像 I/O、曝光/对比度/饱和度、非破坏性流水线、历史、导出、CLI、示例、测试 | 已完成并提交 | 初始提交 `317c0c6` |
 | 第二阶段 | 蒙版系统（矩形 / 渐变 / 多边形 / 画笔，保存加载，`MaskProvider` 预留接口）与局部调整、白平衡（色温/色调）、高光与阴影、曲线、HSL | 已完成并提交 | 提交 `2a3e87d` |
 | 第三阶段 | 基础图像分析（直方图 / 影调 / 色彩 / 质量 + `AnalysisProvider`）、非生成式氛围与光照效果（空气透视 / 薄雾 / 柔光辉光 / 黄金时刻）、统一训练样本格式与 `TrainingDataset`、算法 / 性能优化 | 已完成并提交 | 提交 `65de907` |
-| 第四阶段 | 内容守卫与只追加审计（`ContentGuard` / `AuditLog`，接入 Editor 全部操作）、SQLite 工程数据库与 `ProjectManager`（项目创建 / 保存 / 加载 / 删除，完整历史 / 蒙版 / 审计 / 导出记录，完整性校验）、工程 → 训练样本导出桥 | 已完成并提交 | 本阶段提交 `feat(stage-4): add content guard, audit log, and SQLite project persistence` |
-| 第五阶段 | AI Agent 工具调用、审美学习、可选语义分析接口 | 未开始 | 见 README 路线图 |
+| 第四阶段 | 内容守卫与只追加审计（`ContentGuard` / `AuditLog`，接入 Editor 全部操作）、SQLite 工程数据库与 `ProjectManager`（项目创建 / 保存 / 加载 / 删除，完整历史 / 蒙版 / 审计 / 导出记录，完整性校验）、工程 → 训练样本导出桥 | 已完成并提交 | 提交 `c3b747f`（`feat(stage-4): add content guard, audit log, and SQLite project persistence`） |
+| 第五阶段 | AI 工具调用接口：`ToolRegistry` / `AgentToolbox`、JSON Schema 参数校验、OpenAI-compatible 工具清单与 `tool_calls` 解析、结构化错误与确认门控、11 种操作参数目录与 5 种蒙版 JSON 描述、工程 / 训练记录工具、`main.py tools`、模拟工具调用示例 | 已完成并提交 | 本阶段提交 `feat(stage-5): add AI tool calling interface with OpenAI-compatible tools` |
+| 后续阶段 | LLM 实际接入与 Agent 自动编排（可选）、个人审美学习（按用户安排靠后）、可选语义分析 / 蒙版 / 参数建议模型接入（只分析与建议，不生成重绘）、更多效果与保护能力 | 未开始 | 见 README 路线图 |
 
-> **用户约定（第四阶段确认）**：后续模型训练由用户自行实施；本仓库只负责预留训练数据格式、模型接口、工程 → 训练样本导出桥与必要的文档，不实现训练脚本、训练循环或模型权重。除非用户明确要求，不要把训练流程加入本仓库。
+> **用户约定（第四阶段确认，第五阶段延续）**：后续模型训练由用户自行实施；本仓库只负责预留训练数据格式、模型接口、工程 → 训练样本导出桥与必要的文档，不实现训练脚本、训练循环或模型权重。除非用户明确要求，不要把训练流程加入本仓库。
+>
+> **第五阶段范围（用户确认）**：用户计划先把基础代码写好再进行训练，**审美学习靠后**；第五阶段只做 AI 工具调用接口（特别是工具调用），不包含 LLM 客户端、真实 LLM 接入、自动 Agent 编排循环、审美评分 / 偏好学习或训练代码。`AgentToolbox` 只负责模型选好工具后的校验、执行、确认门控与结果回填；未来接入 LLM 或做审美学习前，先取得用户明确要求，并保持项目"真实照片、真实后期、不生成重绘"的原则。
 
 > 阶段完成后请更新本表（状态与提交信息/哈希）。阶段划分以 `README.md` 路线图为准。
 
@@ -82,7 +85,7 @@
 # 安装依赖
 python -m pip install -r requirements.txt
 
-# 运行全部测试（第四阶段完成后共 226 个）
+# 运行全部测试（第五阶段完成后共 247 个）
 python -m unittest discover -s ai_photography/tests -t . -v
 
 # 运行合成演示（含基础调整、扩展调整、天空蒙版局部 HSL、四种氛围效果；合成图不是 AI 生成，也不是真实照片）
@@ -104,13 +107,21 @@ python -m examples.stage3_workflow 输入照片 成片.jpg --dataset-dir build/t
 # 第四阶段示例：内容守卫审计 + SQLite 工程保存/加载/导出 + 可选工程 → 训练样本导出（只记录数据，不训练）
 python -m examples.project_workflow 输入照片 成片.jpg --store build/projects_demo --name "演示工程" --dataset-dir build/training_from_project --rating 4 --tags warm,glow --split train
 
+# 第五阶段：查看绑定到照片的 Agent 工具定义（只读，不调用 LLM）
+python main.py tools 输入照片
+python main.py tools 输入照片 --format json
+python main.py tools 输入照片 --format openai
+
+# 第五阶段示例：模拟 LLM 工具调用（不接真实 LLM）+ 工程 / 训练样本工具
+python -m examples.agent_tool_workflow 输入照片 成片.jpg --store build/agent_projects --dataset-dir build/agent_training --rating 4 --tags warm,glow --split train
+
 # 查看 Git 状态与远程
 git status
 git remote -v
 git log --oneline --decorate -5
 ```
 
-## 当前代码地图（第四阶段完成时，版本 0.4.0）
+## 当前代码地图（第五阶段完成时，版本 0.5.0）
 
 ```text
 ai_photography/
@@ -141,19 +152,27 @@ ai_photography/
   storage/base.py              # StorageError、ProjectNotFoundError、ProjectDataError
   storage/database.py          # ProjectDatabase：SQLite projects / history_entries / exports 与事务
   storage/project_manager.py   # ProjectManager：原图副本、蒙版、完整历史/审计/导出、完整性校验、训练桥接
-  tests/                   # unittest 测试（226 个）
+  agent/errors.py              # AgentError / ToolError 层级、ToolErrorInfo 结构化错误
+  agent/validation.py          # 无依赖 JSON Schema 子集校验器（schema 定义 + 实例）
+  agent/registry.py            # ToolSpec / ToolCall / ToolResult / ToolRegistry / parse_tool_calls
+  agent/catalog.py             # 11 种操作参数目录、5 种蒙版 JSON 描述与构造
+  agent/editor_tools.py        # 绑定 Editor / ImageAnalyzer 的 16 个工具
+  agent/project_tools.py       # 6 个工程工具 + 1 个训练样本记录工具
+  agent/toolbox.py             # AgentToolbox：openai_tools / execute / handle_tool_calls
+  tests/                   # unittest 测试（247 个）
 examples/
   basic_adjustments.py     # 第一阶段示例
   local_adjustments.py     # 第二阶段蒙版与扩展调整示例
   stage3_workflow.py       # 第三阶段：分析 + 氛围效果 + 可选训练样本记录
   project_workflow.py      # 第四阶段：内容守卫审计 + SQLite 工程 + 可选训练样本导出
+  agent_tool_workflow.py   # 第五阶段：模拟 LLM 工具调用（不接 LLM）+ 工程 / 训练样本工具
   generate_sample.py       # 程序绘制的合成演示图生成器
-main.py                    # CLI：edit / demo / analyze（无状态；工程管理通过 ProjectManager / 示例）
+main.py                    # CLI：edit / demo / analyze / tools（前三个无状态；tools 只读列出 Agent 工具定义）
 README.md                  # 项目说明、指标定义、性能记录、限制、路线图
 CLAUDE.md                  # 本文件：长期规则与阶段状态
 ```
 
-后续阶段可能新增 `ai_photography/agent/` 等目录；只有功能真实实现并测试通过后才创建对应公开 API。工程存储 / 内容保护已真实实现于 `storage/` 与 `protection/`。训练脚本 / 模型权重不在本仓库规划内（由用户自行实施）。
+`agent/` 已在第五阶段真实实现 AI 工具调用接口（不包含 LLM 客户端、网络请求、自动编排、审美学习或训练）；`protection/`、`storage/`、`analysis/`、`effects/`、`training/` 均已真实实现。后续若加入 LLM 接入、自动 Agent 编排、审美学习或可选语义模型，必须先取得用户明确要求，并真实实现、测试、文档化后再创建对应公开 API；训练脚本 / 模型权重不在本仓库规划内（由用户自行实施）。
 
 ## 已确立的架构约定（后续阶段必须保持）
 
@@ -167,5 +186,6 @@ CLAUDE.md                  # 本文件：长期规则与阶段状态
 - **内容守卫与审计（第四阶段确立）**：`Editor.add_adjustment` / `set_adjustment` 必须先调用 `ContentGuard.evaluate`；被拒时写 `allowed=False` 审计并抛 `ContentPolicyError`，不得改变节点 / 历史 / 渲染。每次成功的状态变更（添加 / 修改 / 启停 / 设置与移除蒙版 / 移动 / 删除 / 重置 / 撤销 / 重做）都要写审计；审计只追加，撤销不回退。`ContentGuard` 默认允许 `category in {adjustment, effect}` 且 `effect_family in {tone, color, atmosphere, light}` 的**已登记**操作，拒绝未登记 / 结构性 / 生成式；`Pipeline` 是底层渲染 API，不执行守卫。守卫是策略层，不做像素级结构取证；若未来加入用户授权 / 结构检测 / 防篡改审计，应扩展策略与存储，不要冒充已实现。
 - **工程存储（第四阶段确立）**：结构化信息（项目元数据、完整历史快照、审计 JSON、导出记录）放 SQLite（`projects.db`，`PRAGMA user_version = 1`）；原图副本与 16 位蒙版文件放 `projects/<project_id>/`，数据库只存相对路径与摘要。一个工程绑定一张原图（尺寸 + 8 位量化像素摘要校验）。蒙版摘要必须基于 16 位量化权重（与 PNG 存储一致），否则浮点蒙版重载后校验会失败。`save_editor` 保存完整历史（含重做分支）与当前索引；`load_editor` 必须校验原图 SHA-256、像素摘要、蒙版摘要、历史 / 审计结构并用当前守卫重新检查后才能返回 `Editor.restore` 的结果。`export_project` 记录成片绝对路径 / SHA-256 / 尺寸 / 质量 / 时间，不把成片复制进工程目录；`delete_project` 不删除成片 / 训练数据文件。工程管理器不是线程安全的，审计不是防篡改账本。
 - **算法优化约定**：直方图用 `np.bincount`；HSL 用 OpenCV HLS；曲线使用缓存 LUT；大半径高斯辉光先降采样；薄雾噪声源按宽高比 / seed 缓存。优化不得改变公开 API 与视觉语义，测试中不做易波动的时间断言，性能数据记录在 README。
-- **版本**：`ai_photography.__version__ == "0.4.0"`；第五阶段完成后应升级版本号并同步 README / 本文件 / 测试数量。
-- **测试**：仍使用标准库 `unittest`，不新增测试框架依赖；当前 226 个测试全部通过。新增运行依赖必须有明确理由，目前仍只有 `numpy` + `opencv-python-headless`（SQLite 用标准库 `sqlite3`）。
+- **Agent 工具调用（第五阶段确立）**：`agent/` 只做工具定义 / JSON Schema 校验 / `tool_calls` 解析 / 执行 / 结构化错误 / 确认门控 / 结果回填，**不调用 LLM、不发网络请求、不做自动工具选择 / 多步编排 / 审美学习 / 训练**。工具清单与 OpenAI-compatible `tools` 由 `AgentToolbox.openai_tools()` 导出；`parse_tool_calls()` 解析 OpenAI / DeepSeek `tool_calls` 与简化载荷；工具错误以 `ToolResult(ok=False, error=ToolErrorInfo)` 返回，不抛给 LLM 循环（载荷损坏在解析阶段抛 `ToolCallError`）；工具参数 / 结果必须可严格 JSON 序列化。`export_image`、`export_project`、`delete_project` 必须 `confirmed=True`（默认拒绝且不产生副作用）；`confirmed` 表示宿主已取得用户许可，工具层不做审批 UI。编辑工具必须调用 `Editor` 公开 API，因此内容守卫、审计、撤销 / 重做照常生效；`agent/` 不直接改像素、不绕过守卫。`catalog.py` 必须覆盖全部已登记操作（测试保证）；新增操作需同步补充参数 schema。工具层不是安全沙箱或防篡改边界；自定义 handler 由调用方负责；工具参数 / 错误可能含本地路径，接入远程模型前需评估。工具调用为单进程、非线程安全。`AgentToolbox` 绑定构造时的 `Editor`，加载其他工程后需用新 Editor 重建工具箱。
+- **版本**：`ai_photography.__version__ == "0.5.0"`；后续阶段完成后应升级版本号并同步 README / 本文件 / 测试数量。
+- **测试**：仍使用标准库 `unittest`，不新增测试框架依赖；当前 247 个测试全部通过。新增运行依赖必须有明确理由，目前仍只有 `numpy` + `opencv-python-headless`（SQLite 用标准库 `sqlite3`；工具层 JSON Schema 校验为自研，无 `jsonschema` / LLM SDK 依赖）。

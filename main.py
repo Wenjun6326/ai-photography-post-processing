@@ -1,10 +1,11 @@
-"""AI Photography Post-Processing — 命令行入口（第二阶段）。
+"""AI Photography Post-Processing — 命令行入口。
 
 命令::
 
     python main.py edit 输入照片 输出照片 [选项]
     python main.py demo [选项]
     python main.py analyze 输入照片 [--json] [--bins 256]
+    python main.py tools 输入照片 [--format text|json|openai]
 
 ``edit`` 读取照片、添加可选的非破坏性调整 / 效果并导出新文件。默认包含曝光、
 对比度、饱和度三个基础调整；其他选项仅在传入非中性值时添加：
@@ -21,11 +22,14 @@
 ``demo`` 生成一张程序绘制的合成演示图（不是 AI 生成，也不是真实照片），
 依次示范基础调整、扩展调整、蒙版局部 HSL 以及氛围 / 光照效果。
 ``analyze`` 输出不依赖大模型的基础影调、色彩、质量统计；``--json`` 输出完整 JSON。
+``tools`` 列出绑定到某张照片的 Agent 工具定义（只读，不调用 LLM）；``--format openai``
+输出可直接传给 OpenAI / DeepSeek 兼容函数调用 API 的 ``tools`` JSON。
 """
 
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 from pathlib import Path
 from typing import Callable
@@ -33,6 +37,7 @@ from typing import Callable
 from ai_photography import (
     AerialPerspectiveEffect,
     AdjustmentError,
+    AgentToolbox,
     AnalysisError,
     ContrastAdjustment,
     CurvesAdjustment,
@@ -278,6 +283,34 @@ def _command_analyze(args: argparse.Namespace) -> int:
     return 0
 
 
+def _command_tools(args: argparse.Namespace) -> int:
+    """列出绑定到给定照片的 Agent 工具定义（不执行任何编辑 / 不调用 LLM）。"""
+    toolbox = AgentToolbox(Editor(load_image(args.input)))
+    schemas = toolbox.tool_schemas()
+    if args.format == "json":
+        print(json.dumps(schemas, ensure_ascii=False, indent=2))
+    elif args.format == "openai":
+        print(json.dumps(toolbox.openai_tools(), ensure_ascii=False, indent=2))
+    else:
+        print(f"可用 Agent 工具（{len(schemas)} 个；绑定到照片 {args.input}）：")
+        print(
+            "说明：以上为编辑器 / 分析 / 导出工具；工程与训练工具需在 Python 中为 "
+            "AgentToolbox 配置 ProjectManager / TrainingDataset。"
+        )
+        for schema in schemas:
+            if schema["read_only"]:
+                flags = "只读"
+            elif schema["requires_confirmation"]:
+                flags = "写操作，需宿主确认"
+            else:
+                flags = "写操作"
+            print(f"- {schema['name']} [{schema['category']} / {flags}]：{schema['description']}")
+        print(
+            f"OpenAI-compatible tools JSON：python main.py tools {args.input} --format openai"
+        )
+    return 0
+
+
 def _command_demo(args: argparse.Namespace) -> int:
     output_dir = Path(args.output_dir)
     source_path = output_dir / "demo_synthetic_source.jpg"
@@ -337,6 +370,18 @@ def build_parser() -> argparse.ArgumentParser:
         "--bins", type=int, default=256, help="直方图分箱数 2-1024，默认 256"
     )
     analyze_parser.set_defaults(handler=_command_analyze)
+
+    tools_parser = subparsers.add_parser(
+        "tools", help="列出绑定到某张照片的 Agent 工具定义（只读，不调用 LLM）"
+    )
+    tools_parser.add_argument("input", help="输入照片路径（工具绑定到该照片的编辑器；不修改照片）")
+    tools_parser.add_argument(
+        "--format",
+        choices=("text", "json", "openai"),
+        default="text",
+        help="输出格式：text 摘要 / json 中立 tool schemas / openai OpenAI-compatible tools JSON",
+    )
+    tools_parser.set_defaults(handler=_command_tools)
     return parser
 
 

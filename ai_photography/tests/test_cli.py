@@ -32,6 +32,7 @@ from ai_photography import (
     save_image,
 )
 from ai_photography.tests._helpers import make_image
+from examples.agent_tool_workflow import run_agent_tool_workflow
 from examples.basic_adjustments import adjust_photo
 from examples.local_adjustments import edit_with_sky_mask
 from examples.project_workflow import run_project_workflow
@@ -453,6 +454,117 @@ class CliTests(unittest.TestCase):
         )
         self.assertEqual(len(sample.masks), 1)
         self.assertEqual(sample.nodes[0].params, {"exposure_ev": 0.35})
+        for artifact in (sample.source, sample.result, *sample.masks):
+            self.assertTrue((dataset_dir / artifact.path).is_file())
+
+    def test_tools_command_lists_agent_tool_schemas(self) -> None:
+        code, stdout, stderr = self._run(["tools", str(self.source), "--format", "json"])
+        self.assertEqual(code, 0, msg=stderr)
+        self.assertEqual(stderr, "")
+        schemas = json.loads(stdout)
+        self.assertIsInstance(schemas, list)
+        by_name = {item["name"]: item for item in schemas}
+        self.assertEqual(len(schemas), 16)
+        self.assertIn("get_editor_state", by_name)
+        self.assertIn("add_adjustment", by_name)
+        self.assertIn("export_image", by_name)
+        self.assertEqual(by_name["export_image"]["requires_confirmation"], True)
+        self.assertEqual(by_name["get_editor_state"]["read_only"], True)
+        self.assertTrue(all(item["parameters"]["type"] == "object" for item in schemas))
+
+        code, stdout, stderr = self._run(["tools", str(self.source), "--format", "openai"])
+        self.assertEqual(code, 0, msg=stderr)
+        openai_tools = json.loads(stdout)
+        self.assertEqual(len(openai_tools), 16)
+        self.assertEqual(openai_tools[0]["type"], "function")
+        self.assertEqual(
+            {item["function"]["name"] for item in openai_tools},
+            {item["name"] for item in schemas},
+        )
+
+        code, stdout, stderr = self._run(["tools", str(self.source)])
+        self.assertEqual(code, 0, msg=stderr)
+        self.assertIn("可用 Agent 工具（16 个", stdout)
+        self.assertIn("export_image", stdout)
+        self.assertIn("写操作，需宿主确认", stdout)
+        self.assertIn("--format openai", stdout)
+        self.assertEqual(self.source.read_bytes(), self.original_bytes)
+
+    def test_agent_tool_workflow_example_runs_simulated_tool_calls(self) -> None:
+        output = self.root / "agent_tool_out.jpg"
+        store = self.root / "agent_projects"
+        dataset_dir = self.root / "agent_training"
+        stdout = io.StringIO()
+        with contextlib.redirect_stdout(stdout):
+            result = run_agent_tool_workflow(
+                self.source,
+                output,
+                store_dir=store,
+                name="CLI 工具工程",
+                dataset_dir=dataset_dir,
+                rating=5,
+                tags=("warm", "tool"),
+                notes="工具调用示例",
+                split="train",
+                quality=91,
+            )
+
+        self.assertTrue(output.is_file())
+        self.assertEqual(self.source.read_bytes(), self.original_bytes)
+        self.assertEqual(result["output_path"], str(output.resolve()))
+        self.assertEqual(result["tool_calls"], 19)
+        self.assertEqual(result["successful_calls"], 17)
+        self.assertRegex(result["project_id"], r"^prj_[0-9a-f]{16}$")
+        self.assertIsNotNone(result["sample_id"])
+
+        text = stdout.getvalue()
+        for marker in (
+            "第 1 轮：只读侦察",
+            "第 2 轮：非法调用 + 正确编辑",
+            "第 3 轮：局部更新与复核",
+            "错误 [invalid_arguments]",
+            "错误 [confirmation_required]",
+            "宿主确认后：导出工程成片",
+            "工程 → 训练样本记录（只记录，不训练）",
+            "训练只记录数据",
+            "原始输入文件未被修改",
+        ):
+            self.assertIn(marker, text)
+
+        with ProjectManager(store) as manager:
+            info = manager.get_project(result["project_id"])
+            self.assertEqual(info.name, "CLI 工具工程")
+            self.assertEqual(info.export_count, 1)
+            self.assertEqual(info.history_length, 6)
+            self.assertEqual(info.history_index, 5)
+            exports = manager.list_exports(result["project_id"])
+            self.assertEqual(len(exports), 1)
+            self.assertEqual(exports[0].output_path, str(output.resolve()))
+            self.assertEqual(exports[0].quality, 91)
+            loaded = manager.load_editor(result["project_id"])
+            self.assertEqual(
+                [node.adjustment.type_name for node in loaded.nodes],
+                ["exposure", "hsl", "golden_hour", "soft_glow"],
+            )
+            self.assertEqual(loaded.nodes[0].adjustment, ExposureAdjustment(0.32))
+            self.assertEqual(loaded.nodes[1].mask is not None, True)
+            self.assertEqual(len(loaded.audit_entries), 5)
+            self.assertEqual(loaded.audit_entries[-1].action, "set_adjustment")
+
+        dataset = TrainingDataset(dataset_dir)
+        samples = list(dataset.iter_samples())
+        self.assertEqual(len(samples), 1)
+        sample = samples[0]
+        self.assertEqual(sample.sample_id, result["sample_id"])
+        self.assertEqual(sample.split, "train")
+        self.assertEqual(sample.feedback.rating, 5)
+        self.assertEqual(sample.feedback.tags, ("warm", "tool"))
+        self.assertEqual(sample.feedback.notes, "工具调用示例")
+        self.assertEqual(
+            [node.type for node in sample.nodes],
+            ["exposure", "hsl", "golden_hour", "soft_glow"],
+        )
+        self.assertEqual(len(sample.masks), 1)
         for artifact in (sample.source, sample.result, *sample.masks):
             self.assertTrue((dataset_dir / artifact.path).is_file())
 

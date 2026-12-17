@@ -2,9 +2,9 @@
 
 > 真实照片，真实后期。
 
-一个面向真实照片的非生成式、非破坏性 AI 摄影后期系统。它不是 AI 图片生成器：不做生成式重绘、不增删物体、不改变结构；原始图片始终只读，所有修改都是可撤销、可关闭、可重排的独立节点，并可通过蒙版限制作用范围。内容守卫在编辑入口拒绝结构性 / 生成式操作，审计日志记录每次操作的类型、参数与作用区域；工程可持久化到 SQLite 并完整恢复历史、蒙版、审计与导出记录。
+一个面向真实照片的非生成式、非破坏性 AI 摄影后期系统。它不是 AI 图片生成器：不做生成式重绘、不增删物体、不改变结构；原始图片始终只读，所有修改都是可撤销、可关闭、可重排的独立节点，并可通过蒙版限制作用范围。内容守卫在编辑入口拒绝结构性 / 生成式操作，审计日志记录每次操作的类型、参数与作用区域；工程可持久化到 SQLite 并完整恢复历史、蒙版、审计与导出记录；第五阶段提供**不接入 LLM 的 AI 工具调用接口**：工具清单（OpenAI / DeepSeek 兼容）、JSON Schema 参数校验、`tool_calls` 解析、结构化错误、确认门控与结果回填。
 
-当前版本：`0.4.0`（**第四阶段已完成**：内容守卫与只追加审计、SQLite 工程持久化与项目保存 / 加载 / 导出记录、工程 → 训练数据导出桥；模型训练本身仍由使用者自行实施）。
+当前版本：`0.5.0`（**第五阶段已完成**：AI 工具调用接口与 `AgentToolbox`、OpenAI-compatible 工具清单 / `tool_calls` 解析、结构化结果与确认门控、`python main.py tools` 工具发现命令、模拟工具调用示例。**不接入 LLM、不做审美学习**；模型训练仍由使用者自行实施）。
 
 ---
 
@@ -28,9 +28,14 @@
 | 只追加审计日志 | 已实现 | 每次编辑（含被拒绝尝试）记录动作、节点、类型、显示名、类别、效果类别、参数、作用区域（整图 / 蒙版摘要）、允许状态、策略与原因；随工程持久化；**不是防篡改账本** |
 | SQLite 工程持久化 | 已实现 | `ProjectManager` + `ProjectDatabase`：项目创建 / 保存 / 加载 / 列表 / 删除；完整撤销重做历史、审计、原图副本、16 位蒙版文件、导出记录；加载时校验原图摘要、蒙版摘要、历史与审计结构 |
 | 工程 → 训练数据桥 | 已实现（只记录） | `ProjectManager.export_training_sample` 从工程加载编辑器并写入 `TrainingDataset`；训练本身不实现 |
+| AI 工具调用接口（不接 LLM） | 已实现 | `AgentToolbox` + `ToolRegistry`：16 个编辑器 / 分析 / 历史 / 导出工具；配置可选 `ProjectManager` / `TrainingDataset` 后增加 6 个工程工具与 1 个训练样本记录工具；不调用任何 LLM 或网络 |
+| 工具参数校验与目录 | 已实现 | 自研无依赖 JSON Schema 子集校验器（object / array / string / number / integer / boolean / null、范围、枚举、必填、额外字段）；11 种操作的参数 schema / 范围 / 默认值目录与 5 种蒙版 JSON 描述 |
+| LLM 工具协议适配 | 已实现（接口层） | `openai_tools()` 输出 OpenAI / DeepSeek 兼容 `tools`；`parse_tool_calls()` 解析 `tool_calls` 载荷；`ToolResult.to_openai_tool_message()` 回填 `role="tool"` 消息；支持单个调用 / 消息字典 / 空列表 |
+| 工具错误与确认门控 | 已实现 | 结构化错误码（`tool_not_found` / `invalid_arguments` / `confirmation_required` / `content_policy_denied` / `execution_error` 等）；导出成片、导出工程、删除工程必须显式 `confirmed=True`；编辑仍经过 `ContentGuard` 与只追加审计 |
+| 工具发现命令 | 已实现 | `python main.py tools 输入照片`（文本摘要）/ `--format json`（中立 schema）/ `--format openai`（OpenAI-compatible tools JSON）；只读，不调用 LLM |
 | 未来模型训练预留 | 数据与接口已就绪，**不做训练** | 统一 `TrainingSample` 格式、`TrainingDataset` JSONL 记录器（原图 / 成片 / 节点 / 蒙版 / 分析快照 / 反馈）；`AnalysisProvider`、`MaskProvider`、`AdjustmentRecommender` 三类模型接口 |
-| CLI / 示例 | 已实现 | `python main.py edit` / `demo` / `analyze`；四个阶段示例脚本（含工程持久化与训练样本导出）；合成演示图由程序绘制，并非 AI 生成或真实照片 |
-| 自动化测试 | 已实现 | **226 个** `unittest` 测试；无 pytest / 网络 / GPU 依赖 |
+| CLI / 示例 | 已实现 | `python main.py edit` / `demo` / `analyze` / `tools`；五个阶段示例脚本（含工具调用模拟、工程持久化与训练样本导出）；合成演示图由程序绘制，并非 AI 生成或真实照片 |
+| 自动化测试 | 已实现 | **247 个** `unittest` 测试；无 pytest / 网络 / GPU 依赖 |
 | 运行依赖 | 保持精简 | 仍只有 NumPy + `opencv-python-headless`；SQLite 使用 Python 标准库 `sqlite3`，未新增运行依赖 |
 
 ### 尚未实现（规划中，**没有**用空函数或假接口冒充）
@@ -39,11 +44,12 @@
 - 自动人物 / 天空 / 建筑 / 植物 / 前景 / 背景 / 主体识别模型、语义分割、深度估计、光照分析模型（只预留 `MaskProvider` / `AnalysisProvider` / `AdjustmentRecommender` 接口）；
 - 轮廓光、光束、物理体积雾模拟、天空替换、局部光斑绘制、基于真实深度图的空气透视等更高级光照效果；当前只有基础版的空气透视、薄雾、柔光辉光和黄金时刻；
 - 像素级 / 语义级结构变化检测、基于用户身份与授权区域的权限策略、审批流、多用户隔离、防篡改审计账本（当前 `ContentGuard` 是策略层，审计可被拥有数据库写权限的人改写）；
-- AI Agent 工具调用、大语言模型接入、个人审美学习；
+- **LLM 接入与自动 Agent 编排**：没有 LLM 客户端、对话循环、自动工具选择、多步规划 / 重试编排或提示词模板；`AgentToolbox` 只负责“模型选好工具后”的校验、执行、确认门控与结果回填，`tool_calls` 载荷由调用方 / 测试模拟；
+- **个人审美学习**：没有审美评分模型、偏好学习、排序学习、用户画像或自动推荐策略；当前只有可插拔 `AnalysisProvider` 与工具调用接口；
 - EXIF / ICC / XMP 元数据保留、RAW 解码、16 位成片导出、完整色彩管理、GPU 加速；
 - 工程云同步、跨机迁移、并发写入协调、数据库加密、导出文件移动后的自动重定位。
 
-> 当前没有创建 `agent/` 等空壳目录；`protection/`、`storage/`、`analysis/`、`effects/`、`training/` 只包含本 README 所述、经过测试的真实能力。
+> `agent/` 已真实实现第五阶段的工具调用协议与编辑器 / 工程 / 训练记录工具；其中**不包含 LLM 客户端、网络请求、审美学习或训练代码**。`protection/`、`storage/`、`analysis/`、`effects/`、`training/` 只包含本 README 所述、经过测试的真实能力；没有用空函数或假接口冒充未实现功能。
 
 ---
 
@@ -60,6 +66,7 @@
 | Pillow | 12.1.1（环境中已安装，但代码与测试**不依赖** Pillow） |
 | pytest | 未安装；测试使用标准库 `unittest`，安装 pytest 后也可直接收集 |
 | SQLite | Python 标准库 `sqlite3`（第四阶段工程存储使用，无额外依赖） |
+| JSON Schema / LLM SDK | 工具层使用自研 JSON Schema 子集校验器；**不依赖** `jsonschema`、OpenAI / DeepSeek SDK 或任何 LLM 客户端，工具调用不发起网络请求 |
 | 运行依赖 | 仅 `numpy`、`opencv-python-headless`（见 `requirements.txt`） |
 | GPU / 专用硬件 | 不依赖，全部在普通 CPU 上运行 |
 
@@ -192,13 +199,20 @@ python -m examples.project_workflow examples/output/demo_synthetic_source.jpg \
     --store build/projects_demo --name "演示工程" \
     --dataset-dir build/training_from_project \
     --rating 4 --tags warm,glow --notes "工程导出示例" --split train
+
+# 第五阶段：模拟 LLM 工具调用（不接真实 LLM）+ 工程 / 训练样本工具
+python -m examples.agent_tool_workflow examples/output/demo_synthetic_source.jpg \
+    build/agent_tool_edited.jpg \
+    --store build/agent_projects --name "工具调用示例" \
+    --dataset-dir build/agent_training \
+    --rating 4 --tags warm,glow --notes "工具调用示例" --split train
 ```
 
 合成演示图可用 `python -m examples.generate_sample` 重建。
 
 ### 3.5 保存工程、重新加载与导出训练样本
 
-第四阶段的工程管理通过 Python API 和 [examples/project_workflow.py](examples/project_workflow.py) 使用；`main.py` 的 `edit / demo / analyze` 仍是无状态命令行工具。运行示例：
+第四阶段的工程管理通过 Python API 和 [examples/project_workflow.py](examples/project_workflow.py) 使用；`main.py` 的 `edit / demo / analyze / tools` 中，`edit / demo / analyze` 是无状态命令行工具，`tools` 只列出绑定到照片的 Agent 工具定义。运行示例：
 
 ```bash
 python -m examples.project_workflow examples/output/demo_synthetic_source.jpg \
@@ -228,13 +242,42 @@ python -m examples.project_workflow examples/output/demo_synthetic_source.jpg \
 
 工程保存的是**工程副本**：创建工程时会把原图复制 / 保存进工程目录；删除工程默认同时删除该副本与蒙版文件，但用户导出的成片和训练数据集文件不受影响。
 
-### 3.6 运行测试
+### 3.6 AI 工具调用接口（不接 LLM）
+
+第五阶段提供了给未来 LLM / Agent 使用的**工具调用接口**，但本仓库**不调用任何 LLM**。查看绑定到某张照片的工具清单：
+
+```bash
+# 文本摘要（工具名、类别、只读 / 需确认、用途）
+python main.py tools examples/output/demo_synthetic_source.jpg
+
+# 提供商中立的 tool schemas（含 read_only / requires_confirmation / category）
+python main.py tools examples/output/demo_synthetic_source.jpg --format json
+
+# 可直接传给 OpenAI / DeepSeek 兼容函数调用 API 的 tools 数组
+python main.py tools examples/output/demo_synthetic_source.jpg --format openai
+```
+
+`tools` 命令只加载照片用于绑定编辑器，**不修改照片、不执行编辑、不调用 LLM**；它列出编辑器 / 分析 / 历史 / 导出共 16 个工具。工程与训练工具在 Python 中为 `AgentToolbox` 配置 `ProjectManager` / `TrainingDataset` 后自动加入（见 4.7 与 [examples/agent_tool_workflow.py](examples/agent_tool_workflow.py)）。
+
+模拟 LLM 工具调用的端到端示例（不接真实 LLM，`tool_calls` 载荷写死在脚本里）：
+
+```bash
+python -m examples.agent_tool_workflow examples/output/demo_synthetic_source.jpg \
+    build/agent_tool_edited.jpg \
+    --store build/agent_projects --name "工具调用示例" \
+    --dataset-dir build/agent_training \
+    --rating 4 --tags warm,glow --notes "工具调用示例" --split train
+```
+
+示例会依次演示：只读工具（状态 / 操作目录 / 分析）→ 一个故意参数非法的 `add_adjustment`（返回 `invalid_arguments`，状态不变）→ 正确的曝光 / 带天空渐变蒙版的 HSL / 黄金时刻 / 柔光辉光 → `update_adjustment` 局部更新 → 创建并保存工程 → 未确认的 `export_project` 被 `confirmation_required` 拦截 → 宿主确认后导出 → 记录训练样本。示例末尾会打印工具调用总数与成功 / 失败统计；它不训练模型，也不做审美学习。
+
+### 3.7 运行测试
 
 ```bash
 python -m unittest discover -s ai_photography/tests -t . -v
 ```
 
-本次验证结果：**226 个测试全部通过**。测试只依赖标准库 `unittest` 与运行依赖，不需要 pytest、网络或 GPU。
+本次验证结果：**247 个测试全部通过**。测试只依赖标准库 `unittest` 与运行依赖，不需要 pytest、网络或 GPU。
 
 ---
 
@@ -494,6 +537,116 @@ with ProjectManager("projects_store") as manager:
 - 完整工程历史与审计保存在工程库；`export_training_sample` 只把工程当前状态的节点 / 蒙版 / 原图 / 成片与反馈写入 `TrainingDataset`。若训练需要全过程轨迹，可读取工程库或在后续版本扩展训练样本 schema（当前 `schema_version="1.0"`）。
 - `ProjectManager` 不是线程安全的，也不提供多用户 / 防篡改保证；`delete_project` 是破坏性操作。详见 6.7 与限制说明。
 
+### 4.7 第五阶段：Agent 工具调用接口（不调用 LLM）
+
+`AgentToolbox` 把一个 `Editor`（可选 `ProjectManager`、`TrainingDataset`、`ImageAnalyzer`）包装成工具集：既导出 OpenAI / DeepSeek 兼容的工具清单，也解析并执行模型返回的 `tool_calls`。下例中的 `llm_tool_calls` 是模拟的模型响应，**没有**调用任何 LLM：
+
+```python
+import json
+
+from ai_photography import (
+    AgentToolbox,
+    ContentGuard,
+    Editor,
+    ProjectManager,
+    TrainingDataset,
+    load_image,
+    parse_tool_calls,
+)
+
+photo = load_image("input.jpg")
+editor = Editor(photo, guard=ContentGuard())
+dataset = TrainingDataset("build/agent_training")
+
+with ProjectManager("build/agent_projects") as manager:
+    toolbox = AgentToolbox(editor, project_manager=manager, dataset=dataset)
+
+    # 1) 传给 OpenAI / DeepSeek 兼容函数调用 API 的 tools 数组（示例不发起请求）
+    tools = toolbox.openai_tools()
+    # response = client.chat.completions.create(
+    #     model="...", messages=[...], tools=tools, tool_choice="auto"
+    # )
+
+    # 2) 假设这是模型返回的 tool_calls（标准 OpenAI / DeepSeek 结构）
+    llm_tool_calls = [
+        {
+            "id": "call_1",
+            "type": "function",
+            "function": {
+                "name": "add_adjustment",
+                "arguments": json.dumps(
+                    {
+                        "type": "hsl",
+                        "params": {"saturation": 0.18, "color_range": "blue"},
+                        "mask": {
+                            "kind": "linear_gradient",
+                            "start": [photo.width / 2, photo.height * 0.57],
+                            "end": [photo.width / 2, 0],
+                            "name": "天空渐变",
+                        },
+                    }
+                ),
+            },
+        },
+        {
+            "id": "call_2",
+            "type": "function",
+            "function": {"name": "get_editor_state", "arguments": "{}"},
+        },
+    ]
+
+    calls = parse_tool_calls(llm_tool_calls)
+    results = toolbox.execute_calls(calls)
+    for result in results:
+        if result.ok:
+            print(result.tool, "OK", result.result)
+        else:
+            print(result.tool, "FAILED", result.error.code, result.error.message)
+
+    # 3) 回填给下一轮模型消息（role="tool"）；内容为严格 JSON
+    tool_messages = [result.to_openai_tool_message() for result in results]
+    # messages += tool_messages
+
+    # 4) 也可以直接解析消息字典 / 单个调用，一次完成：
+    add_result = toolbox.execute(
+        "add_adjustment",
+        {"type": "exposure", "params": {"exposure_ev": 0.25}},
+        call_id="call_3",
+    )
+    print(add_result.to_dict())
+
+    # 5) 需要宿主确认的工具：未确认时返回 confirmation_required；确认后才写文件
+    blocked = toolbox.execute("export_image", {"output_path": "build/out.jpg"})
+    print(blocked.ok, blocked.error.code)  # False confirmation_required
+    exported = toolbox.execute(
+        "export_image", {"output_path": "build/out.jpg"}, confirmed=True
+    )
+    print(exported.result["output_path"], exported.result["sha256"])
+
+    # 6) 工程与训练工具：配置 ProjectManager / TrainingDataset 后自动注册
+    created = toolbox.execute("create_project", {"name": "工具工程"})
+    project_id = created.result["id"]
+    toolbox.execute("save_project", {"project_id": project_id})
+    toolbox.execute(
+        "record_training_sample",
+        {"rating": 4, "tags": ["warm", "glow"], "split": "train"},
+    )
+```
+
+工具与约定：
+
+- **基础工具（16 个）**：`get_editor_state`、`get_history`、`get_audit_log`、`list_operations`、`analyze_image`、`add_adjustment`、`update_adjustment`、`set_enabled`、`remove_adjustment`、`move_adjustment`、`set_mask`、`clear_mask`、`reset_editor`、`undo`、`redo`、`export_image`。
+- **可选工程工具（6 个，配置 `ProjectManager` 时）**：`list_projects`、`create_project`、`save_project`、`export_project`、`list_exports`、`delete_project`。
+- **可选训练工具（1 个，配置 `TrainingDataset` 时）**：`record_training_sample`，只记录当前状态与反馈，不训练、不做审美学习。
+- **工具参数**：`openai_tools()` / `tool_schemas()` 给出 JSON Schema；`add_adjustment` / `update_adjustment` 的 `params` 与 `mask` 在工具内按目录进一步严格校验：先用 `list_operations` 获取 11 种操作的参数 schema / 范围 / 默认值与 5 种蒙版 kind。
+- **结构约定**：`add_adjustment` 的省略参数使用默认值；`update_adjustment` 只更新给定字段（其余保留当前值）。`set_enabled` / `move_adjustment` / `set_mask` / `clear_mask` / `undo` / `redo` 等都不直接改像素，执行结果带有当前历史位置 / 审计条数，便于模型判断下一步。
+- **确认门控**：`export_image`、`export_project`、`delete_project` 标记 `requires_confirmation=True`，只有宿主传入 `confirmed=True` 才执行；否则返回 `confirmation_required` 错误结果，不写 / 不删文件。宿主应在向用户展示目标路径并取得许可后再确认。编辑操作不需要逐次确认（非破坏、可撤销、受内容守卫约束），但都会写入审计。
+- **结构化错误**：`ToolResult(ok=False, error=ToolErrorInfo(code, type, message))`；常见 `code` 为 `tool_not_found`、`invalid_arguments`、`confirmation_required`、`content_policy_denied`、`execution_error`、`invalid_tool_call`（解析阶段抛 `ToolCallError`）。参数错误不会改变节点 / 历史 / 状态，LLM 循环可以把错误作为工具消息回填并自我修正。
+- **内容守卫**：编辑工具仍调用 `Editor.add_adjustment` / `set_adjustment`，因此默认策略与自定义 `ContentGuard` 照常生效；被拒时返回 `content_policy_denied`，并留下 `allowed=False` 审计（可经 `get_audit_log(only_denied=True)` 查看）。工具目录只暴露已登记的非生成式操作，无法通过工具调用构造结构性 / 生成式操作。
+- **自定义工具**：`toolbox.registry.register_tool(name, description, parameters, handler, read_only=..., requires_confirmation=..., category=...)` 可登记额外工具；`ToolRegistry` 会校验 schema、参数与返回值 JSON 合法性。
+- **绑定关系**：`AgentToolbox` 绑定构造时的 `Editor`（以及可选的 `ProjectManager` / `TrainingDataset`）；若用 `ProjectManager.load_editor` 加载了另一个工程，请用新 Editor 重新创建 `AgentToolbox`，工具箱不会自动切换编辑器。
+- **不包含**：LLM 客户端 / 对话循环 / 自动工具选择 / 多步编排 / 重试策略、审美学习或任何训练代码。`handle_tool_calls()` 只做“解析载荷 → 执行 → 返回结果”；是否重试、如何提示模型、何时请求用户确认由未来接入层决定。
+
 ---
 
 ## 5. 项目结构
@@ -501,7 +654,7 @@ with ProjectManager("projects_store") as manager:
 ```text
 .
 ├── ai_photography/
-│   ├── __init__.py              # 公开 API 导出（版本 0.4.0）
+│   ├── __init__.py              # 公开 API 导出（版本 0.5.0）
 │   ├── core/
 │   │   ├── colorspace.py        # sRGB ↔ 线性光传递函数（含扩展高光）
 │   │   ├── image.py             # ImageData、load_image、save_image、I/O 异常与覆盖保护
@@ -540,15 +693,25 @@ with ProjectManager("projects_store") as manager:
 │   │   ├── database.py          # ProjectDatabase：SQLite projects / history_entries / exports 表与事务
 │   │   ├── project_manager.py   # ProjectManager：原图副本、蒙版、历史 / 审计 / 导出、完整性校验、训练桥接
 │   │   └── __init__.py
-│   └── tests/                   # 226 个 unittest 测试
+│   ├── agent/
+│   │   ├── errors.py            # AgentError / ToolError 层级与结构化 ToolErrorInfo
+│   │   ├── validation.py        # 无依赖 JSON Schema 子集校验（schema 定义校验 + 实例校验）
+│   │   ├── registry.py          # ToolSpec / ToolCall / ToolResult / ToolRegistry / parse_tool_calls
+│   │   ├── catalog.py           # 11 种操作参数目录与 5 种蒙版 JSON 描述构造
+│   │   ├── editor_tools.py      # 绑定 Editor / ImageAnalyzer 的 16 个工具（分析 / 编辑 / 历史 / 导出）
+│   │   ├── project_tools.py     # 工程工具（6 个）与训练样本记录工具（1 个）
+│   │   ├── toolbox.py           # AgentToolbox：工具清单、OpenAI tools、调用执行与消息回填
+│   │   └── __init__.py
+│   └── tests/                   # 247 个 unittest 测试
 ├── examples/
 │   ├── basic_adjustments.py     # 第一阶段示例
 │   ├── local_adjustments.py     # 第二阶段蒙版示例
 │   ├── stage3_workflow.py       # 第三阶段：分析 + 氛围效果 + 可选训练样本记录
 │   ├── project_workflow.py      # 第四阶段：内容守卫审计 + SQLite 工程 + 可选训练样本导出
+│   ├── agent_tool_workflow.py   # 第五阶段：模拟 LLM 工具调用（不接 LLM）+ 工程 / 训练样本工具
 │   ├── generate_sample.py       # 程序绘制的合成风景演示图生成器
 │   └── output/                  # 运行 demo 后生成的演示图片
-├── main.py                      # CLI：edit / demo / analyze
+├── main.py                      # CLI：edit / demo / analyze / tools
 ├── requirements.txt
 ├── CLAUDE.md                    # 项目规则、阶段提交流程与阶段状态
 ├── README.md
@@ -565,6 +728,7 @@ with ProjectManager("projects_store") as manager:
 - **`training/`**：把一次编辑会话记录为可复现数据样本；不执行训练，不修改原始图片，不应用生成式模型。
 - **`protection/`**：内容守卫与审计策略、记录结构；不读写像素文件；守卫基于注册表与操作元数据，不做像素级结构检测。
 - **`storage/`**：SQLite 工程库与工程目录（原图副本 / 蒙版 / 历史 / 审计 / 导出记录）；只持久化，不执行生成式操作；加载时重新经过内容守卫。
+- **`agent/`**：只负责工具定义 / 校验 / 调用协议 / 结果回填 / 确认门控；编辑动作通过公开 `Editor` API 执行并照常经过内容守卫与审计；不调用 LLM、不发网络请求、不做审美学习或训练。
 - **`core/pipeline.py`**：顺序执行节点、校验输出、按蒙版混合、最终裁剪；不保存历史，也不执行内容守卫（底层渲染 API）。
 - **`core/history.py`**：只管理快照时间线；`from_entries` 供工程恢复。
 - **`core/editor.py`**：组合以上模块，对外提供稳定 API；每次渲染用当前节点快照重新创建 `Pipeline`；所有编辑动作经过内容守卫并写入审计；`restore` 供工程加载恢复历史与审计。
@@ -785,7 +949,20 @@ SQLite 表：
 - 篡改检测覆盖原图文件与蒙版内容摘要、历史 / 审计结构；若有人直接改写 SQLite 中仍然合法的 JSON（例如修改参数或删改审计条目），当前没有签名 / 哈希链可证明其被篡改。
 - 没有用户身份、权限或审批流；内容策略由创建 `ProjectManager` / `Editor` 时的 `ContentGuard` 决定，不随工程保存策略配置。
 
-### 6.8 内容真实性保护（当前阶段做到了哪一步）
+### 6.8 Agent 工具调用协议（第五阶段）
+
+- **工具定义**：`ToolSpec(name, description, parameters, handler, read_only, requires_confirmation, category)`；`parameters` 是顶层为 object 的受控 JSON Schema 子集。注册时校验工具名（`^[a-z][a-z0-9_]{1,63}$`）、描述、schema 与标志；`read_only=True` 与 `requires_confirmation=True` 互斥。schema 使用自研校验器（`validation.py`），支持 object / array / string / number / integer / boolean / null、`properties` / `required` / `additionalProperties(bool)` / `items` / `enum` / 数值范围 / 字符串长度与正则 / 数组长度 / `default`；出现 `$ref` / `anyOf` / `oneOf` 等未支持关键字会在注册时直接拒绝，避免约束被静默忽略。
+- **调用载荷**：`parse_tool_calls()` 接受 OpenAI / DeepSeek 的 `tool_calls` 列表、含 `tool_calls` 的聊天消息字典、单个调用字典（`{"name","arguments"}` 或 `{"id","type":"function","function":{...}}`）及空列表；`function.arguments` 支持 JSON 字符串或对象；解析结果做严格 JSON 规范化（元组 → 列表，拒绝 NaN / 无穷大与非 JSON 值）；重复的非空调用 id 会被拒绝。格式损坏在解析阶段抛 `ToolCallError`；工具级错误不抛异常。
+- **执行顺序**：按调用出现顺序执行（`execute_calls` / `handle_tool_calls`）；单个失败不会中止后续调用。每个调用依次：查找工具 → 顶层可选 `null` 视为省略 → JSON Schema 校验 → 确认门控 → 调用 handler → 校验返回值可严格 JSON 序列化 → 返回 `ToolResult`。未知工具、参数错误、未确认、内容守卫拒绝或 handler 异常都会变成 `ok=False` 的结构化结果。
+- **错误码**：`tool_not_found`、`invalid_arguments`（schema 校验或目录 / 蒙版 / 节点 / 枚举 / 范围错误）、`confirmation_required`、`content_policy_denied`（`ContentPolicyError`）、`execution_error`（其他 handler 异常，含 `SourceOverwriteError` 等）、`invalid_tool_call`（仅解析阶段）、`invalid_tool_definition`（注册阶段）。`ToolResult.error` 携带 `code / type / message`；工具消息 content 是包含 `tool / ok / result / error` 的严格 JSON。
+- **确认门控**：`export_image`、`export_project`、`delete_project` 标记 `requires_confirmation=True`。`confirmed=False`（默认）时不调用 handler，返回 `confirmation_required`，不写文件 / 不删工程；`confirmed=True` 只表示宿主 / 用户已授权，工具层不弹窗、不做交互确认。`execute_calls(...)` 的 `confirmed` 是整批开关；若需逐个审批，应逐个 `execute_call`。`export_image` 也不能覆盖原图（由 `Editor.export` 的 `SourceOverwriteError` 保护，错误在工具结果中返回）。
+- **编辑工具语义**：`add_adjustment` 省略参数用默认值；`update_adjustment` 只更新给定字段（其余保留当前值），只允许同类型更新；`mask` 用 JSON 描述（矩形 / 线性渐变 / 径向渐变 / 多边形 / 画笔），由 `build_mask_spec` 转为不可变 `Mask`，尺寸自动取原图；`set_enabled` / `remove_adjustment` / `move_adjustment` / `set_mask` / `clear_mask` / `reset_editor` / `undo` / `redo` 直接映射 `Editor` 公开方法。所有编辑仍由 `Editor` 经过内容守卫并写入审计；工具层不绕过守卫，也不直接改像素。
+- **返回值约定**：只读工具返回状态 / 分析 / 历史 / 审计；编辑工具返回新节点 id、当前历史位置、审计条数等，便于模型决定下一步；`get_history` 以当前历史位置为中心返回窗口，`get_audit_log` 返回最近 N 条并支持只看被拒尝试；`analyze_image` 可分析 `original` 或 `current`，可选直方图与提供器；`export_image` / `export_project` 返回绝对路径、SHA-256 等；`record_training_sample` 返回样本 id、split、节点类型与数据集索引路径。大型输出（`list_operations`、`analyze_image(include_histograms=True)`、审计 / 历史窗口）由模型按需选择，未做 token 预算裁剪。
+- **工具目录与蒙版**：`list_operations` 从已登记操作生成（`operation_catalog()`），包含 11 种操作的参数 schema、范围、默认值、说明与 5 种蒙版 kind 字段；新增已登记操作若未补充工具参数 schema，`list_operations` 会报错而不是静默缺少（测试保证当前 11 种全覆盖）。`build_adjustment` 在 schema 校验后调用 `adjustment_from_dict` 并 `validate()`，因此核心层参数校验仍会执行；曲线 x 重复、曲线缺端点补全等语义与 Python API 一致。
+- **安全边界**：工具层是**受信任代码的调用协议**，不是安全沙箱。内置工具只暴露非生成式操作与工程 / 训练记录；`ContentGuard` 是策略层，不做像素级结构取证，直接调用底层 `Pipeline` 或注册任意自定义 handler 仍可绕过。自定义工具由调用方负责审查；`confirmed=True` 的导出 / 删除路径应由宿主在确认前展示给用户；`delete_project` 会删除工程目录（原图副本与蒙版），不会删除成片与训练数据文件。工具返回 / 参数错误可能包含路径与内部错误信息，不应直接暴露给不可信远程用户。
+- **未包含**：LLM 客户端、流式响应、对话管理、自动工具选择、重试 / 回退策略、并行工具执行、token 预算 / 截断、工具调用审批 UI、审计里的工具调用来源（当前只记录编辑动作，不记录哪次 LLM 调用触发）；审美学习与训练也不包含。当前工具调用为单进程、非线程安全；调用期间不要并发修改同一 `Editor` / `ProjectManager`。工具层不提供跨文件 / SQLite 事务：例如 `export_project` 若在成片写出后数据库记录失败，文件可能已存在（工具返回错误）；`save_project` / `create_project` 等写入失败时也可能留下部分状态，需由宿主检查结果并处理。
+
+### 6.9 内容真实性保护（当前阶段做到了哪一步）
 
 - ✅ 不调用任何生成式模型；没有重绘、扩图、物体增删、几何变形、内容感知填充、天空替换等工具。
 - ✅ 公开的编辑操作只有明暗 / 色彩 / 曲线 / HSL 调整与四种传统氛围 / 光照效果；全部作用在原始像素上。蒙版只是权重；辉光来自图像自身亮部；薄雾是程序噪声权重与颜色叠加；空气透视是纵向代理混合。
@@ -796,7 +973,7 @@ SQLite 表：
 - ✅ 分析器与训练记录器显式校验输入 / 输出与 JSON 合法性；不静默吞掉提供器或数据错误。
 - ⚠️ 尚未实现：像素级 / 语义级结构变化检测、基于用户身份与授权区域的策略、审批流、防篡改审计账本；当前 `ContentGuard` 是基于注册表与操作元数据的策略层，审计可被数据库写权限修改。详见 6.6 与 6.7 的限制说明。
 
-### 6.9 历史记录
+### 6.10 历史记录
 
 - 历史是 `HistoryEntry(action, timestamp, nodes)` 时间线；`nodes` 是完整不可变节点快照（调整 / 效果、参数、enabled、可选蒙版）。
 - 撤销 / 重做只移动索引；修改参数、启停、设置 / 替换 / 移除蒙版、重排后都从原图重新渲染，结果可复现。
@@ -804,7 +981,7 @@ SQLite 表：
 - 历史在 `Editor` 内存中；通过 `ProjectManager.save_editor` / `create_project` 保存到 SQLite 后，可连同重做分支与当前索引完整恢复（`Editor.restore` / `History.from_entries`）。审计日志独立于历史，不随撤销回退。
 - 训练数据集记录的是**记录时刻**的编辑状态，不会随后续撤销改变（已成片、已保存的样本不受影响）；完整撤销历史请从工程库读取。
 
-### 6.10 图像 I/O 细节与当前限制
+### 6.11 图像 I/O 细节与当前限制
 
 - 读取：OpenCV 解码，转为 float32 sRGB；OpenCV 默认按 JPEG EXIF 方向调整像素方向（开发中实测过 orientation=6 的 JPEG），但**导出不保留 EXIF / ICC / XMP 元数据**。
 - 色彩：仅支持 sRGB 编码与 Rec.709 亮度权重，不做 ICC 色彩管理；广色域照片按 sRGB 数值处理。
@@ -815,8 +992,9 @@ SQLite 表：
 - 分析中的锐度 / 噪声是启发式指标，受分辨率、内容、压缩影响，不应当作绝对质量结论；冷暖 / 主色相 / 饱和度也只是统计描述。
 - 训练数据仅提供记录与接口，不包含训练算法、标签质量审核或数据清洗工具；工程存储不包含云同步或数据库加密。
 - 内容守卫的判定基于操作类型与声明元数据；直接调用底层 `Pipeline` / `AdjustmentNode` 可绕过守卫（仅应作为内部渲染 / 测试 API）。
+- 工具调用层与 `Editor` / `ProjectManager` 同进程、非线程安全；它不是安全沙箱，也不限制自定义 handler 的行为。`list_operations`、`analyze_image(include_histograms=True)`、完整历史 / 审计输出未做 token 预算，接入 LLM 时应按需选择参数或截断；工具错误信息可能包含本地路径与内部异常文本。
 
-### 6.11 算法与性能优化
+### 6.12 算法与性能优化
 
 第三阶段基础功能跑通后做了一轮针对性优化（保持公开 API 与视觉语义不变，全部测试通过）：
 
@@ -864,7 +1042,7 @@ SQLite 表：
 
 4. **接入未来训练好的参数建议模型**
    - 实现 `AdjustmentRecommender.recommend(image, analysis=None) -> Sequence[AdjustmentProposal]`；
-   - 建议只包含 `Adjustment / VisualEffect` 与可选蒙版；未来由 Agent 层在内容守卫和用户授权下应用到 `Editor`。
+   - 建议只包含 `Adjustment / VisualEffect` 与可选蒙版；可由调用方校验后在内容守卫和用户授权下应用到 `Editor`（第五阶段提供了工具调用接口，但自动推荐 / 审美学习尚未实现）。
 
 5. **训练数据与工程桥接**
    - `TrainingDataset` 的 JSONL 与文件目录可直接供训练脚本读取；`TrainingSample.to_dict / from_dict` 提供稳定的 `schema_version="1.0"`；
@@ -875,6 +1053,12 @@ SQLite 表：
    - `ContentGuard(allowed_categories=..., allowed_effect_families=..., allow_structural_changes=..., allow_generative_edits=...)` 可按产品策略收紧 / 配置；`Editor(image, guard=...)` 与 `ProjectManager(root, guard=...)` 接受自定义策略；
    - 工程的保存 / 加载接口集中在 `ProjectManager`；历史恢复通过 `Editor.restore` + `History.from_entries`。后续若扩展存储后端，应保持 `ProjectInfo / ExportRecord / 训练样本` 的字段兼容。
 
+7. **接入 LLM 或自定义 Agent 编排（第五阶段接口已就绪，LLM 本身未接入）**
+   - 用 `AgentToolbox(editor, analyzer=..., project_manager=..., dataset=...)` 绑定会话；`openai_tools()` 得到 OpenAI / DeepSeek 兼容 `tools` 数组；把模型返回的 `tool_calls`（或含 `tool_calls` 的消息）交给 `parse_tool_calls()` / `handle_tool_calls()` / `execute_calls()`，再用 `ToolResult.to_openai_tool_message()` 回填下一轮消息；
+   - 推荐宿主循环：把 `tool_schemas()` 中 `requires_confirmation=True` 的工具调用展示给用户并取得许可后，再用 `confirmed=True` 单独执行；只读 / 普通编辑工具按模型请求执行即可（编辑仍写入审计、可撤销）；
+   - 扩展工具：`toolbox.registry.register_tool(...)` 注册自定义工具（自己负责 handler 的安全性与幂等性）；扩展操作：在 `ai_photography/agent/catalog.py` 为新的已登记操作补充参数 schema，并更新 `tests/test_agent_tools.py` 的目录覆盖断言；
+   - **不在本仓库**：LLM 客户端、对话 / 记忆管理、自动工具选择、审美学习、训练循环与权重；是否以及如何调用 LLM、如何提示模型、如何审批确认由未来接入层 / 使用者决定。
+
 ### 7.2 路线图
 
 | 阶段 | 状态 | 内容 |
@@ -883,16 +1067,16 @@ SQLite 表：
 | 第二阶段 | ✅ 已完成 | 蒙版系统、局部调整、白平衡 / 高光阴影 / 曲线 / HSL、`MaskProvider` 预留接口 |
 | 第三阶段 | ✅ 已完成 | 基础图像分析、`AnalysisProvider`、非生成式氛围 / 光照效果、统一训练样本与 JSONL 数据集、算法 / 性能优化 |
 | 第四阶段 | ✅ 已完成 | `ContentGuard` 非生成式权限与只追加审计、SQLite 工程数据库、项目创建 / 保存 / 加载 / 删除、完整历史与蒙版恢复、导出记录、工程 → 训练样本导出桥 |
-| 第五阶段 | 计划中 | AI 工具调用接口、Agent 后期编排、个人审美学习、可选语义分析模型接入（只分析与建议，不生成重绘） |
-| 后续优化 | 计划中 | 继续优化黄金时刻等较重的效果、更多基础氛围效果（轮廓光 / 光束 / 物理体积雾等）、更精细的局部色调映射与色彩管理；像素级结构检测、授权区域 / 多用户权限、防篡改审计与工程同步 |
+| 第五阶段 | ✅ 已完成 | AI 工具调用接口：`AgentToolbox` / `ToolRegistry`、JSON Schema 参数校验、OpenAI-compatible 工具清单与 `tool_calls` 解析、结构化错误与确认门控、工程 / 训练记录工具、`main.py tools` 与模拟工具调用示例（不接 LLM） |
+| 后续阶段 | 计划中 | LLM 实际接入与自动 Agent 编排（可选）、个人审美学习（**按用户安排靠后**）、可选语义分析 / 蒙版 / 参数建议模型接入（只分析与建议，不生成重绘）；继续优化黄金时刻等较重的效果、更多基础氛围效果（轮廓光 / 光束 / 物理体积雾等）、更精细的局部色调映射与色彩管理；像素级结构检测、授权区域 / 多用户权限、防篡改审计与工程同步 |
 
-> 第五阶段及以后当前未实现，没有对应公开 API 或占位模块。训练数据、工程与训练样本桥接已经可用；**模型训练本身由使用者自行实施**，本仓库不包含训练脚本、训练循环或模型权重。
+> 第五阶段完成的是**工具调用接口**，不包含 LLM 客户端、自动编排或审美学习；这些与模型训练一样，当前没有对应公开 API 或占位模块。训练数据、工程与训练样本桥接已经可用；**模型训练本身由使用者自行实施**，本仓库不包含训练脚本、训练循环或模型权重。
 
 ---
 
 ## 8. 测试覆盖
 
-当前测试位于 `ai_photography/tests/`，共 **226 个**：
+当前测试位于 `ai_photography/tests/`，共 **247 个**：
 
 - `test_colorspace.py`：sRGB 传递函数、扩展高光、往返精度；
 - `test_image_io.py`：`ImageData` 不可变性、8/16 位读取、PNG 往返、格式转换、灰度、透明通道、异常路径、禁止覆盖原图；
@@ -903,9 +1087,10 @@ SQLite 表：
 - `test_content_guard.py`：默认允许 / 拒绝策略、可配置类别与效果类别、结构性 / 生成式 / 未登记操作拦截、Editor 全操作审计字段（参数 / 区域 / 类型）、被拒尝试、`Editor.restore` 重新校验、审计结构与序号；
 - `test_storage_projects.py`：工程创建 / 保存 / 加载完整历史与重做分支、审计与蒙版恢复、原图复制（PNG / JPEG / 内存原图）、蒙版清理、导出记录与状态保存、工程 → 训练样本桥接、原图 / 蒙版 / 历史 / 审计 / 索引篡改检测、内容守卫加载校验、删除与生命周期错误；
 - `test_training_dataset.py`：统一格式校验与往返、JSONL 数据集记录、产物哈希与蒙版去重、重复 id / 非法输入、坏索引行、模型接口预留；
+- `test_agent_tools.py`：JSON Schema 子集校验与 schema 定义校验、ToolSpec / ToolRegistry 注册与元数据、OpenAI / 简化 `tool_calls` 解析与坏载荷、成功 / 校验失败 / 未知工具 / 异常 / 守卫拒绝 / 不可序列化返回等结构化结果、`ToolResult` 消息格式、确认门控与批处理、11 种操作目录与默认值一致性、5 种蒙版 JSON 构建与错误、16 个基础工具的完整编辑 / 历史 / 审计 / 分析 / 导出流程（含源文件保护）、受限内容策略下的 `content_policy_denied`、工程 / 训练记录工具与确认、自定义工具注册、分析提供器注入；
 - `test_pipeline.py`、`test_history.py`、`test_editor.py`：节点顺序 / 启停 / 裁剪、历史、编辑器操作与导出保护；
 - `test_masks.py`、`test_local_editing.py`：蒙版创建 / I/O / 提供器适配、局部渲染与蒙版生命周期；
-- `test_cli.py`：`edit`（基础 + 第二阶段 + 第三阶段效果）、`demo`、`analyze`（文本 / JSON / 错误）、曲线解析、各阶段示例脚本（含工程工作流与训练样本记录）。
+- `test_cli.py`：`edit`（基础 + 第二阶段 + 第三阶段效果）、`demo`、`analyze`（文本 / JSON / 错误）、`tools`（文本 / 中立 JSON / OpenAI tools JSON）、曲线解析、五个阶段示例脚本（含工程工作流、工具调用模拟与训练样本记录）。
 
 运行：
 

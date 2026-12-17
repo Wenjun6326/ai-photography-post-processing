@@ -198,3 +198,19 @@ def is_registered_operation(adjustment: Any) -> bool:
     if not isinstance(adjustment, Adjustment):
         return False
     return _ADJUSTMENT_TYPES.get(adjustment.type_name) is type(adjustment)
+
+
+def registered_adjustment_class(type_name: str) -> type[Adjustment]:
+    """按类型名返回已登记的调整 / 效果类（供工具参数目录等元数据使用）。
+
+    Raises:
+        UnknownAdjustmentError: 类型未注册或名称非法。
+    """
+    if not isinstance(type_name, str) or not type_name:
+        raise UnknownAdjustmentError(f"无效的调整类型名：{type_name!r}。")
+    adjustment_cls = _ADJUSTMENT_TYPES.get(type_name)
+    if adjustment_cls is None:
+        raise UnknownAdjustmentError(
+            f"未注册的调整类型 {type_name!r}；可用类型：{available_adjustments()!r}。"
+        )
+    return adjustment_cls

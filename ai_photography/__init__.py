@@ -1,6 +1,6 @@
 """AI Photography Post-Processing — 真实照片，真实后期。
 
-当前版本（第四阶段）提供真实可用的基础能力：
+当前版本（第五阶段）提供真实可用的基础能力：
 
 * 图片读取、格式转换、导出与原始图片保护；
 * 曝光、对比度、高光与阴影、白平衡（色温/色调）、饱和度、RGB/通道曲线、HSL；
@@ -10,11 +10,13 @@
 * 内容守卫与只追加审计：默认允许已登记的非生成式调整 / 效果，拒绝结构性 /
   生成式操作，并记录每次操作的类型、参数、作用区域、允许状态；
 * SQLite 工程持久化：项目创建 / 保存 / 加载、完整撤销重做历史、蒙版文件、
-  审计日志、导出记录，以及工程 → 训练数据集的预留导出桥；
+  审计日志、导出记录，以及工程 → 训练数据集的导出桥；
+* AI 工具调用接口（不接入 LLM）：ToolRegistry / AgentToolbox / JSON Schema 校验 /
+  OpenAI 兼容工具清单与 tool_calls 解析 / 结构化结果与确认门控；
 * 未来模型训练的数据预留：统一的 TrainingSample 格式与 TrainingDataset 记录器。
 
 尚未实现、也不伪造的能力：模型训练流程 / 模型权重、自动语义分割或主体识别模型、
-像素级结构变化检测 / 授权区域数据库、AI Agent 工具层、审美学习。详见 README。
+像素级结构变化检测 / 授权区域数据库、LLM 对话与自动编排循环、审美学习。详见 README。
 """
 
 from .adjustments import (
@@ -115,8 +117,32 @@ from .storage import (
     ProjectNotFoundError,
     StorageError,
 )
+from .agent import (
+    AgentError,
+    AgentToolbox,
+    OperationSpec,
+    ToolCall,
+    ToolCallError,
+    ToolConfirmationRequiredError,
+    ToolDefinitionError,
+    ToolError,
+    ToolErrorInfo,
+    ToolExecutionError,
+    ToolNotFoundError,
+    ToolRegistry,
+    ToolResult,
+    ToolSpec,
+    ToolValidationError,
+    build_adjustment,
+    build_mask_spec,
+    mask_kinds_catalog,
+    operation_catalog,
+    parse_tool_calls,
+    validate_instance,
+    validate_schema_definition,
+)
 
-__version__ = "0.4.0"
+__version__ = "0.5.0"
 
 __all__ = [
     "Adjustment",
@@ -125,6 +151,8 @@ __all__ = [
     "AdjustmentProposal",
     "AdjustmentRecommender",
     "AerialPerspectiveEffect",
+    "AgentError",
+    "AgentToolbox",
     "AnalysisError",
     "AnalysisProvider",
     "ArtifactRef",
@@ -166,6 +194,7 @@ __all__ = [
     "MaskSubject",
     "MistEffect",
     "NodeNotFoundError",
+    "OperationSpec",
     "Pipeline",
     "PipelineError",
     "ProjectDataError",
@@ -180,6 +209,18 @@ __all__ = [
     "SourceOverwriteError",
     "StorageError",
     "ToneStats",
+    "ToolCall",
+    "ToolCallError",
+    "ToolConfirmationRequiredError",
+    "ToolDefinitionError",
+    "ToolError",
+    "ToolErrorInfo",
+    "ToolExecutionError",
+    "ToolNotFoundError",
+    "ToolRegistry",
+    "ToolResult",
+    "ToolSpec",
+    "ToolValidationError",
     "TrainingDataError",
     "TrainingDataset",
     "TrainingNode",
@@ -193,13 +234,20 @@ __all__ = [
     "analyze_image",
     "available_adjustments",
     "available_effects",
+    "build_adjustment",
+    "build_mask_spec",
     "channel_histogram",
     "linear_to_srgb",
     "load_image",
     "luminance_histogram",
     "luminance_values",
+    "mask_kinds_catalog",
+    "operation_catalog",
+    "parse_tool_calls",
     "register_adjustment",
     "rgb_histograms",
     "save_image",
     "srgb_to_linear",
+    "validate_instance",
+    "validate_schema_definition",
 ]
