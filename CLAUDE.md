@@ -71,7 +71,7 @@
 | 第四阶段 | 内容守卫与只追加审计（`ContentGuard` / `AuditLog`，接入 Editor 全部操作）、SQLite 工程数据库与 `ProjectManager`（项目创建 / 保存 / 加载 / 删除，完整历史 / 蒙版 / 审计 / 导出记录，完整性校验）、工程 → 训练样本导出桥 | 已完成并提交 | 提交 `c3b747f`（`feat(stage-4): add content guard, audit log, and SQLite project persistence`） |
 | 第五阶段 | AI 工具调用接口：`ToolRegistry` / `AgentToolbox`、JSON Schema 参数校验、OpenAI-compatible 工具清单与 `tool_calls` 解析、结构化错误与确认门控、11 种操作参数目录与 5 种蒙版 JSON 描述、工程 / 训练记录工具、`main.py tools`、模拟工具调用示例 | 已完成并提交 | 提交 `82b077e`（`feat(stage-5): add AI tool calling interface with OpenAI-compatible tools`） |
 | 第六阶段 | 大胆但写实的风格系统：7 个风格预设 + 6 维用户偏好 + 力度；`SunlightEffect`（程序化阳光光晕）、`SkyToneEffect`（天空调色，需蒙版）、`FoliageEffect`（植被增强）；`looks/`、`apply_look`、`list_looks`、CLI `looks` / `style`、18 个基础 Agent 工具；训练样本自动记录新节点；`MaskProvider` → 新效果的测试链路（不训练模型） | 已完成并提交 | 提交 `27710f3`（`feat(stage-6): add bold realistic looks, sunlight, sky tone, and foliage effects`） |
-| 第七阶段 | 感知友好的柔和写实重构（响应用户“不够柔和 / 太多死黑 / 过于油腻”的反馈）：`FilmicToneEffect`（抬黑位 / 托阴影 / 高光肩部 / 高光降彩度，逐像素无光晕）、`VibranceAdjustment`（OKLab 自然饱和度 / 暖色保护）、`core/oklab.py`；旧 7 个预设重构 + 新增 `filmic` 胶片柔调（共 8 个），偏好映射改为自然饱和度 / 胶片柔调；调研文档 `docs/research/perceptual-soft-looks.md`、合成对照图与 269 个测试 | 已完成（`feat/stage-7-perceptual-soft`，合入 `main`） | 见下方“第七阶段”记录与提交哈希 |
+| 第七阶段 | 感知友好的柔和写实重构（响应用户“不够柔和 / 太多死黑 / 过于油腻”的反馈）：`FilmicToneEffect`（抬黑位 / 托阴影 / 高光肩部 / 高光降彩度，逐像素无光晕）、`VibranceAdjustment`（OKLab 自然饱和度 / 暖色保护）、`core/oklab.py`；旧 7 个预设重构 + 新增 `filmic` 胶片柔调（共 8 个），偏好映射改为自然饱和度 / 胶片柔调；调研文档 `docs/research/perceptual-soft-looks.md`、合成对照图与 269 个测试 | 已完成并提交（`feat/stage-7-perceptual-soft`，合入 `main`） | 实现提交 `8e40258`（`feat(stage-7): add perceptual soft-realistic filmy tone, OKLab vibrance, and reworked looks`）；记录见下方“第七阶段记录” |
 | 后续阶段 | 在 Jetson 等设备上训练天空 / 植被分割、分析、参数建议等模型并接回预留接口；用户明确要求后再做 LLM 实际接入与自动 Agent 编排；个人审美学习（**按用户安排靠后**）；可选更高级光照 / 内容编辑（只有用户明确同意放宽核心原则后才考虑）；像素级结构检测、授权区域 / 多用户权限、防篡改审计与工程同步 | 未开始 | 见 README 路线图 |
 
 > **用户约定（第四阶段确认，第五阶段延续）**：后续模型训练由用户自行实施；本仓库只负责预留训练数据格式、模型接口、工程 → 训练样本导出桥与必要的文档，不实现训练脚本、训练循环或模型权重。除非用户明确要求，不要把训练流程加入本仓库。
@@ -85,6 +85,17 @@
 > **第七阶段范围（用户反馈，2026-12-17）**：用户反馈第六阶段大胆版“感觉不够柔和，有太多死黑，画面过于油腻”，要求“让算法理解怎样让人类大脑接受”，并明确允许上网查论文、参考世界各地艺术家 / 摄影师的做法。该反馈属于**现行非生成式原则内的影调 / 色彩 / 风格算法**问题（不涉及替换天空、凭空加太阳或生成式重绘），因此按 `feat/stage-7-perceptual-soft` 开发、经测试后合入 `main`，不放入 `experiment/*`。实现以调研为依据（Ansel Adams 分区系统、Hable / Houdini filmic toe-shoulder、自然感与记忆色研究、OKLab、vibrance、胶片调色与摄影师实践、局部 tone mapping 光晕），但**不是**训练出来的审美模型，也不声称完全模拟人类大脑；详见 `docs/research/perceptual-soft-looks.md`。`experiment/bolder-style` 的偏硬候选不进入 `main`；`experiment/content-edits` 仍等待用户明确批准。
 
 > 阶段完成后请更新本表（状态与提交信息/哈希）。阶段划分以 `README.md` 路线图为准。
+
+### 第七阶段记录（2026-12-17，感知柔化）
+
+- **分支与提交**：`feat/stage-7-perceptual-soft`；实现提交 `8e40258`（`feat(stage-7): add perceptual soft-realistic filmy tone, OKLab vibrance, and reworked looks`）；本记录与文档随后的 `docs(stage-7)` 提交；测试通过后合入 `main` 并推送 `origin/main`。
+- **用户反馈来源**：第六阶段“大胆版”花照被评价为“感觉不够柔和，有太多死黑，画面过于油腻”；用户要求让算法理解人类视觉接受度，并允许查论文 / 参考艺术家与摄影师做法。判断为现行非生成式原则内的影调 / 色彩问题，因此走 `feat/*` 并合入 `main`，不涉及内容编辑。
+- **调研依据**：`docs/research/perceptual-soft-looks.md`（14 条参考）：Ansel Adams 分区系统与纹理范围、Houdini / Hable filmic toe-shoulder、Choi / Luo / Pointer 与 Cho+09 自然感（记忆色 / 阴影细节 / 色彩丰富度 / 锐度）、OKLab、vibrance 与肤色保护、Darkroom 胶片指南、Vilmos Zsigmond 关于“太饱和 / 太完美”的访谈、局部 tone mapping 光晕综述、HDR 自然感平衡、Filmmaker's Handbook 伽马权衡。注意：这些是**工程先验依据**，不是训练出来的审美模型。
+- **实现**：`FilmicToneEffect`（逐像素高光肩部 / 托阴影 / 抬黑位 / 柔和中段对比 / 高光降彩度 / 柔和色域压缩；无空间模糊与光晕）、`VibranceAdjustment`（OKLab 彩度、低彩多提、高彩克制、55° 暖色 / 肤色保护、色域柔和压缩）、`core/oklab.py`；8 个预设重构 / 新增 `filmic`；偏好 `saturation`→自然饱和度、`contrast`→胶片柔调对比；降低旧版 golden / dramatic 的阳光 / 暖调 / 柔光强度；Agent 目录 16 种操作、8 个预设；测试 258→269。
+- **验证**：全套 269 测试通过；花照同一偏好下：亮度 < 0.02 像素 13.79%→0%，P05 0.012→0.043，高光通道裁切 33.99%→30.84%，平均 OKLab 彩度 0.1155→0.1172（色彩保留）；合成风景死黑 0.03%→0%、P05 0.090→0.138、彩度 0.0573→0.0571。本地对照：`build/comparisons/flower_old_vs_new.jpg`、`build/comparisons/demo_old_vs_new.jpg`；合成对照图已入库 `docs/images/demo_old_vs_new.jpg`。
+- **保留边界**：没有生成式重绘 / 天空替换 / 凭空加太阳 / 物体增删；没有训练代码、模型权重、LLM 或审美学习；`experiment/content-edits` 仍等待用户明确批准；`experiment/bolder-style` 的偏硬候选不进入 `main`，分支仅保留实验记录。
+- **已知限制**：参数在花照 + 合成风景上人工调参；未做心理物理 / 跨设备 / 跨人群验证；`vibrance` 4.2MP 约 2 s，`golden` 约 6 s（普通 CPU）；后续可按用户训练数据再评估 / 调整预设；`docs/research` 的指标只是代理。
+- **后续建议**：用户可在 Jetson 上基于 `filmic_tone` / `vibrance` 等节点做偏好学习或训练推荐器；接回接口仍为 `AdjustmentRecommender` / `AnalysisProvider` / `MaskProvider`；若要真正的天空替换 / 凭空加太阳，仍需先明确批准修改原则。
 
 ## 技术约束
 
