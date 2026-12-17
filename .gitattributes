@@ -1,0 +1,8 @@
+# 统一文本换行，避免 Windows/Linux 协作时产生无意义的换行差异
+* text=auto eol=lf
+*.jpg binary
+*.jpeg binary
+*.png binary
+*.webp binary
+*.tif binary
+*.tiff binary

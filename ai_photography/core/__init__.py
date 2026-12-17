@@ -1,0 +1,37 @@
+"""核心引擎：图像容器与 I/O、调整流水线、历史记录和编辑器。"""
+
+from .colorspace import linear_to_srgb, srgb_to_linear
+from .editor import Editor, EditorError, NodeNotFoundError
+from .history import History, HistoryEntry
+from .image import (
+    ImageData,
+    ImageIOError,
+    ImageLoadError,
+    ImageSaveError,
+    SourceOverwriteError,
+    UnsupportedImageFormatError,
+    load_image,
+    save_image,
+)
+from .pipeline import AdjustmentNode, Pipeline, PipelineError
+
+__all__ = [
+    "AdjustmentNode",
+    "Editor",
+    "EditorError",
+    "History",
+    "HistoryEntry",
+    "ImageData",
+    "ImageIOError",
+    "ImageLoadError",
+    "ImageSaveError",
+    "NodeNotFoundError",
+    "Pipeline",
+    "PipelineError",
+    "SourceOverwriteError",
+    "UnsupportedImageFormatError",
+    "linear_to_srgb",
+    "load_image",
+    "save_image",
+    "srgb_to_linear",
+]
