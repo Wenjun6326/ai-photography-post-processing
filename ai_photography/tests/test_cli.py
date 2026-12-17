@@ -22,6 +22,7 @@ from ai_photography import (
     HSLAdjustment,
     MaskManager,
     MistEffect,
+    ProjectManager,
     SaturationAdjustment,
     SoftGlowEffect,
     TrainingDataset,
@@ -33,6 +34,7 @@ from ai_photography import (
 from ai_photography.tests._helpers import make_image
 from examples.basic_adjustments import adjust_photo
 from examples.local_adjustments import edit_with_sky_mask
+from examples.project_workflow import run_project_workflow
 from examples.stage3_workflow import analyze_and_enhance
 from main import _parse_curve_points, main as cli_main
 
@@ -390,6 +392,69 @@ class CliTests(unittest.TestCase):
         for artifact in (sample.source, sample.result, *sample.masks):
             self.assertTrue((dataset_dir / artifact.path).is_file())
         self.assertTrue((dataset_dir / "samples.jsonl").is_file())
+
+    def test_project_workflow_example_records_project_export_and_training_sample(self) -> None:
+        output = self.root / "project_workflow_out.jpg"
+        store = self.root / "projects_store"
+        dataset_dir = self.root / "project_training"
+        stdout = io.StringIO()
+        with contextlib.redirect_stdout(stdout):
+            project_id, written = run_project_workflow(
+                self.source,
+                output,
+                store_dir=store,
+                name="CLI 工程",
+                dataset_dir=dataset_dir,
+                rating=4,
+                tags=("warm", "glow"),
+                notes="工程示例",
+                split="train",
+                quality=92,
+            )
+
+        self.assertEqual(written, output)
+        self.assertTrue(output.is_file())
+        self.assertEqual(self.source.read_bytes(), self.original_bytes)
+        text = stdout.getvalue()
+        for marker in ("已创建工程", "已导出成片并记录", "已重新加载工程", "已从工程导出训练样本", "只记录训练数据"):
+            self.assertIn(marker, text)
+
+        with ProjectManager(store) as manager:
+            info = manager.get_project(project_id)
+            self.assertEqual(info.name, "CLI 工程")
+            self.assertEqual(info.export_count, 1)
+            self.assertEqual(info.history_index, 5)
+            self.assertEqual(info.history_length, 6)
+            exports = manager.list_exports(project_id)
+            self.assertEqual(len(exports), 1)
+            self.assertEqual(exports[0].output_path, str(output.resolve()))
+            self.assertEqual(exports[0].quality, 92)
+            loaded = manager.load_editor(project_id)
+            self.assertEqual(
+                [node.adjustment.type_name for node in loaded.nodes],
+                ["exposure", "hsl", "golden_hour", "soft_glow"],
+            )
+            self.assertEqual(loaded.nodes[0].adjustment, ExposureAdjustment(0.35))
+            self.assertEqual(loaded.audit_entries[-1].action, "add_adjustment")
+            self.assertEqual(loaded.audit_entries[-1].operation_type, "soft_glow")
+            self.assertIn("set_adjustment", [entry.action for entry in loaded.audit_entries])
+            self.assertTrue(all(entry.allowed for entry in loaded.audit_entries))
+
+        dataset = TrainingDataset(dataset_dir)
+        samples = list(dataset.iter_samples())
+        self.assertEqual(len(samples), 1)
+        sample = samples[0]
+        self.assertEqual(sample.split, "train")
+        self.assertEqual(sample.feedback.rating, 4)
+        self.assertEqual(sample.feedback.tags, ("warm", "glow"))
+        self.assertEqual(
+            [node.type for node in sample.nodes],
+            ["exposure", "hsl", "golden_hour", "soft_glow"],
+        )
+        self.assertEqual(len(sample.masks), 1)
+        self.assertEqual(sample.nodes[0].params, {"exposure_ev": 0.35})
+        for artifact in (sample.source, sample.result, *sample.masks):
+            self.assertTrue((dataset_dir / artifact.path).is_file())
 
 
 if __name__ == "__main__":

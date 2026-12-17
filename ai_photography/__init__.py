@@ -1,16 +1,20 @@
 """AI Photography Post-Processing — 真实照片，真实后期。
 
-当前版本（第三阶段）提供真实可用的基础能力：
+当前版本（第四阶段）提供真实可用的基础能力：
 
 * 图片读取、格式转换、导出与原始图片保护；
 * 曝光、对比度、高光与阴影、白平衡（色温/色调）、饱和度、RGB/通道曲线、HSL；
 * 手动 / 几何蒙版与局部调整；非破坏性流水线、撤销 / 重做历史；
 * 非生成式氛围与光照效果：空气透视、薄雾、柔光辉光、黄金时刻；
 * 不依赖大模型的基础图像分析与可插拔分析模型接口（AnalysisProvider）；
+* 内容守卫与只追加审计：默认允许已登记的非生成式调整 / 效果，拒绝结构性 /
+  生成式操作，并记录每次操作的类型、参数、作用区域、允许状态；
+* SQLite 工程持久化：项目创建 / 保存 / 加载、完整撤销重做历史、蒙版文件、
+  审计日志、导出记录，以及工程 → 训练数据集的预留导出桥；
 * 未来模型训练的数据预留：统一的 TrainingSample 格式与 TrainingDataset 记录器。
 
 尚未实现、也不伪造的能力：模型训练流程 / 模型权重、自动语义分割或主体识别模型、
-完整内容守卫、SQLite 工程管理、AI Agent 工具层、审美学习。详见 README。
+像素级结构变化检测 / 授权区域数据库、AI Agent 工具层、审美学习。详见 README。
 """
 
 from .adjustments import (
@@ -96,8 +100,23 @@ from .training import (
     TrainingNode,
     TrainingSample,
 )
+from .protection import (
+    AuditEntry,
+    AuditLog,
+    ContentGuard,
+    ContentPolicyError,
+    GuardDecision,
+)
+from .storage import (
+    ExportRecord,
+    ProjectDataError,
+    ProjectInfo,
+    ProjectManager,
+    ProjectNotFoundError,
+    StorageError,
+)
 
-__version__ = "0.3.0"
+__version__ = "0.4.0"
 
 __all__ = [
     "Adjustment",
@@ -109,16 +128,22 @@ __all__ = [
     "AnalysisError",
     "AnalysisProvider",
     "ArtifactRef",
+    "AuditEntry",
+    "AuditLog",
     "BasicStats",
     "BrushStroke",
     "ColorStats",
+    "ContentGuard",
+    "ContentPolicyError",
     "ContrastAdjustment",
     "CurvesAdjustment",
     "Editor",
     "EditorError",
     "ExposureAdjustment",
+    "ExportRecord",
     "Feedback",
     "GoldenHourEffect",
+    "GuardDecision",
     "HighlightsShadowsAdjustment",
     "Histogram",
     "Histograms",
@@ -143,12 +168,17 @@ __all__ = [
     "NodeNotFoundError",
     "Pipeline",
     "PipelineError",
+    "ProjectDataError",
+    "ProjectInfo",
+    "ProjectManager",
+    "ProjectNotFoundError",
     "ProviderResult",
     "QualityStats",
     "SaturationAdjustment",
     "SCHEMA_VERSION",
     "SoftGlowEffect",
     "SourceOverwriteError",
+    "StorageError",
     "ToneStats",
     "TrainingDataError",
     "TrainingDataset",

@@ -2,9 +2,9 @@
 
 > 真实照片，真实后期。
 
-一个面向真实照片的非生成式、非破坏性 AI 摄影后期系统。它不是 AI 图片生成器：不做生成式重绘、不增删物体、不改变结构；原始图片始终只读，所有修改都是可撤销、可关闭、可重排的独立节点，并可通过蒙版限制作用范围。
+一个面向真实照片的非生成式、非破坏性 AI 摄影后期系统。它不是 AI 图片生成器：不做生成式重绘、不增删物体、不改变结构；原始图片始终只读，所有修改都是可撤销、可关闭、可重排的独立节点，并可通过蒙版限制作用范围。内容守卫在编辑入口拒绝结构性 / 生成式操作，审计日志记录每次操作的类型、参数与作用区域；工程可持久化到 SQLite 并完整恢复历史、蒙版、审计与导出记录。
 
-当前版本：`0.3.0`（**第三阶段已完成**：基础图像分析、非生成式氛围与光照效果、算法 / 性能优化、未来模型训练的数据与接口预留）。
+当前版本：`0.4.0`（**第四阶段已完成**：内容守卫与只追加审计、SQLite 工程持久化与项目保存 / 加载 / 导出记录、工程 → 训练数据导出桥；模型训练本身仍由使用者自行实施）。
 
 ---
 
@@ -24,22 +24,26 @@
 | 撤销 / 重做 / 恢复原图 | 已实现 | 不可变节点快照时间线（含蒙版）；撤销后新编辑丢弃重做分支 |
 | 导出保护 | 已实现 | 禁止覆盖原始图片路径（`SourceOverwriteError`）；允许覆盖自己之前的导出 |
 | 自动主体识别接口 | 仅预留接口 | `MaskSubject` + `MaskProvider` 协议与本仓库外的提供器适配；**没有内置任何分割 / 识别模型** |
+| 内容守卫 | 已实现（策略层） | `ContentGuard` 在 Editor / ProjectManager 入口检查操作：默认允许全部已登记的非生成式调整 / 效果，拒绝未登记、结构性、生成式重绘操作；基于注册表与操作元数据，**不是像素级结构检测** |
+| 只追加审计日志 | 已实现 | 每次编辑（含被拒绝尝试）记录动作、节点、类型、显示名、类别、效果类别、参数、作用区域（整图 / 蒙版摘要）、允许状态、策略与原因；随工程持久化；**不是防篡改账本** |
+| SQLite 工程持久化 | 已实现 | `ProjectManager` + `ProjectDatabase`：项目创建 / 保存 / 加载 / 列表 / 删除；完整撤销重做历史、审计、原图副本、16 位蒙版文件、导出记录；加载时校验原图摘要、蒙版摘要、历史与审计结构 |
+| 工程 → 训练数据桥 | 已实现（只记录） | `ProjectManager.export_training_sample` 从工程加载编辑器并写入 `TrainingDataset`；训练本身不实现 |
 | 未来模型训练预留 | 数据与接口已就绪，**不做训练** | 统一 `TrainingSample` 格式、`TrainingDataset` JSONL 记录器（原图 / 成片 / 节点 / 蒙版 / 分析快照 / 反馈）；`AnalysisProvider`、`MaskProvider`、`AdjustmentRecommender` 三类模型接口 |
-| CLI / 示例 | 已实现 | `python main.py edit` / `demo` / `analyze`；三个阶段示例脚本；合成演示图由程序绘制，并非 AI 生成或真实照片 |
-| 自动化测试 | 已实现 | **200 个** `unittest` 测试；无 pytest / 网络 / GPU 依赖 |
-| 运行依赖 | 保持精简 | 仍只有 NumPy + `opencv-python-headless`，相较第二阶段**没有新增依赖** |
+| CLI / 示例 | 已实现 | `python main.py edit` / `demo` / `analyze`；四个阶段示例脚本（含工程持久化与训练样本导出）；合成演示图由程序绘制，并非 AI 生成或真实照片 |
+| 自动化测试 | 已实现 | **226 个** `unittest` 测试；无 pytest / 网络 / GPU 依赖 |
+| 运行依赖 | 保持精简 | 仍只有 NumPy + `opencv-python-headless`；SQLite 使用 Python 标准库 `sqlite3`，未新增运行依赖 |
 
 ### 尚未实现（规划中，**没有**用空函数或假接口冒充）
 
-- **模型训练本身**：没有训练循环、优化器、模型权重、预训练模型或推理引擎；当前只提供训练数据结构与模型接口预留；
+- **模型训练本身**：没有训练循环、优化器、模型权重、预训练模型或推理引擎；当前只提供训练数据结构、模型接口与“工程 → 训练样本”导出桥；训练由使用者自行完成；
 - 自动人物 / 天空 / 建筑 / 植物 / 前景 / 背景 / 主体识别模型、语义分割、深度估计、光照分析模型（只预留 `MaskProvider` / `AnalysisProvider` / `AdjustmentRecommender` 接口）；
 - 轮廓光、光束、物理体积雾模拟、天空替换、局部光斑绘制、基于真实深度图的空气透视等更高级光照效果；当前只有基础版的空气透视、薄雾、柔光辉光和黄金时刻；
-- 完整的内容守卫（区域授权、结构变化检测、审计数据库）；
-- SQLite 工程数据库、项目保存 / 加载（当前历史在内存中；训练数据以 JSONL + 文件目录记录；尚未做 SQLite 工程持久化）；
+- 像素级 / 语义级结构变化检测、基于用户身份与授权区域的权限策略、审批流、多用户隔离、防篡改审计账本（当前 `ContentGuard` 是策略层，审计可被拥有数据库写权限的人改写）；
 - AI Agent 工具调用、大语言模型接入、个人审美学习；
-- EXIF / ICC / XMP 元数据保留、RAW 解码、16 位成片导出、完整色彩管理、GPU 加速。
+- EXIF / ICC / XMP 元数据保留、RAW 解码、16 位成片导出、完整色彩管理、GPU 加速；
+- 工程云同步、跨机迁移、并发写入协调、数据库加密、导出文件移动后的自动重定位。
 
-> 当前没有创建 `agent/`、`protection/`、`storage/` 等空壳目录；`analysis/`、`effects/`、`training/` 只包含本 README 所述、经过测试的真实能力。
+> 当前没有创建 `agent/` 等空壳目录；`protection/`、`storage/`、`analysis/`、`effects/`、`training/` 只包含本 README 所述、经过测试的真实能力。
 
 ---
 
@@ -55,6 +59,7 @@
 | OpenCV | `opencv-python-headless` 4.13.0.92 |
 | Pillow | 12.1.1（环境中已安装，但代码与测试**不依赖** Pillow） |
 | pytest | 未安装；测试使用标准库 `unittest`，安装 pytest 后也可直接收集 |
+| SQLite | Python 标准库 `sqlite3`（第四阶段工程存储使用，无额外依赖） |
 | 运行依赖 | 仅 `numpy`、`opencv-python-headless`（见 `requirements.txt`） |
 | GPU / 专用硬件 | 不依赖，全部在普通 CPU 上运行 |
 
@@ -180,17 +185,56 @@ python -m examples.stage3_workflow examples/output/demo_synthetic_source.jpg \
     --mist 0.18 --golden-hour 0.25 --glow 0.20 --aerial-perspective 0.08 \
     --dataset-dir build/training_demo --rating 4 --tags warm,haze \
     --notes "示例反馈" --split train
+
+# 第四阶段：内容守卫审计 + SQLite 工程保存/加载/导出 + 可选工程 → 训练样本导出
+python -m examples.project_workflow examples/output/demo_synthetic_source.jpg \
+    build/project_edited.jpg \
+    --store build/projects_demo --name "演示工程" \
+    --dataset-dir build/training_from_project \
+    --rating 4 --tags warm,glow --notes "工程导出示例" --split train
 ```
 
 合成演示图可用 `python -m examples.generate_sample` 重建。
 
-### 3.5 运行测试
+### 3.5 保存工程、重新加载与导出训练样本
+
+第四阶段的工程管理通过 Python API 和 [examples/project_workflow.py](examples/project_workflow.py) 使用；`main.py` 的 `edit / demo / analyze` 仍是无状态命令行工具。运行示例：
+
+```bash
+python -m examples.project_workflow examples/output/demo_synthetic_source.jpg \
+    build/project_edited.jpg \
+    --store build/projects_demo --name "演示工程" \
+    --dataset-dir build/training_from_project \
+    --rating 4 --tags warm,glow --notes "工程导出示例" --split train
+```
+
+示例会：
+
+1. 在默认非生成式内容守卫下创建编辑器，做局部 HSL / 黄金时刻 / 柔光辉光调整；
+2. 创建工程，将原图副本、完整历史、蒙版与审计写入 `build/projects_demo/projects.db` 与工程目录；
+3. 继续编辑、保存、导出成片，并在 SQLite 中记录导出结果；
+4. 重新加载工程，验证节点、撤销 / 重做历史、审计与蒙版恢复；
+5. 可选通过 `ProjectManager.export_training_sample` 将工程当前状态写入 `TrainingDataset`（只记录数据，不训练模型）。
+
+工程目录结构：
+
+```text
+<store>/
+├── projects.db                       # SQLite：工程元数据、历史快照、审计、导出记录
+└── projects/<project_id>/
+    ├── original.<ext>                # 原图副本（原图文件不被修改）
+    └── masks/<digest>.png            # 16 位蒙版文件（按内容寻址去重）
+```
+
+工程保存的是**工程副本**：创建工程时会把原图复制 / 保存进工程目录；删除工程默认同时删除该副本与蒙版文件，但用户导出的成片和训练数据集文件不受影响。
+
+### 3.6 运行测试
 
 ```bash
 python -m unittest discover -s ai_photography/tests -t . -v
 ```
 
-本次验证结果：**200 个测试全部通过**。测试只依赖标准库 `unittest` 与运行依赖，不需要 pytest、网络或 GPU。
+本次验证结果：**226 个测试全部通过**。测试只依赖标准库 `unittest` 与运行依赖，不需要 pytest、网络或 GPU。
 
 ---
 
@@ -346,7 +390,109 @@ build/training_demo/
 └── masks/<sample_id>__00.png      # 编辑中用到的蒙版（16 位灰度 PNG；同内容去重）
 ```
 
-训练脚本可以读取 `samples.jsonl`，把原图 / 成片路径解析到数据集根目录，从 `nodes` 取得调整类型与参数（如曝光 EV、曲线控制点、效果强度）作为监督或条件，从 `masks` 取得分割 / 局部编辑监督，从 `feedback` 取得评分、标签、备注，从 `analysis` 取得原图统计与已接入模型的输出。**本仓库目前不包含读取后训练模型的代码。**
+训练脚本可以读取 `samples.jsonl`，把原图 / 成片路径解析到数据集根目录，从 `nodes` 取得调整类型与参数（如曝光 EV、曲线控制点、效果强度）作为监督或条件，从 `masks` 取得分割 / 局部编辑监督，从 `feedback` 取得评分、标签、备注，从 `analysis` 取得原图统计与已接入模型的输出。**本仓库目前不包含读取后训练模型的代码。** 第四阶段起也可以从已保存的工程直接导出训练样本，见 4.6；完整工程（含全部撤销 / 重做历史与审计）保存在 SQLite 工程库中，训练样本记录的是当前状态。
+
+### 4.5 第四阶段：内容守卫与审计日志
+
+```python
+from ai_photography import (
+    ContentGuard,
+    ContentPolicyError,
+    Editor,
+    GoldenHourEffect,
+    SaturationAdjustment,
+    load_image,
+)
+
+photo = load_image("input.jpg")
+
+# 自定义策略：只允许明暗（tone）与色彩（color）类操作，不允许氛围 / 光照效果
+guard = ContentGuard(allowed_effect_families=("tone", "color"))
+editor = Editor(photo, guard=guard)
+
+editor.add_adjustment(SaturationAdjustment(0.15))       # color：允许，写入审计
+try:
+    editor.add_adjustment(GoldenHourEffect(0.2))        # light：被拒绝
+except ContentPolicyError as exc:
+    print(exc.decision.to_dict())
+    # {'allowed': False, 'reason': "...效果类别 'light' 不在允许的策略范围内...", 'policy': 'non-generative-photo-editing'}
+
+for entry in editor.audit_entries:
+    print(
+        entry.sequence,
+        entry.action,            # add_adjustment / set_mask / undo / ...
+        entry.allowed,           # 被拒绝的尝试也会记录，allowed=False
+        entry.operation_type,    # exposure / hsl / mist / ...
+        entry.category,          # adjustment 或 effect
+        entry.effect_family,     # tone / color / atmosphere / light
+        entry.params,            # 当时的参数（JSON 对象）
+        entry.region,            # full_image 或蒙版摘要
+    )
+```
+
+- 默认 `ContentGuard()` 允许全部 7 个已登记调整 + 4 个已登记效果；拒绝未登记操作、结构性 / 几何 / 物体增删类操作，以及生成式重绘 / 内容生成类操作（即使它们伪装成 `Adjustment` 子类，只要未通过注册表登记或声明了对应效果类别 / 标志）。
+- 守卫在 `Editor` 入口执行（`add_adjustment` / `set_adjustment`）并在 `ProjectManager` 创建、保存、加载工程时重新校验历史；直接调用底层 `Pipeline` 属于渲染 API，不经过内容守卫，不应作为对外编辑入口。
+- 被拒绝的尝试不会改变节点、历史或渲染结果，但会生成 `allowed=False` 的审计记录；审计只追加，撤销 / 重做不会删除它。审计也会随工程写入 SQLite，并在加载时恢复。
+- 当前守卫是**策略层**（注册表 + 操作元数据），不是像素级结构取证；不做用户身份、审批流、区域授权数据库。详见 6.6 与限制说明。
+
+### 4.6 第四阶段：SQLite 工程持久化与训练样本导出
+
+```python
+from ai_photography import (
+    ContentGuard,
+    Editor,
+    ExposureAdjustment,
+    Feedback,
+    GoldenHourEffect,
+    MaskManager,
+    ProjectManager,
+    TrainingDataset,
+    load_image,
+)
+
+photo = load_image("input.jpg")
+editor = Editor(photo, guard=ContentGuard())
+editor.add_adjustment(ExposureAdjustment(0.25))
+
+sun_mask = MaskManager.create_radial_gradient(
+    photo.width,
+    photo.height,
+    center=(photo.width * 0.70, photo.height * 0.35),
+    radius=min(photo.width, photo.height) * 0.35,
+    name="太阳附近",
+)
+editor.add_adjustment(GoldenHourEffect(0.2), mask=sun_mask)
+
+with ProjectManager("projects_store") as manager:
+    project = manager.create_project("第一张成片", editor)
+
+    # 继续编辑，保存并导出成片；导出路径 / SHA-256 / 尺寸 / 质量写入 SQLite
+    editor.add_adjustment(GoldenHourEffect(0.1))
+    manager.save_editor(project.id, editor)
+    export = manager.export_project(project.id, editor, "output.jpg", quality=95)
+
+    # 从 SQLite + 工程目录恢复：节点、完整撤销/重做历史、审计、蒙版
+    loaded = manager.load_editor(project.id)
+    print(project.id, export.sha256)
+    print(len(loaded.nodes), len(loaded.history_entries), loaded.history_index)
+    print(len(loaded.audit_entries), [item.output_path for item in manager.list_exports(project.id)])
+
+    # 预留的“工程 → 训练样本”桥接：只记录数据，不训练模型
+    dataset = TrainingDataset("build/training_from_projects")
+    sample = manager.export_training_sample(
+        project.id,
+        dataset,
+        feedback=Feedback(rating=4, tags=("warm", "glow"), notes="工程导出示例"),
+        split="train",
+    )
+    print(sample.sample_id, sample.source.path, sample.result.path)
+```
+
+- `ProjectManager(root)` 在 `root/projects.db` 创建 SQLite 数据库，在 `root/projects/<project_id>/` 保存原图副本（`original.<ext>`）与内容寻址蒙版（`masks/<digest>.png`）；完整历史、审计、导出记录在 SQLite 中。
+- 一个工程绑定一张原图：创建时把原图复制 / 保存进工程目录，之后 `save_editor` / `export_project` 校验编辑器原图与工程记录是否一致；加载时校验原图文件 SHA-256、8 位量化像素摘要、尺寸与蒙版内容摘要。
+- `export_project` 默认先保存当前状态再导出并记录；若目标路径是原图（源文件或工程原图副本），会被 `SourceOverwriteError` 拒绝且不新增导出记录。
+- 完整工程历史与审计保存在工程库；`export_training_sample` 只把工程当前状态的节点 / 蒙版 / 原图 / 成片与反馈写入 `TrainingDataset`。若训练需要全过程轨迹，可读取工程库或在后续版本扩展训练样本 schema（当前 `schema_version="1.0"`）。
+- `ProjectManager` 不是线程安全的，也不提供多用户 / 防篡改保证；`delete_project` 是破坏性操作。详见 6.7 与限制说明。
 
 ---
 
@@ -355,15 +501,15 @@ build/training_demo/
 ```text
 .
 ├── ai_photography/
-│   ├── __init__.py              # 公开 API 导出（版本 0.3.0）
+│   ├── __init__.py              # 公开 API 导出（版本 0.4.0）
 │   ├── core/
 │   │   ├── colorspace.py        # sRGB ↔ 线性光传递函数（含扩展高光）
 │   │   ├── image.py             # ImageData、load_image、save_image、I/O 异常与覆盖保护
 │   │   ├── pipeline.py          # AdjustmentNode（含可选 Mask）、Pipeline（执行 + 蒙版混合 + 最终裁剪）
-│   │   ├── history.py           # History：不可变节点快照（含蒙版）的撤销 / 重做时间线
-│   │   └── editor.py            # Editor：稳定编辑 API（节点 / 蒙版 / 重排 / 撤销重做 / 渲染导出）
+│   │   ├── history.py           # History：不可变节点快照（含蒙版）的撤销 / 重做时间线；from_entries 恢复
+│   │   └── editor.py            # Editor：稳定编辑 API（节点 / 蒙版 / 重排 / 撤销重做 / 渲染导出 / 守卫审计 / restore）
 │   ├── adjustments/
-│   │   ├── base.py              # Adjustment 抽象、参数校验、注册表、序列化；available_effects()
+│   │   ├── base.py              # Adjustment 抽象、参数校验、注册表、序列化；is_registered_operation()
 │   │   ├── exposure.py          # Exposure、Contrast、HighlightsShadows
 │   │   ├── color.py             # Saturation、WhiteBalance（色温 / 色调）
 │   │   ├── curves.py            # CurvesAdjustment：PCHIP + 16385 点缓存 LUT；RGB / 通道曲线
@@ -381,15 +527,25 @@ build/training_demo/
 │   │   ├── atmosphere.py        # AerialPerspectiveEffect、MistEffect
 │   │   └── lighting.py          # SoftGlowEffect、GoldenHourEffect、降采样高斯辉光
 │   ├── training/
-│   │   ├── schema.py            # TrainingSample / TrainingNode / Feedback 等统一数据格式
+│   │   ├── schema.py            # TrainingSample / TrainingNode / Feedback 等统一数据格式（1.0）
 │   │   ├── dataset.py           # TrainingDataset：JSONL + 文件产物记录器
 │   │   ├── interfaces.py        # AdjustmentRecommender 协议与 AdjustmentProposal（预留）
 │   │   └── __init__.py
-│   └── tests/                   # 200 个 unittest 测试
+│   ├── protection/
+│   │   ├── content_guard.py     # ContentGuard、GuardDecision、ContentPolicyError：非生成式权限策略
+│   │   ├── audit.py             # AuditEntry、AuditLog：只追加编辑审计（JSON 可序列化）
+│   │   └── __init__.py
+│   ├── storage/
+│   │   ├── base.py              # StorageError / ProjectNotFoundError / ProjectDataError
+│   │   ├── database.py          # ProjectDatabase：SQLite projects / history_entries / exports 表与事务
+│   │   ├── project_manager.py   # ProjectManager：原图副本、蒙版、历史 / 审计 / 导出、完整性校验、训练桥接
+│   │   └── __init__.py
+│   └── tests/                   # 226 个 unittest 测试
 ├── examples/
 │   ├── basic_adjustments.py     # 第一阶段示例
 │   ├── local_adjustments.py     # 第二阶段蒙版示例
 │   ├── stage3_workflow.py       # 第三阶段：分析 + 氛围效果 + 可选训练样本记录
+│   ├── project_workflow.py      # 第四阶段：内容守卫审计 + SQLite 工程 + 可选训练样本导出
 │   ├── generate_sample.py       # 程序绘制的合成风景演示图生成器
 │   └── output/                  # 运行 demo 后生成的演示图片
 ├── main.py                      # CLI：edit / demo / analyze
@@ -407,9 +563,11 @@ build/training_demo/
 - **`masks/`**：只负责蒙版数据结构、几何 / 手动蒙版生成、文件读写与外部提供器适配，不生成图像内容。
 - **`analysis/`**：只读取 `ImageData` 并输出可序列化统计；不修改输入，不调用生成式模型。
 - **`training/`**：把一次编辑会话记录为可复现数据样本；不执行训练，不修改原始图片，不应用生成式模型。
-- **`core/pipeline.py`**：顺序执行节点、校验输出、按蒙版混合、最终裁剪；不保存历史。
-- **`core/history.py`**：只管理快照时间线。
-- **`core/editor.py`**：组合以上模块，对外提供稳定 API；每次渲染用当前节点快照重新创建 `Pipeline`。
+- **`protection/`**：内容守卫与审计策略、记录结构；不读写像素文件；守卫基于注册表与操作元数据，不做像素级结构检测。
+- **`storage/`**：SQLite 工程库与工程目录（原图副本 / 蒙版 / 历史 / 审计 / 导出记录）；只持久化，不执行生成式操作；加载时重新经过内容守卫。
+- **`core/pipeline.py`**：顺序执行节点、校验输出、按蒙版混合、最终裁剪；不保存历史，也不执行内容守卫（底层渲染 API）。
+- **`core/history.py`**：只管理快照时间线；`from_entries` 供工程恢复。
+- **`core/editor.py`**：组合以上模块，对外提供稳定 API；每次渲染用当前节点快照重新创建 `Pipeline`；所有编辑动作经过内容守卫并写入审计；`restore` 供工程加载恢复历史与审计。
 
 ---
 
@@ -435,12 +593,15 @@ build/training_demo/
         ▼
   新的只读 ImageData（内存预览）
         ├── Editor.export() → 新成片文件（不得覆盖原图）
-        └── TrainingDataset.add_sample() → 新训练样本（复制原图 / 保存成片与蒙版 / 追加 JSONL）
+        ├── TrainingDataset.add_sample() → 新训练样本（复制原图 / 保存成片与蒙版 / 追加 JSONL）
+        └── ProjectManager.create/save_editor() → SQLite 工程库 + 工程目录（原图副本 / 蒙版 / 历史 / 审计）
 ```
 
 - 调整 / 效果从不读写原图文件；原始像素始终只读且不会被原地修改。
+- 编辑入口：`Editor` 在添加 / 修改调整前调用 `ContentGuard`，并把每次动作（含被拒尝试）写入只追加 `AuditLog`；被拒操作不改变节点 / 历史。
 - 分析器只读取图像，不修改像素，也不写文件。
 - 训练样本记录器复制原图字节，不修改原图；蒙版另外保存为 16 位 PNG。
+- 工程管理器在创建时把原图复制 / 保存为工程副本，之后只写工程目录与 SQLite；加载时校验摘要并用 `Editor.restore` 恢复完整历史与审计。
 - 每个节点结束后统一保留高光余量，流水线最终才裁剪到 `[0, 1]`。
 
 ### 6.2 基础调整与效果语义
@@ -536,7 +697,7 @@ editor.add_adjustment(HSLAdjustment(saturation=0.1), mask=mask)
 - 原始图片来源：存在源文件且后缀受支持时按**原始字节**复制（保留原始位深 / 编码）；无源文件或格式不在支持集合时把 `ImageData` 保存为 PNG。无论哪种方式都记录 SHA-256。
 - 同一编辑中多个节点使用权重完全相同的蒙版时只保存一份文件（按蒙版内容去重），节点通过路径引用。
 - 结构 / 校验失败抛 `TrainingDataError`；`TrainingSample.from_dict` 会校验版本、字段、JSON 可序列化性、蒙版引用完整性等。
-- 数据集目前以 JSONL + 文件目录保存，尚未接入 SQLite；未来第四阶段的工程数据库可直接复用这套字段。
+- 数据集以 JSONL + 文件目录保存（`schema_version="1.0"`）；工程数据库使用独立的 SQLite 存储完整工程 / 历史 / 审计。两者通过 `ProjectManager.export_training_sample` 桥接：从工程加载当前编辑器并生成训练样本，不复制完整撤销历史到样本中（完整历史留在工程库；如训练需要全过程轨迹，可在后续版本扩展 schema）。
 
 模型接口预留（当前均无内置实现）：
 
@@ -548,34 +709,114 @@ editor.add_adjustment(HSLAdjustment(saturation=0.1), mask=mask)
 
 `AdjustmentRecommender` 仅定义协议与 `AdjustmentProposal` 数据结构；**没有内置推荐模型、训练循环、自动应用逻辑**。未来 Agent 阶段可在应用建议前增加内容守卫与人工确认。
 
-### 6.6 内容真实性保护（当前阶段做到了哪一步）
+### 6.6 内容守卫与审计
+
+**策略模型**（`ai_photography.protection.ContentGuard`）：
+
+- 默认 `allowed_categories = {"adjustment", "effect"}`，默认 `allowed_effect_families = {"tone", "color", "atmosphere", "light"}`；因此当前 7 个已登记调整和 4 个已登记效果全部允许（不会错误地禁止真实后期所需的像素变化）。
+- 拒绝顺序：先检查结构性 / 生成式（操作声明 `effect_family` 属于 `structural / geometry / warp / object_edit / content_edit` 或 `generative / repaint / inpainting / outpainting / content_generation / synthesis`，或实例带有 `modifies_structure` / `generative` / `uses_generative_model` 标志）；再检查 `category` 与 `effect_family` 是否在允许集合；最后检查对象是否为**已登记**的调整 / 效果实例（`is_registered_operation`）。
+- 未通过 `@register_adjustment` 登记的自定义 `Adjustment` 子类默认被拒绝，即使它声明 `effect_family="tone"`。`allow_structural_changes` / `allow_generative_edits` 默认 False；即使显式打开，也必须同时放开对应类别并通过注册表登记，才可能被放行（当前没有任何此类登记）。
+- 守卫是**策略层**：它依据注册表与操作自报元数据执行拒绝，不做像素级 / 语义级内容鉴定，也不识别"某个已登记调整被恶意改写为生成式实现"的情况；可信的编辑工具集合由代码审查与注册表保证。
+
+**执行位置**：
+
+- `Editor.add_adjustment` / `Editor.set_adjustment` 在改变状态前调用守卫；被拒时写一条 `allowed=False` 审计记录并抛 `ContentPolicyError`（`decision` 字段带原因与策略名），节点、历史与渲染结果保持不变。
+- `ProjectManager.create_project` / `save_editor` 对全部历史节点按当前守卫重新检查；`load_editor` 通过 `Editor.restore` 再次检查历史节点。对已保存工程换用更严格策略加载时，包含不允许操作的工程会被拒绝。
+- 底层 `Pipeline` 是纯渲染 API，不执行守卫；直接构造 `Pipeline` / `AdjustmentNode` 可绕过策略，因此不应作为对外编辑入口。
+
+**审计日志**（`AuditEntry` / `AuditLog`）：
+
+| 字段 | 说明 |
+| --- | --- |
+| `sequence` | 当前编辑器内从 1 递增；恢复工程时保留原序号，后续追加继续递增 |
+| `timestamp` | UTC 时间（ISO 字符串存储） |
+| `action` | `add_adjustment` / `set_adjustment` / `set_enabled` / `set_mask` / `clear_mask` / `remove_adjustment` / `move_adjustment` / `reset` / `undo` / `redo` |
+| `allowed` / `policy` / `detail` | 是否允许、策略名、操作说明或被拒原因 |
+| `node_id` / `operation_type` / `display_name` / `category` / `effect_family` | 相关节点与操作元数据；重置 / 撤销 / 重做等无单一操作时可为 None |
+| `params` | 操作参数（严格 JSON 对象）；无参数 / 无法序列化的自定义操作回退 None |
+| `region` | `{"scope": "full_image", "mask": None}`、`{"scope": "mask", "mask": {"name", "width", "height", "coverage"}}`，以及生命周期动作的 `history` / `full_image` 作用域 |
+
+- 每次成功的状态变更（含启停、设置 / 移除蒙版、移动、重置、撤销、重做）都会追加一条 `allowed=True` 记录；被拒绝的添加 / 修改尝试也会留下 `allowed=False` 记录。
+- 审计是只追加的：撤销 / 重做不会删除或回滚记录；`Editor.audit_entries` 返回只读元组。`describe()` 返回 `policy` 与 `audit_length`。
+- 审计只记录元数据、参数与区域摘要，不保存像素；不记录蒙版权重本身（工程中另有 16 位 PNG 文件）。
+- 审计随工程保存到 SQLite `projects.audit_json`，加载时恢复并继续追加。它不是独立的审计库，也没有签名 / 哈希链等防篡改机制；拥有数据库写权限的人可以修改审计内容。多用户身份、审批流、区域授权数据库属于后续规划。
+
+### 6.7 SQLite 工程持久化
+
+**目录与数据库**：
+
+```text
+<root>/
+├── projects.db                       # SQLite（PRAGMA user_version = 1）
+└── projects/<project_id>/
+    ├── original.<ext>                # 原图副本（.jpg/.jpeg/.png/.tif/.tiff/.bmp/.webp）
+    └── masks/<digest>.png            # 16 位蒙版，按内容摘要寻址去重
+```
+
+SQLite 表：
+
+| 表 | 内容 |
+| --- | --- |
+| `projects` | id、名称、创建 / 更新时间、生成时应用版本、原图相对路径与 SHA-256、原图像素摘要、宽高 / 格式 / 位深、当前历史索引、审计 JSON |
+| `history_entries` | `project_id`、`position`、动作说明、时间戳、节点快照 JSON（`nodes_json`，含节点 id、enabled、调整 / 效果参数与蒙版摘要引用） |
+| `exports` | 自增 id、`project_id`、成片绝对路径、SHA-256、宽高、质量、导出时间 |
+
+**保存内容**：
+
+- **原图副本**：创建工程时若源文件存在且后缀受支持，按原始字节复制（保留 16 位 / 编码）；否则把内存 `ImageData` 保存为 8 位 PNG。原图文件本身不被修改。工程只保存原图副本，不依赖外部源文件路径即可重新加载。
+- **完整历史**：保存 `HistoryEntry` 的全部时间线（包括当前失效的重做分支）与当前索引；加载后节点、可撤销 / 可重做状态、时间戳均恢复，接着可以继续编辑或重做。
+- **蒙版**：对历史中每个带蒙版的节点，把蒙版保存为 16 位 PNG（文件名是 16 位量化权重的 SHA-256 摘要）；节点快照记录 `{"digest", "name"}`。同一内容只存一份文件；保存后清理不再被任何历史状态引用的旧蒙版（尽力而为）。
+- **审计**：完整 `AuditLog`（含被拒记录与序号）存入 `projects.audit_json`，加载后恢复并继续递增序号。
+- **导出记录**：`export_project` 默认先保存当前状态，再通过 `Editor.export` 导出成片，并在 `exports` 表记录绝对路径、SHA-256、尺寸、质量、时间；成片文件本身留在用户指定路径，不会复制进工程目录。删除工程不会删除成片文件或训练数据集文件。
+
+**完整性校验与恢复**：
+
+- 加载时校验：原图文件 SHA-256（精确字节）、8 位量化像素摘要与尺寸（检测同尺寸不同图 / 位深量化差异）、每份蒙版文件的 16 位量化内容摘要与尺寸、历史位置连续性与 JSON 结构、审计 JSON 与序号、历史索引范围。任一校验失败抛 `ProjectDataError`，不会返回半加载编辑器。
+- 保存 / 导出 / 加载时校验编辑器原图与工程记录一致（尺寸 + 8 位量化像素摘要）；一个工程只能保存同一张原始照片的编辑，不能用不同照片的编辑器覆盖工程。
+- 节点反序列化只接受注册表中已登记的类型；恢复前通过当前 `ContentGuard` 重新检查全部历史节点。
+- `delete_project(project_id, delete_files=True)` 删除数据库记录（历史 / 导出记录级联删除）并默认删除工程工作目录；`delete_files=False` 只删记录、保留目录。该操作不可恢复。
+- 数据库结构版本通过 `PRAGMA user_version` 管理（当前为 1）；打开更高版本数据库会抛 `StorageError`，不会尝试降级写入。
+
+**当前限制**：
+
+- `ProjectManager` 每个实例持有一个 SQLite 连接，不是线程安全的，也不支持多进程并发写；未实现锁 / 冲突合并。
+- 数据库未加密；工程目录中原始图片与蒙版是明文件。
+- 导出记录保存绝对路径，移动成片文件后记录不会自动更新；不监视外部文件变化。
+- 篡改检测覆盖原图文件与蒙版内容摘要、历史 / 审计结构；若有人直接改写 SQLite 中仍然合法的 JSON（例如修改参数或删改审计条目），当前没有签名 / 哈希链可证明其被篡改。
+- 没有用户身份、权限或审批流；内容策略由创建 `ProjectManager` / `Editor` 时的 `ContentGuard` 决定，不随工程保存策略配置。
+
+### 6.8 内容真实性保护（当前阶段做到了哪一步）
 
 - ✅ 不调用任何生成式模型；没有重绘、扩图、物体增删、几何变形、内容感知填充、天空替换等工具。
 - ✅ 公开的编辑操作只有明暗 / 色彩 / 曲线 / HSL 调整与四种传统氛围 / 光照效果；全部作用在原始像素上。蒙版只是权重；辉光来自图像自身亮部；薄雾是程序噪声权重与颜色叠加；空气透视是纵向代理混合。
-- ✅ 原图对象只读；导出路径不能与原图相同（路径别名与已存在硬链接也受保护）。
-- ✅ 操作历史记录动作、参数、顺序与蒙版；训练数据记录器只读原图、复制原图字节，不修改原图。
+- ✅ 原图对象只读；导出路径不能与原图相同（路径别名与已存在硬链接也受保护）；创建工程只复制 / 保存原图副本，不修改源文件。
+- ✅ `ContentGuard` 在 Editor 与 ProjectManager 入口默认拒绝未登记、结构性、生成式操作；被拒尝试不会改变节点 / 历史 / 渲染结果，但会留下 `allowed=False` 审计记录。
+- ✅ 只追加审计记录每次操作的动作、节点、操作类型、类别、效果类别、参数、作用区域与允许状态；随工程保存并可恢复；撤销 / 重做不会删除审计。
+- ✅ 操作历史记录动作、参数、顺序与蒙版；训练数据记录器只读原图、复制原图字节，不修改原图；工程加载校验原图 / 蒙版摘要与历史 / 审计结构。
 - ✅ 分析器与训练记录器显式校验输入 / 输出与 JSON 合法性；不静默吞掉提供器或数据错误。
-- ⚠️ 尚未实现：基于用户授权的区域策略、结构变化检测、完整 `ContentGuard` 与审计数据库。相关能力计划在第四阶段实现，**当前没有假装已经存在**。
+- ⚠️ 尚未实现：像素级 / 语义级结构变化检测、基于用户身份与授权区域的策略、审批流、防篡改审计账本；当前 `ContentGuard` 是基于注册表与操作元数据的策略层，审计可被数据库写权限修改。详见 6.6 与 6.7 的限制说明。
 
-### 6.7 历史记录
+### 6.9 历史记录
 
 - 历史是 `HistoryEntry(action, timestamp, nodes)` 时间线；`nodes` 是完整不可变节点快照（调整 / 效果、参数、enabled、可选蒙版）。
 - 撤销 / 重做只移动索引；修改参数、启停、设置 / 替换 / 移除蒙版、重排后都从原图重新渲染，结果可复现。
 - 撤销后做新编辑会删除重做分支。
-- 历史只保存在当前 `Editor` 内存中；SQLite 工程持久化属于后续阶段。训练数据集记录的是**记录时刻**的编辑状态，不会随后续撤销改变（已成片、已保存的样本不受影响）。
+- 历史在 `Editor` 内存中；通过 `ProjectManager.save_editor` / `create_project` 保存到 SQLite 后，可连同重做分支与当前索引完整恢复（`Editor.restore` / `History.from_entries`）。审计日志独立于历史，不随撤销回退。
+- 训练数据集记录的是**记录时刻**的编辑状态，不会随后续撤销改变（已成片、已保存的样本不受影响）；完整撤销历史请从工程库读取。
 
-### 6.8 图像 I/O 细节与当前限制
+### 6.10 图像 I/O 细节与当前限制
 
 - 读取：OpenCV 解码，转为 float32 sRGB；OpenCV 默认按 JPEG EXIF 方向调整像素方向（开发中实测过 orientation=6 的 JPEG），但**导出不保留 EXIF / ICC / XMP 元数据**。
 - 色彩：仅支持 sRGB 编码与 Rec.709 亮度权重，不做 ICC 色彩管理；广色域照片按 sRGB 数值处理。
-- 位深：可读取 8 / 16 位；内部 float32；成片导出固定 8 位；蒙版保存 16 位灰度。训练样本的原图在可复制时保留原始文件，成片为 8 位 PNG。
+- 位深：可读取 8 / 16 位；内部 float32；成片导出固定 8 位；蒙版保存 16 位灰度。训练样本与工程的原图在可复制时保留原始文件，成片为 8 位 PNG。
 - 格式：成片支持 JPG/JPEG、PNG、TIFF、BMP、WebP；不解析 RAW、HEIF/AVIF、GIF；多页 TIFF 不逐页处理。
-- 编辑器和数据集记录器不是线程安全的，也未做多进程写入协调。
+- 编辑器、数据集记录器与工程管理器都不是线程安全的，也未做多进程写入协调。
 - 高光余量只在单次渲染内部保留，最终裁剪并量化为 8 位；当前不是 HDR / RAW 工作流。
 - 分析中的锐度 / 噪声是启发式指标，受分辨率、内容、压缩影响，不应当作绝对质量结论；冷暖 / 主色相 / 饱和度也只是统计描述。
-- 训练数据仅提供记录与接口，不包含训练算法、标签质量审核或数据清洗工具。
+- 训练数据仅提供记录与接口，不包含训练算法、标签质量审核或数据清洗工具；工程存储不包含云同步或数据库加密。
+- 内容守卫的判定基于操作类型与声明元数据；直接调用底层 `Pipeline` / `AdjustmentNode` 可绕过守卫（仅应作为内部渲染 / 测试 API）。
 
-### 6.9 算法与性能优化
+### 6.11 算法与性能优化
 
 第三阶段基础功能跑通后做了一轮针对性优化（保持公开 API 与视觉语义不变，全部测试通过）：
 
@@ -610,7 +851,8 @@ editor.add_adjustment(HSLAdjustment(saturation=0.1), mask=mask)
    - 定义冻结 dataclass，继承 `Adjustment`（普通调整）或 `VisualEffect`（`category="effect"`）；
    - 声明 `type_name`、`display_name`、`effect_family`，实现不修改输入的 `apply(pixels)`；
    - 用 `@register_adjustment` 注册，并在对应包的 `__init__.py` 中导入，同时在根 `__init__.py` 导出；
-   - 不需要修改 `Pipeline`、`History` 或 `Editor`，自动获得蒙版、局部化、撤销 / 重做、序列化和训练样本支持。
+   - 不需要修改 `Pipeline`、`History` 或 `Editor`，自动获得蒙版、局部化、撤销 / 重做、序列化、审计和训练样本支持；
+   - 只要 `category` 与 `effect_family` 在默认策略允许集合内（`adjustment/effect`、`tone/color/atmosphere/light`）且通过注册表登记，默认内容守卫会自动允许；结构性 / 生成式操作不应注册，即使注册也会被默认守卫拒绝。
 
 2. **接入未来训练好的分析模型**
    - 实现 `AnalysisProvider`（`name` + `analyze(image) -> Mapping`），通过 `ImageAnalyzer(providers=[...])` 使用；
@@ -624,28 +866,33 @@ editor.add_adjustment(HSLAdjustment(saturation=0.1), mask=mask)
    - 实现 `AdjustmentRecommender.recommend(image, analysis=None) -> Sequence[AdjustmentProposal]`；
    - 建议只包含 `Adjustment / VisualEffect` 与可选蒙版；未来由 Agent 层在内容守卫和用户授权下应用到 `Editor`。
 
-5. **训练数据**
+5. **训练数据与工程桥接**
    - `TrainingDataset` 的 JSONL 与文件目录可直接供训练脚本读取；`TrainingSample.to_dict / from_dict` 提供稳定的 `schema_version="1.0"`；
-   - 第四阶段计划接入 SQLite 工程库，并保留 JSONL / 目录导出。
+   - `ProjectManager.export_training_sample(project_id, dataset, ...)` 可把已保存工程的当前编辑状态导出为训练样本；完整工程历史与审计仍在 SQLite 工程库中；
+   - 训练脚本、模型、训练循环由使用者自行实现；本仓库不包含训练代码或权重。
 
-### 7.2 路线图（尚未实现）
+6. **内容策略与工程存储**
+   - `ContentGuard(allowed_categories=..., allowed_effect_families=..., allow_structural_changes=..., allow_generative_edits=...)` 可按产品策略收紧 / 配置；`Editor(image, guard=...)` 与 `ProjectManager(root, guard=...)` 接受自定义策略；
+   - 工程的保存 / 加载接口集中在 `ProjectManager`；历史恢复通过 `Editor.restore` + `History.from_entries`。后续若扩展存储后端，应保持 `ProjectInfo / ExportRecord / 训练样本` 的字段兼容。
 
-| 阶段 | 状态 | 计划内容 |
+### 7.2 路线图
+
+| 阶段 | 状态 | 内容 |
 | --- | --- | --- |
 | 第一阶段 | ✅ 已完成 | 图像 I/O、曝光 / 对比度 / 饱和度、非破坏性流水线、历史、导出、CLI、示例、测试 |
 | 第二阶段 | ✅ 已完成 | 蒙版系统、局部调整、白平衡 / 高光阴影 / 曲线 / HSL、`MaskProvider` 预留接口 |
 | 第三阶段 | ✅ 已完成 | 基础图像分析、`AnalysisProvider`、非生成式氛围 / 光照效果、统一训练样本与 JSONL 数据集、算法 / 性能优化 |
-| 第四阶段 | 计划中 | `ContentGuard` 权限与审计、SQLite 工程数据库、项目保存 / 加载、数据集管理，以及基于 `TrainingDataset` 的训练脚本准备（仍不一定在本仓库内训练） |
+| 第四阶段 | ✅ 已完成 | `ContentGuard` 非生成式权限与只追加审计、SQLite 工程数据库、项目创建 / 保存 / 加载 / 删除、完整历史与蒙版恢复、导出记录、工程 → 训练样本导出桥 |
 | 第五阶段 | 计划中 | AI 工具调用接口、Agent 后期编排、个人审美学习、可选语义分析模型接入（只分析与建议，不生成重绘） |
-| 后续优化 | 计划中 | 继续优化黄金时刻等较重的效果、更多基础氛围效果（轮廓光 / 光束 / 物理体积雾等）、更精细的局部色调映射与色彩管理 |
+| 后续优化 | 计划中 | 继续优化黄金时刻等较重的效果、更多基础氛围效果（轮廓光 / 光束 / 物理体积雾等）、更精细的局部色调映射与色彩管理；像素级结构检测、授权区域 / 多用户权限、防篡改审计与工程同步 |
 
-> 第四阶段及以后的内容当前均未实现，没有对应的公开 API 或占位模块。训练数据虽然已能记录，但**模型训练本身仍是后续工作**。
+> 第五阶段及以后当前未实现，没有对应公开 API 或占位模块。训练数据、工程与训练样本桥接已经可用；**模型训练本身由使用者自行实施**，本仓库不包含训练脚本、训练循环或模型权重。
 
 ---
 
 ## 8. 测试覆盖
 
-当前测试位于 `ai_photography/tests/`，共 **200 个**：
+当前测试位于 `ai_photography/tests/`，共 **226 个**：
 
 - `test_colorspace.py`：sRGB 传递函数、扩展高光、往返精度；
 - `test_image_io.py`：`ImageData` 不可变性、8/16 位读取、PNG 往返、格式转换、灰度、透明通道、异常路径、禁止覆盖原图；
@@ -653,10 +900,12 @@ editor.add_adjustment(HSLAdjustment(saturation=0.1), mask=mask)
 - `test_adjustments_stage2.py`：白平衡、高光与阴影、曲线、HSL 的公式、校验、选择性、扩展高光、JSON 往返；
 - `test_analysis.py`：直方图、影调 / 色彩 / 质量统计、边界图像、严格 JSON、分析提供器成功与失败路径；
 - `test_effects.py`：空气透视、薄雾、柔光辉光、黄金时刻的公式 / 确定性 / 参数校验 / 蒙版与历史集成 / 降采样路径；
+- `test_content_guard.py`：默认允许 / 拒绝策略、可配置类别与效果类别、结构性 / 生成式 / 未登记操作拦截、Editor 全操作审计字段（参数 / 区域 / 类型）、被拒尝试、`Editor.restore` 重新校验、审计结构与序号；
+- `test_storage_projects.py`：工程创建 / 保存 / 加载完整历史与重做分支、审计与蒙版恢复、原图复制（PNG / JPEG / 内存原图）、蒙版清理、导出记录与状态保存、工程 → 训练样本桥接、原图 / 蒙版 / 历史 / 审计 / 索引篡改检测、内容守卫加载校验、删除与生命周期错误；
 - `test_training_dataset.py`：统一格式校验与往返、JSONL 数据集记录、产物哈希与蒙版去重、重复 id / 非法输入、坏索引行、模型接口预留；
 - `test_pipeline.py`、`test_history.py`、`test_editor.py`：节点顺序 / 启停 / 裁剪、历史、编辑器操作与导出保护；
 - `test_masks.py`、`test_local_editing.py`：蒙版创建 / I/O / 提供器适配、局部渲染与蒙版生命周期；
-- `test_cli.py`：`edit`（基础 + 第二阶段 + 第三阶段效果）、`demo`、`analyze`（文本 / JSON / 错误）、曲线解析、各阶段示例脚本、训练样本记录。
+- `test_cli.py`：`edit`（基础 + 第二阶段 + 第三阶段效果）、`demo`、`analyze`（文本 / JSON / 错误）、曲线解析、各阶段示例脚本（含工程工作流与训练样本记录）。
 
 运行：
 

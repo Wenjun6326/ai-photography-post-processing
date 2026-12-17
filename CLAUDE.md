@@ -56,9 +56,11 @@
 | --- | --- | --- | --- |
 | 第一阶段 | 图像 I/O、曝光/对比度/饱和度、非破坏性流水线、历史、导出、CLI、示例、测试 | 已完成并提交 | 初始提交 `317c0c6` |
 | 第二阶段 | 蒙版系统（矩形 / 渐变 / 多边形 / 画笔，保存加载，`MaskProvider` 预留接口）与局部调整、白平衡（色温/色调）、高光与阴影、曲线、HSL | 已完成并提交 | 提交 `2a3e87d` |
-| 第三阶段 | 基础图像分析（直方图 / 影调 / 色彩 / 质量 + `AnalysisProvider`）、非生成式氛围与光照效果（空气透视 / 薄雾 / 柔光辉光 / 黄金时刻）、统一训练样本格式与 `TrainingDataset`、算法 / 性能优化 | 已完成并提交 | 本阶段提交 `feat(stage-3): add analysis, non-generative atmosphere effects, training hooks, and algorithm optimizations` |
-| 第四阶段 | 内容守卫与审计、SQLite 工程持久化、训练脚本准备 | 未开始 | 见 README 路线图 |
+| 第三阶段 | 基础图像分析（直方图 / 影调 / 色彩 / 质量 + `AnalysisProvider`）、非生成式氛围与光照效果（空气透视 / 薄雾 / 柔光辉光 / 黄金时刻）、统一训练样本格式与 `TrainingDataset`、算法 / 性能优化 | 已完成并提交 | 提交 `65de907` |
+| 第四阶段 | 内容守卫与只追加审计（`ContentGuard` / `AuditLog`，接入 Editor 全部操作）、SQLite 工程数据库与 `ProjectManager`（项目创建 / 保存 / 加载 / 删除，完整历史 / 蒙版 / 审计 / 导出记录，完整性校验）、工程 → 训练样本导出桥 | 已完成并提交 | 本阶段提交 `feat(stage-4): add content guard, audit log, and SQLite project persistence` |
 | 第五阶段 | AI Agent 工具调用、审美学习、可选语义分析接口 | 未开始 | 见 README 路线图 |
+
+> **用户约定（第四阶段确认）**：后续模型训练由用户自行实施；本仓库只负责预留训练数据格式、模型接口、工程 → 训练样本导出桥与必要的文档，不实现训练脚本、训练循环或模型权重。除非用户明确要求，不要把训练流程加入本仓库。
 
 > 阶段完成后请更新本表（状态与提交信息/哈希）。阶段划分以 `README.md` 路线图为准。
 
@@ -80,7 +82,7 @@
 # 安装依赖
 python -m pip install -r requirements.txt
 
-# 运行全部测试（第三阶段完成后共 200 个）
+# 运行全部测试（第四阶段完成后共 226 个）
 python -m unittest discover -s ai_photography/tests -t . -v
 
 # 运行合成演示（含基础调整、扩展调整、天空蒙版局部 HSL、四种氛围效果；合成图不是 AI 生成，也不是真实照片）
@@ -99,22 +101,25 @@ python -m examples.local_adjustments 输入照片 输出照片 --mask-output 蒙
 # 第三阶段示例：分析 + 氛围效果 + 可选记录训练样本（只记录数据，不训练模型）
 python -m examples.stage3_workflow 输入照片 成片.jpg --dataset-dir build/training_demo --rating 4 --tags warm,haze --split train
 
+# 第四阶段示例：内容守卫审计 + SQLite 工程保存/加载/导出 + 可选工程 → 训练样本导出（只记录数据，不训练）
+python -m examples.project_workflow 输入照片 成片.jpg --store build/projects_demo --name "演示工程" --dataset-dir build/training_from_project --rating 4 --tags warm,glow --split train
+
 # 查看 Git 状态与远程
 git status
 git remote -v
 git log --oneline --decorate -5
 ```
 
-## 当前代码地图（第三阶段完成时，版本 0.3.0）
+## 当前代码地图（第四阶段完成时，版本 0.4.0）
 
 ```text
 ai_photography/
   core/image.py         # ImageData、load_image、save_image、覆盖原图保护
   core/colorspace.py    # sRGB <-> 线性光
-  core/pipeline.py      # AdjustmentNode（含可选 Mask）、Pipeline（渲染 + 蒙版混合 + 最终裁剪）
-  core/history.py       # History 不可变节点快照时间线（含蒙版）
-  core/editor.py        # Editor 稳定公开 API（含 add_adjustment(mask=...)、set_mask、clear_mask）
-  adjustments/base.py   # Adjustment 抽象、参数校验、注册表、序列化、available_effects
+  core/pipeline.py      # AdjustmentNode（含可选 Mask）、Pipeline（渲染 + 蒙版混合 + 最终裁剪）；底层渲染不执行守卫
+  core/history.py       # History 不可变节点快照时间线（含蒙版）；from_entries 供工程恢复
+  core/editor.py        # Editor 稳定公开 API：编辑 / 蒙版 / 撤销重做 / 导出 / 守卫与审计 / restore
+  adjustments/base.py   # Adjustment 抽象、参数校验、注册表、序列化、available_effects、is_registered_operation
   adjustments/exposure.py  # ExposureAdjustment、ContrastAdjustment、HighlightsShadowsAdjustment
   adjustments/color.py     # SaturationAdjustment、WhiteBalanceAdjustment
   adjustments/curves.py    # CurvesAdjustment（PCHIP -> 16385 点缓存 LUT；RGB + R/G/B 通道曲线）
@@ -131,18 +136,24 @@ ai_photography/
   training/schema.py       # TrainingSample / TrainingNode / Feedback 等统一数据格式（schema 1.0）
   training/dataset.py      # TrainingDataset：JSONL + originals / results / masks 产物
   training/interfaces.py   # AdjustmentRecommender 协议与 AdjustmentProposal（预留，无内置实现）
-  tests/                   # unittest 测试（200 个）
+  protection/content_guard.py  # ContentGuard、GuardDecision、ContentPolicyError（非生成式权限策略）
+  protection/audit.py          # AuditEntry、AuditLog（只追加编辑审计，JSON 可序列化）
+  storage/base.py              # StorageError、ProjectNotFoundError、ProjectDataError
+  storage/database.py          # ProjectDatabase：SQLite projects / history_entries / exports 与事务
+  storage/project_manager.py   # ProjectManager：原图副本、蒙版、完整历史/审计/导出、完整性校验、训练桥接
+  tests/                   # unittest 测试（226 个）
 examples/
   basic_adjustments.py     # 第一阶段示例
   local_adjustments.py     # 第二阶段蒙版与扩展调整示例
   stage3_workflow.py       # 第三阶段：分析 + 氛围效果 + 可选训练样本记录
+  project_workflow.py      # 第四阶段：内容守卫审计 + SQLite 工程 + 可选训练样本导出
   generate_sample.py       # 程序绘制的合成演示图生成器
-main.py                    # CLI：edit / demo / analyze（含第三阶段效果与选项）
+main.py                    # CLI：edit / demo / analyze（无状态；工程管理通过 ProjectManager / 示例）
 README.md                  # 项目说明、指标定义、性能记录、限制、路线图
 CLAUDE.md                  # 本文件：长期规则与阶段状态
 ```
 
-后续阶段可能新增 `ai_photography/protection/`、`ai_photography/storage/`、`ai_photography/agent/` 等目录；只有功能真实实现并测试通过后才创建对应公开 API。
+后续阶段可能新增 `ai_photography/agent/` 等目录；只有功能真实实现并测试通过后才创建对应公开 API。工程存储 / 内容保护已真实实现于 `storage/` 与 `protection/`。训练脚本 / 模型权重不在本仓库规划内（由用户自行实施）。
 
 ## 已确立的架构约定（后续阶段必须保持）
 
@@ -152,7 +163,9 @@ CLAUDE.md                  # 本文件：长期规则与阶段状态
 - **新增普通调整**：冻结 dataclass + `apply` + `@register_adjustment`；**新增氛围 / 光照效果**：继承 `VisualEffect`（`category="effect"`）并注册；两者自动进入流水线、历史、蒙版局部化、序列化与训练样本，不需要改 Pipeline。
 - **分析**：`ImageAnalyzer` 只读取 `ImageData`，输出不可变、可严格 JSON 序列化的 `ImageAnalysis`；`AnalysisProvider` 模型只返回 JSON 映射，结果放在报告的 `providers` 中；执行失败必须抛 `AnalysisError`。当前没有内置任何模型。
 - **效果边界**：空气透视、薄雾、柔光辉光、黄金时刻均为传统非生成式像素运算，不生成或增删内容；薄雾噪声必须由 `seed` 可复现；大半径辉光使用降采样模糊优化。
-- **训练预留**：`TrainingSample`（`schema_version="1.0"`）统一记录原图 / 成片 / 节点（含停用节点）/ 蒙版 / 分析快照 / 反馈 / split；`TrainingDataset` 用 JSONL + `originals/ results/ masks/` 目录记录；**不做模型训练**，不提供模型权重或训练循环。未来模型接口：`AnalysisProvider`、`MaskProvider`、`AdjustmentRecommender`（均无内置实现）。数据集改动必须保持向后兼容或显式升级 `schema_version`。
+- **训练预留**：`TrainingSample`（`schema_version="1.0"`）统一记录原图 / 成片 / 节点（含停用节点）/ 蒙版 / 分析快照 / 反馈 / split；`TrainingDataset` 用 JSONL + `originals/ results/ masks/` 目录记录；**不做模型训练**，不提供模型权重或训练循环。未来模型接口：`AnalysisProvider`、`MaskProvider`、`AdjustmentRecommender`（均无内置实现）。数据集改动必须保持向后兼容或显式升级 `schema_version`。工程 → 训练样本的桥接为 `ProjectManager.export_training_sample`；训练脚本 / 权重由用户自行实施。
+- **内容守卫与审计（第四阶段确立）**：`Editor.add_adjustment` / `set_adjustment` 必须先调用 `ContentGuard.evaluate`；被拒时写 `allowed=False` 审计并抛 `ContentPolicyError`，不得改变节点 / 历史 / 渲染。每次成功的状态变更（添加 / 修改 / 启停 / 设置与移除蒙版 / 移动 / 删除 / 重置 / 撤销 / 重做）都要写审计；审计只追加，撤销不回退。`ContentGuard` 默认允许 `category in {adjustment, effect}` 且 `effect_family in {tone, color, atmosphere, light}` 的**已登记**操作，拒绝未登记 / 结构性 / 生成式；`Pipeline` 是底层渲染 API，不执行守卫。守卫是策略层，不做像素级结构取证；若未来加入用户授权 / 结构检测 / 防篡改审计，应扩展策略与存储，不要冒充已实现。
+- **工程存储（第四阶段确立）**：结构化信息（项目元数据、完整历史快照、审计 JSON、导出记录）放 SQLite（`projects.db`，`PRAGMA user_version = 1`）；原图副本与 16 位蒙版文件放 `projects/<project_id>/`，数据库只存相对路径与摘要。一个工程绑定一张原图（尺寸 + 8 位量化像素摘要校验）。蒙版摘要必须基于 16 位量化权重（与 PNG 存储一致），否则浮点蒙版重载后校验会失败。`save_editor` 保存完整历史（含重做分支）与当前索引；`load_editor` 必须校验原图 SHA-256、像素摘要、蒙版摘要、历史 / 审计结构并用当前守卫重新检查后才能返回 `Editor.restore` 的结果。`export_project` 记录成片绝对路径 / SHA-256 / 尺寸 / 质量 / 时间，不把成片复制进工程目录；`delete_project` 不删除成片 / 训练数据文件。工程管理器不是线程安全的，审计不是防篡改账本。
 - **算法优化约定**：直方图用 `np.bincount`；HSL 用 OpenCV HLS；曲线使用缓存 LUT；大半径高斯辉光先降采样；薄雾噪声源按宽高比 / seed 缓存。优化不得改变公开 API 与视觉语义，测试中不做易波动的时间断言，性能数据记录在 README。
-- **版本**：`ai_photography.__version__ == "0.3.0"`；第四阶段完成后应升级版本号并同步 README / 本文件 / 测试数量。
-- **测试**：仍使用标准库 `unittest`，不新增测试框架依赖；当前 200 个测试全部通过。新增运行依赖必须有明确理由，目前仍只有 `numpy` + `opencv-python-headless`。
+- **版本**：`ai_photography.__version__ == "0.4.0"`；第五阶段完成后应升级版本号并同步 README / 本文件 / 测试数量。
+- **测试**：仍使用标准库 `unittest`，不新增测试框架依赖；当前 226 个测试全部通过。新增运行依赖必须有明确理由，目前仍只有 `numpy` + `opencv-python-headless`（SQLite 用标准库 `sqlite3`）。

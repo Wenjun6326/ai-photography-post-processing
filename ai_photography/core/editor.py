@@ -2,16 +2,22 @@
 
 from __future__ import annotations
 
+import json
 import os
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
 from ..adjustments.base import Adjustment
 from ..masks.base import Mask, MaskDimensionError
+from ..protection.audit import AuditEntry, AuditLog
+from ..protection.content_guard import ContentGuard, ContentPolicyError, GuardDecision
 from .history import History, HistoryEntry
 from .image import ImageData, save_image
 from .pipeline import AdjustmentNode, Pipeline
+
+_UNSET = object()
 
 
 class EditorError(Exception):
@@ -36,6 +42,13 @@ class Editor:
     蒙版是节点的一部分（保存在节点快照中，自动参与撤销 / 重做）；蒙版尺寸必须
     与原图一致。没有蒙版的节点作用于整张图像。
 
+    内容保护：每次添加 / 修改 / 启停 / 设置蒙版 / 删除 / 移动 / 重置 / 撤销 /
+    重做都会经过 :class:`~ai_photography.protection.ContentGuard` 并写入只追加
+    :class:`~ai_photography.protection.AuditLog`。默认策略允许所有已登记的非生成式
+    调整与效果，拒绝未登记、结构性及生成式重绘类操作；被拒操作不会改变节点或
+    历史，但会留下 ``allowed=False`` 的审计记录并抛出 ``ContentPolicyError``。
+    审计日志不会随撤销回退。
+
     示例::
 
         photo = load_image("input.jpg")
@@ -47,13 +60,63 @@ class Editor:
         )
         editor.add_adjustment(HSLAdjustment(saturation=0.2, color_range="blue"), mask=sky)
         editor.export("output.jpg", quality=95)
+        print(editor.audit_entries[-1].to_dict())
     """
 
-    def __init__(self, image: ImageData) -> None:
+    def __init__(self, image: ImageData, *, guard: ContentGuard | None = None) -> None:
         if not isinstance(image, ImageData):
             raise TypeError("Editor 需要一个 ImageData 实例。")
+        if guard is not None and not isinstance(guard, ContentGuard):
+            raise TypeError("guard 必须是 ContentGuard 或 None。")
         self._original = image
         self._history = History()
+        self._guard = guard if guard is not None else ContentGuard()
+        self._audit = AuditLog()
+
+    @classmethod
+    def restore(
+        cls,
+        image: ImageData,
+        *,
+        history_entries: Sequence[HistoryEntry],
+        history_index: int,
+        guard: ContentGuard | None = None,
+        audit_entries: Sequence[AuditEntry] = (),
+    ) -> "Editor":
+        """从保存的历史快照与审计记录恢复一个编辑器（供工程加载使用）。
+
+        恢复时会用当前 ``guard`` 重新检查所有历史状态中的节点；若工程包含被当前
+        策略禁止的操作，抛 :class:`ContentPolicyError`，不会加载半成品状态。
+
+        Args:
+            image: 工程原始只读图像。
+            history_entries: 完整历史时间线（包含当前失效的重做分支）。
+            history_index: 当前状态在时间线中的位置。
+            guard: 可选内容守卫；默认使用标准非生成式策略。
+            audit_entries: 已保存的审计记录（保留原序号）。
+
+        Returns:
+            恢复后的 :class:`Editor`。
+
+        Raises:
+            TypeError: 参数类型不正确。
+            ValueError: 历史为空、索引越界或审计序号不合法。
+            ContentPolicyError: 历史节点不被当前内容策略允许。
+        """
+        editor = cls(image, guard=guard)
+        entries = tuple(history_entries)
+        history = History.from_entries(entries, history_index)
+        for entry in entries:
+            for node in entry.nodes:
+                decision = editor._guard.evaluate(node.adjustment)
+                if not decision.allowed:
+                    raise ContentPolicyError(
+                        f"工程历史包含被当前内容策略拒绝的操作：{decision.reason}",
+                        decision=decision,
+                    )
+        editor._history = history
+        editor._audit = AuditLog(tuple(audit_entries))
+        return editor
 
     # ------------------------------------------------------------------
     # 只读状态
@@ -77,6 +140,16 @@ class Editor:
     def history_index(self) -> int:
         """当前状态在历史时间线中的索引。"""
         return self._history.index
+
+    @property
+    def guard(self) -> ContentGuard:
+        """当前生效的内容守卫策略。"""
+        return self._guard
+
+    @property
+    def audit_entries(self) -> tuple[AuditEntry, ...]:
+        """只追加审计记录（只读元组，按发生顺序；包含被拒绝的尝试）。"""
+        return self._audit.entries
 
     @property
     def can_undo(self) -> bool:
@@ -116,18 +189,29 @@ class Editor:
             TypeError: adjustment 不是 Adjustment 实例，或 mask 不是 Mask / None。
             ValueError: 调整参数无效。
             MaskDimensionError: 蒙版尺寸与原图不一致。
+            ContentPolicyError: 操作被内容守卫拒绝（例如未登记、结构性或生成式操作）。
         """
         if not isinstance(adjustment, Adjustment):
             raise TypeError("adjustment 必须是 Adjustment 实例。")
         adjustment.validate()
         if mask is not None:
             self._validate_mask(mask)
+        decision = self._authorize(adjustment, action="add_adjustment", mask=mask)
         node_id = self._new_node_id()
         node = AdjustmentNode(id=node_id, adjustment=adjustment, enabled=True, mask=mask)
         action = f"添加 {adjustment.display_name or adjustment.type_name} [{node_id}]"
         if mask is not None:
             action += f"（蒙版：{mask.name or '未命名'}）"
         self._history.record(action, (*self.nodes, node))
+        self._audit_event(
+            "add_adjustment",
+            allowed=True,
+            policy=decision.policy_name,
+            node_id=node_id,
+            adjustment=adjustment,
+            mask=mask,
+            detail=action,
+        )
         return node_id
 
     def set_adjustment(self, node_id: str, adjustment: Adjustment) -> None:
@@ -141,6 +225,7 @@ class Editor:
             TypeError: 不是 Adjustment 实例。
             EditorError: 新调整与旧节点类型不同。
             ValueError: 调整参数无效。
+            ContentPolicyError: 新调整被内容守卫拒绝。
         """
         if not isinstance(adjustment, Adjustment):
             raise TypeError("adjustment 必须是 Adjustment 实例。")
@@ -153,14 +238,24 @@ class Editor:
             )
         if adjustment == node.adjustment:
             return
+        decision = self._authorize(
+            adjustment, action="set_adjustment", node_id=node_id, mask=node.mask
+        )
         updated = AdjustmentNode(
             id=node.id, adjustment=adjustment, enabled=node.enabled, mask=node.mask
         )
         nodes = list(self.nodes)
         nodes[index] = updated
-        self._history.record(
-            f"修改 {adjustment.display_name or adjustment.type_name} 参数 [{node_id}]",
-            nodes,
+        action = f"修改 {adjustment.display_name or adjustment.type_name} 参数 [{node_id}]"
+        self._history.record(action, nodes)
+        self._audit_event(
+            "set_adjustment",
+            allowed=True,
+            policy=decision.policy_name,
+            node_id=node_id,
+            adjustment=adjustment,
+            mask=node.mask,
+            detail=action,
         )
 
     def set_enabled(self, node_id: str, enabled: bool) -> None:
@@ -175,7 +270,16 @@ class Editor:
             id=node.id, adjustment=node.adjustment, enabled=enabled, mask=node.mask
         )
         display = node.adjustment.display_name or node.adjustment.type_name
-        self._history.record(f"{'启用' if enabled else '停用'} {display} [{node_id}]", nodes)
+        action = f"{'启用' if enabled else '停用'} {display} [{node_id}]"
+        self._history.record(action, nodes)
+        self._audit_event(
+            "set_enabled",
+            allowed=True,
+            node_id=node_id,
+            adjustment=node.adjustment,
+            mask=node.mask,
+            detail=action,
+        )
 
     def set_mask(self, node_id: str, mask: Mask) -> None:
         """为节点设置或替换局部蒙版。
@@ -206,6 +310,14 @@ class Editor:
             previous_label = node.mask.name or "未命名"
             action = f"更新 {display} [{node_id}] 的蒙版「{previous_label}」为「{label}」"
         self._history.record(action, nodes)
+        self._audit_event(
+            "set_mask",
+            allowed=True,
+            node_id=node_id,
+            adjustment=node.adjustment,
+            mask=mask,
+            detail=action,
+        )
 
     def clear_mask(self, node_id: str) -> None:
         """移除节点的局部蒙版，使调整重新作用于整张图像（可撤销）。
@@ -221,7 +333,16 @@ class Editor:
             id=node.id, adjustment=node.adjustment, enabled=node.enabled, mask=None
         )
         display = node.adjustment.display_name or node.adjustment.type_name
-        self._history.record(f"移除 {display} [{node_id}] 的蒙版", nodes)
+        action = f"移除 {display} [{node_id}] 的蒙版"
+        self._history.record(action, nodes)
+        self._audit_event(
+            "clear_mask",
+            allowed=True,
+            node_id=node_id,
+            adjustment=node.adjustment,
+            mask=None,
+            detail=action,
+        )
 
     def remove_adjustment(self, node_id: str) -> AdjustmentNode:
         """删除节点并返回被删除的节点。"""
@@ -229,7 +350,16 @@ class Editor:
         nodes = list(self.nodes)
         del nodes[index]
         display = node.adjustment.display_name or node.adjustment.type_name
-        self._history.record(f"删除 {display} [{node_id}]", nodes)
+        action = f"删除 {display} [{node_id}]"
+        self._history.record(action, nodes)
+        self._audit_event(
+            "remove_adjustment",
+            allowed=True,
+            node_id=node_id,
+            adjustment=node.adjustment,
+            mask=node.mask,
+            detail=action,
+        )
         return node
 
     def move_adjustment(self, node_id: str, new_index: int) -> None:
@@ -246,21 +376,55 @@ class Editor:
         del nodes[index]
         nodes.insert(new_index, node)
         display = node.adjustment.display_name or node.adjustment.type_name
-        self._history.record(f"移动 {display} [{node_id}] 到第 {new_index + 1} 位", nodes)
+        action = f"移动 {display} [{node_id}] 到第 {new_index + 1} 位"
+        self._history.record(action, nodes)
+        self._audit_event(
+            "move_adjustment",
+            allowed=True,
+            node_id=node_id,
+            adjustment=node.adjustment,
+            mask=node.mask,
+            detail=action,
+        )
 
     def reset(self) -> None:
         """移除全部调整，恢复原始图片外观；该操作本身可撤销。"""
         if not self.nodes:
             return
+        count = len(self.nodes)
         self._history.record("恢复原始图片", ())
+        self._audit_event(
+            "reset",
+            allowed=True,
+            region={"scope": "full_image", "mask": None},
+            detail=f"移除 {count} 个节点，恢复原始图片",
+        )
 
     def undo(self) -> bool:
         """撤销上一步编辑；成功返回 True，无可撤销操作返回 False。"""
-        return self._history.undo() is not None
+        action_to_undo = self.undo_action
+        if self._history.undo() is None:
+            return False
+        self._audit_event(
+            "undo",
+            allowed=True,
+            region={"scope": "history", "mask": None},
+            detail=f"撤销：{action_to_undo}" if action_to_undo else "撤销",
+        )
+        return True
 
     def redo(self) -> bool:
         """重做下一步编辑；成功返回 True，无可重做操作返回 False。"""
-        return self._history.redo() is not None
+        action_to_redo = self.redo_action
+        if self._history.redo() is None:
+            return False
+        self._audit_event(
+            "redo",
+            allowed=True,
+            region={"scope": "history", "mask": None},
+            detail=f"重做：{action_to_redo}" if action_to_redo else "重做",
+        )
+        return True
 
     # ------------------------------------------------------------------
     # 渲染与导出
@@ -308,7 +472,88 @@ class Editor:
             "history_length": len(self.history_entries),
             "can_undo": self.can_undo,
             "can_redo": self.can_redo,
+            "policy": self._guard.name,
+            "audit_length": len(self._audit),
         }
+
+    # ------------------------------------------------------------------
+    # 内部辅助：内容守卫与审计
+    # ------------------------------------------------------------------
+    def _authorize(
+        self,
+        adjustment: Adjustment,
+        *,
+        action: str,
+        node_id: str | None = None,
+        mask: Mask | None | object = _UNSET,
+    ) -> GuardDecision:
+        """检查操作是否被允许；被拒绝时写审计并抛出 ContentPolicyError。"""
+        decision = self._guard.evaluate(adjustment)
+        if not decision.allowed:
+            self._audit_event(
+                action,
+                allowed=False,
+                policy=decision.policy_name,
+                node_id=node_id,
+                adjustment=adjustment,
+                mask=mask,
+                detail=decision.reason,
+            )
+            raise ContentPolicyError(decision.reason, decision=decision)
+        return decision
+
+    def _audit_event(
+        self,
+        action: str,
+        *,
+        allowed: bool,
+        policy: str | None = None,
+        node_id: str | None = None,
+        adjustment: Adjustment | None = None,
+        mask: Mask | None | object = _UNSET,
+        region: dict[str, Any] | None = None,
+        detail: str = "",
+    ) -> AuditEntry:
+        """把一次编辑动作记录到只追加审计日志。"""
+        operation_type: str | None = None
+        display_name: str | None = None
+        category: str | None = None
+        effect_family: str | None = None
+        params: dict[str, Any] | None = None
+        if adjustment is not None:
+            raw_type = getattr(adjustment, "type_name", "") or type(adjustment).__name__
+            operation_type = raw_type if isinstance(raw_type, str) else str(raw_type)
+            raw_display = getattr(adjustment, "display_name", "") or operation_type
+            display_name = raw_display if isinstance(raw_display, str) else str(raw_display)
+            raw_category = getattr(adjustment, "category", None)
+            category = raw_category if isinstance(raw_category, str) else None
+            raw_family = getattr(adjustment, "effect_family", None)
+            effect_family = raw_family if isinstance(raw_family, str) else None
+            try:
+                candidate = adjustment.to_dict().get("params")
+                # 提前验证参数可严格 JSON 序列化；异常的自定义操作回退为 None。
+                json.loads(json.dumps(candidate, ensure_ascii=False, allow_nan=False))
+                params = candidate if isinstance(candidate, dict) else None
+            except Exception:
+                params = None
+        region_payload = (
+            region
+            if region is not None
+            else self._guard.describe_region(None if mask is _UNSET else mask)
+        )
+        return self._audit.record(
+            action=action,
+            allowed=allowed,
+            policy=policy or self._guard.name,
+            region=region_payload,
+            detail=detail,
+            node_id=node_id,
+            operation_type=operation_type,
+            display_name=display_name,
+            category=category,
+            effect_family=effect_family,
+            params=params,
+        )
 
     # ------------------------------------------------------------------
     # 内部辅助

@@ -186,3 +186,15 @@ def adjustment_from_dict(data: Mapping[str, Any]) -> Adjustment:
     if "params" not in data or not isinstance(data["params"], Mapping):
         raise AdjustmentError("调整描述缺少有效的 params 字段（必须是映射类型）。")
     return adjustment_cls.from_params(data["params"])
+
+
+def is_registered_operation(adjustment: Any) -> bool:
+    """判断对象是否为已登记的内置调整 / 效果实例。
+
+    注册表是内容守卫的信任边界之一：只有通过 ``@register_adjustment`` 登记、
+    且实例类型与登记类型完全一致的操作才视为已审核的编辑工具。自定义的
+    "结构变化 / 生成式重绘" 类即使伪装成 ``Adjustment`` 子类也无法通过守卫。
+    """
+    if not isinstance(adjustment, Adjustment):
+        return False
+    return _ADJUSTMENT_TYPES.get(adjustment.type_name) is type(adjustment)

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Iterable
@@ -22,6 +23,16 @@ class HistoryEntry:
     action: str
     timestamp: datetime
     nodes: tuple[AdjustmentNode, ...]
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.action, str) or not self.action.strip():
+            raise ValueError("历史操作说明必须是非空字符串。")
+        if not isinstance(self.timestamp, datetime):
+            raise TypeError("历史记录时间必须是 datetime。")
+        if not isinstance(self.nodes, tuple):
+            raise TypeError("历史节点快照必须是 tuple。")
+        if any(not isinstance(node, AdjustmentNode) for node in self.nodes):
+            raise TypeError("历史记录只能包含 AdjustmentNode。")
 
 
 class History:
@@ -51,6 +62,37 @@ class History:
             )
         ]
         self._index = 0
+
+    @classmethod
+    def from_entries(cls, entries: Sequence[HistoryEntry], index: int) -> "History":
+        """从已有快照时间线恢复历史（供工程加载使用）。
+
+        Args:
+            entries: 至少包含一个 :class:`HistoryEntry` 的序列。
+            index: 当前状态在时间线中的位置（0 起始）。
+
+        Returns:
+            恢复后的 :class:`History`；快照、时间戳与当前索引原样保留。
+
+        Raises:
+            TypeError: entries 不是序列或包含非 HistoryEntry 元素。
+            ValueError: entries 为空或 index 越界。
+        """
+        if isinstance(entries, (str, bytes)) or not isinstance(entries, Sequence):
+            raise TypeError("历史条目必须是 HistoryEntry 序列。")
+        entry_tuple = tuple(entries)
+        if not entry_tuple:
+            raise ValueError("恢复历史时至少需要一个历史条目。")
+        if any(not isinstance(entry, HistoryEntry) for entry in entry_tuple):
+            raise TypeError("历史条目只能包含 HistoryEntry。")
+        if isinstance(index, bool) or not isinstance(index, int):
+            raise TypeError("历史索引必须是整数。")
+        if not 0 <= index < len(entry_tuple):
+            raise ValueError(f"历史索引 {index} 超出范围 0..{len(entry_tuple) - 1}。")
+        history = cls.__new__(cls)
+        history._entries = list(entry_tuple)
+        history._index = index
+        return history
 
     @property
     def entries(self) -> tuple[HistoryEntry, ...]:

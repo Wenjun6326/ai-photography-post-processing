@@ -11,6 +11,7 @@ from .base import (
     adjustment_from_dict,
     available_adjustments,
     available_effects,
+    is_registered_operation,
     register_adjustment,
 )
 from .color import SaturationAdjustment, WhiteBalanceAdjustment
@@ -36,5 +37,6 @@ __all__ = [
     "adjustment_from_dict",
     "available_adjustments",
     "available_effects",
+    "is_registered_operation",
     "register_adjustment",
 ]
