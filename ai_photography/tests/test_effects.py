@@ -19,9 +19,12 @@ from ai_photography import (
 )
 from ai_photography.effects import (
     AerialPerspectiveEffect,
+    FoliageEffect,
     GoldenHourEffect,
     MistEffect,
+    SkyToneEffect,
     SoftGlowEffect,
+    SunlightEffect,
     VisualEffect,
 )
 from ai_photography.tests._helpers import make_image
@@ -31,15 +34,31 @@ class EffectRegistryTests(unittest.TestCase):
     def test_effects_are_registered_and_distinguishable_from_adjustments(self) -> None:
         self.assertEqual(
             available_effects(),
-            ("aerial_perspective", "golden_hour", "mist", "soft_glow"),
+            (
+                "aerial_perspective",
+                "foliage",
+                "golden_hour",
+                "mist",
+                "sky_tone",
+                "soft_glow",
+                "sunlight",
+            ),
         )
         for type_name in available_effects():
             self.assertIn(type_name, available_adjustments())
-        for effect_cls in (AerialPerspectiveEffect, MistEffect, SoftGlowEffect, GoldenHourEffect):
+        for effect_cls in (
+            AerialPerspectiveEffect,
+            MistEffect,
+            SoftGlowEffect,
+            GoldenHourEffect,
+            SunlightEffect,
+            SkyToneEffect,
+            FoliageEffect,
+        ):
             effect = effect_cls()
             self.assertIsInstance(effect, VisualEffect)
             self.assertEqual(effect.category, "effect")
-            self.assertIn(effect.effect_family, {"atmosphere", "light"})
+            self.assertIn(effect.effect_family, {"atmosphere", "light", "color"})
 
     def test_effects_json_round_trip(self) -> None:
         effects = [

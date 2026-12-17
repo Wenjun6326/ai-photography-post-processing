@@ -11,9 +11,19 @@ import hashlib
 from pathlib import Path
 from typing import Any
 
+from ..adjustments.base import AdjustmentError
 from ..analysis.image_analyzer import ImageAnalyzer
 from ..core.editor import Editor
 from ..core.pipeline import AdjustmentNode
+from ..looks import (
+    PREFERENCE_FIELDS,
+    PREFERENCE_LIMIT,
+    StylePreference,
+    apply_look as apply_editor_look,
+    get_look as get_look_preset,
+    list_looks as list_look_presets,
+    look_names,
+)
 from ..masks.base import Mask
 from .catalog import (
     MASK_SPEC_SCHEMA,
@@ -215,6 +225,33 @@ def register_editor_tools(
         category="analysis",
     )
 
+    def list_looks() -> dict[str, Any]:
+        return {
+            "looks": [preset.to_dict() for preset in list_look_presets()],
+            "preference": {
+                "fields": list(PREFERENCE_FIELDS),
+                "min": -PREFERENCE_LIMIT,
+                "max": PREFERENCE_LIMIT,
+                "description": (
+                    "用户偏好增量：在预设力度缩放后的参数上做加法并裁剪到合法范围。"
+                    "例如 saturation=0.2 表示更饱和，contrast=0.15 表示更高对比；"
+                    "负值表示更克制。"
+                ),
+            },
+            "strength": {"min": 0.0, "max": 1.5, "default": 1.0},
+        }
+
+    registry.register_tool(
+        "list_looks",
+        "列出全部风格预设（自然 / 鲜明 / 浓郁 / 暖阳 / 电影 / 通透 / 戏剧）的说明、基础参数，"
+        "以及用户偏好（饱和度 / 对比度 / 暖度 / 光晕 / 植被 / 阳光）的范围与力度范围。只读；"
+        "准备套用风格前先调用。",
+        _EMPTY_PARAMETERS,
+        list_looks,
+        read_only=True,
+        category="analysis",
+    )
+
     def analyze_image(
         target: str = "current",
         include_histograms: bool = False,
@@ -319,6 +356,94 @@ def register_editor_tools(
             "additionalProperties": False,
         },
         add_adjustment,
+        read_only=False,
+        category="editing",
+    )
+
+    def apply_look_tool(
+        look: str,
+        strength: float = 1.0,
+        preference: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        try:
+            chosen = get_look_preset(look)
+            built_preference = (
+                StylePreference.from_dict(preference) if preference is not None else None
+            )
+            node_ids = apply_editor_look(
+                editor, chosen, strength=strength, preference=built_preference
+            )
+        except AdjustmentError as exc:
+            raise ToolValidationError(f"风格预设参数无效：{exc}") from exc
+        nodes_by_id = {node.id: node for node in editor.nodes}
+        operations = []
+        for node_id in node_ids:
+            node = nodes_by_id[node_id]
+            operations.append(
+                {
+                    "node_id": node_id,
+                    "type": node.adjustment.type_name,
+                    "display_name": node.adjustment.display_name,
+                    "params": node.adjustment.to_dict()["params"],
+                    "enabled": node.enabled,
+                }
+            )
+        return {
+            "look": chosen.name,
+            "display_name": chosen.display_name,
+            "strength": strength,
+            "preference": (
+                built_preference if built_preference is not None else StylePreference()
+            ).to_dict(),
+            "node_ids": list(node_ids),
+            "operations": operations,
+            "history_index": editor.history_index,
+            "history_length": len(editor.history_entries),
+            "audit_length": len(editor.audit_entries),
+            "can_undo": editor.can_undo,
+        }
+
+    registry.register_tool(
+        "apply_look",
+        "套用风格预设（自然 / 鲜明 / 浓郁 / 暖阳 / 电影 / 通透 / 戏剧）到编辑器，展开为若干普通节点；"
+        "strength 控制整体力度 [0, 1.5]（0 不添加，1 标准，>1 更大胆）；preference 可选，在预设基础上"
+        "追加个人偏好（saturation / contrast / warmth / glow / foliage / sunlight，各 [-0.5, 0.5]），"
+        "例如 saturation=0.2 更饱和、contrast=0.15 对比更高。所有节点仍受内容守卫约束、可撤销、写入审计；"
+        "若策略拒绝其中任一操作，会在修改前整体失败且不留下部分节点。",
+        {
+            "type": "object",
+            "properties": {
+                "look": {
+                    "type": "string",
+                    "enum": list(look_names()),
+                    "description": "风格预设名称；先用 list_looks 查看说明",
+                },
+                "strength": {
+                    "type": "number",
+                    "minimum": 0.0,
+                    "maximum": 1.5,
+                    "default": 1.0,
+                    "description": "整体力度：0 不添加，1 标准，1.5 最大胆，默认 1.0",
+                },
+                "preference": {
+                    "type": "object",
+                    "description": "可选个人偏好增量；未提供的字段按 0 处理",
+                    "properties": {
+                        name: {
+                            "type": "number",
+                            "minimum": -PREFERENCE_LIMIT,
+                            "maximum": PREFERENCE_LIMIT,
+                            "default": 0.0,
+                        }
+                        for name in PREFERENCE_FIELDS
+                    },
+                    "additionalProperties": False,
+                },
+            },
+            "required": ["look"],
+            "additionalProperties": False,
+        },
+        apply_look_tool,
         read_only=False,
         category="editing",
     )

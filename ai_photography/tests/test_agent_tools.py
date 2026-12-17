@@ -17,14 +17,17 @@ from ai_photography import (
     CurvesAdjustment,
     Editor,
     ExposureAdjustment,
+    FoliageEffect,
     GoldenHourEffect,
     HighlightsShadowsAdjustment,
     HSLAdjustment,
     ImageAnalyzer,
     MistEffect,
+    SkyToneEffect,
     ProjectManager,
     SaturationAdjustment,
     SoftGlowEffect,
+    SunlightEffect,
     ToolCall,
     ToolCallError,
     ToolConfirmationRequiredError,
@@ -484,7 +487,7 @@ class CatalogAndMaskTests(unittest.TestCase):
         catalog = operation_catalog()
         by_type = {spec.type_name: spec for spec in catalog}
         self.assertEqual(set(by_type), set(available_adjustments()))
-        self.assertEqual(len(catalog), 11)
+        self.assertEqual(len(catalog), 14)
         self.assertEqual(len(by_type), len(catalog))
 
         instances = [
@@ -499,6 +502,9 @@ class CatalogAndMaskTests(unittest.TestCase):
             MistEffect(),
             SoftGlowEffect(),
             GoldenHourEffect(),
+            SunlightEffect(),
+            SkyToneEffect(),
+            FoliageEffect(),
         ]
         for instance in instances:
             with self.subTest(type_name=instance.type_name):
@@ -666,8 +672,10 @@ class AgentToolboxTests(unittest.TestCase):
             "get_history",
             "get_audit_log",
             "list_operations",
+            "list_looks",
             "analyze_image",
             "add_adjustment",
+            "apply_look",
             "update_adjustment",
             "set_enabled",
             "remove_adjustment",
@@ -691,7 +699,14 @@ class AgentToolboxTests(unittest.TestCase):
         read_only = {name for name, schema in schemas.items() if schema["read_only"]}
         self.assertEqual(
             read_only,
-            {"get_editor_state", "get_history", "get_audit_log", "list_operations", "analyze_image"},
+            {
+                "get_editor_state",
+                "get_history",
+                "get_audit_log",
+                "list_operations",
+                "list_looks",
+                "analyze_image",
+            },
         )
         confirmation = {
             name for name, schema in schemas.items() if schema["requires_confirmation"]
@@ -711,7 +726,7 @@ class AgentToolboxTests(unittest.TestCase):
 
         ops = self.toolbox.execute("list_operations")
         self.assertTrue(ops.ok)
-        self.assertEqual(len(ops.result["operations"]), 11)
+        self.assertEqual(len(ops.result["operations"]), 14)
         self.assertEqual(
             [item["kind"] for item in ops.result["mask_kinds"]],
             ["rectangular", "linear_gradient", "radial_gradient", "polygon", "brush"],

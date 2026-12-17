@@ -1,11 +1,14 @@
 """AI Photography Post-Processing — 真实照片，真实后期。
 
-当前版本（第五阶段）提供真实可用的基础能力：
+当前版本（第六阶段）提供真实可用的基础能力：
 
 * 图片读取、格式转换、导出与原始图片保护；
 * 曝光、对比度、高光与阴影、白平衡（色温/色调）、饱和度、RGB/通道曲线、HSL；
 * 手动 / 几何蒙版与局部调整；非破坏性流水线、撤销 / 重做历史；
-* 非生成式氛围与光照效果：空气透视、薄雾、柔光辉光、黄金时刻；
+* 非生成式氛围与光照效果：空气透视、薄雾、柔光辉光、黄金时刻、程序化阳光光晕、
+  天空色调（建议配合天空蒙版）、植被增强；
+* 风格预设（自然 / 鲜明 / 浓郁 / 暖阳 / 电影 / 通透 / 戏剧）与用户偏好
+  （饱和度 / 对比度 / 暖度 / 光晕 / 植被 / 阳光），全部展开为可撤销节点；
 * 不依赖大模型的基础图像分析与可插拔分析模型接口（AnalysisProvider）；
 * 内容守卫与只追加审计：默认允许已登记的非生成式调整 / 效果，拒绝结构性 /
   生成式操作，并记录每次操作的类型、参数、作用区域、允许状态；
@@ -13,10 +16,12 @@
   审计日志、导出记录，以及工程 → 训练数据集的导出桥；
 * AI 工具调用接口（不接入 LLM）：ToolRegistry / AgentToolbox / JSON Schema 校验 /
   OpenAI 兼容工具清单与 tool_calls 解析 / 结构化结果与确认门控；
-* 未来模型训练的数据预留：统一的 TrainingSample 格式与 TrainingDataset 记录器。
+* 未来模型训练的数据预留：统一的 TrainingSample 格式与 TrainingDataset 记录器；
+  训练好的天空 / 植被分割模型可通过 MaskProvider 接入天空色调 / 植被增强等局部效果。
 
 尚未实现、也不伪造的能力：模型训练流程 / 模型权重、自动语义分割或主体识别模型、
-像素级结构变化检测 / 授权区域数据库、LLM 对话与自动编排循环、审美学习。详见 README。
+像素级结构变化检测 / 授权区域数据库、LLM 对话与自动编排循环、审美学习，以及
+"凭空添加太阳实体 / 替换天空云层 / 生成式重绘" 等改变原始内容的能力。详见 README。
 """
 
 from .adjustments import (
@@ -85,9 +90,12 @@ from .analysis import (
 )
 from .effects import (
     AerialPerspectiveEffect,
+    FoliageEffect,
     GoldenHourEffect,
     MistEffect,
+    SkyToneEffect,
     SoftGlowEffect,
+    SunlightEffect,
     VisualEffect,
 )
 from .training import (
@@ -108,6 +116,19 @@ from .protection import (
     ContentGuard,
     ContentPolicyError,
     GuardDecision,
+)
+from .looks import (
+    PREFERENCE_FIELDS,
+    PREFERENCE_LIMIT,
+    STRENGTH_MAX,
+    STRENGTH_MIN,
+    LookPreset,
+    StylePreference,
+    apply_look,
+    build_look_adjustments,
+    get_look,
+    list_looks,
+    look_names,
 )
 from .storage import (
     ExportRecord,
@@ -142,7 +163,7 @@ from .agent import (
     validate_schema_definition,
 )
 
-__version__ = "0.5.0"
+__version__ = "0.6.0"
 
 __all__ = [
     "Adjustment",
@@ -170,6 +191,7 @@ __all__ = [
     "ExposureAdjustment",
     "ExportRecord",
     "Feedback",
+    "FoliageEffect",
     "GoldenHourEffect",
     "GuardDecision",
     "HighlightsShadowsAdjustment",
@@ -184,6 +206,7 @@ __all__ = [
     "ImageIOError",
     "ImageLoadError",
     "ImageSaveError",
+    "LookPreset",
     "Mask",
     "MaskAsset",
     "MaskDimensionError",
@@ -195,6 +218,8 @@ __all__ = [
     "MistEffect",
     "NodeNotFoundError",
     "OperationSpec",
+    "PREFERENCE_FIELDS",
+    "PREFERENCE_LIMIT",
     "Pipeline",
     "PipelineError",
     "ProjectDataError",
@@ -205,9 +230,14 @@ __all__ = [
     "QualityStats",
     "SaturationAdjustment",
     "SCHEMA_VERSION",
+    "STRENGTH_MAX",
+    "STRENGTH_MIN",
+    "SkyToneEffect",
     "SoftGlowEffect",
     "SourceOverwriteError",
     "StorageError",
+    "StylePreference",
+    "SunlightEffect",
     "ToneStats",
     "ToolCall",
     "ToolCallError",
@@ -232,12 +262,17 @@ __all__ = [
     "__version__",
     "adjustment_from_dict",
     "analyze_image",
+    "apply_look",
     "available_adjustments",
     "available_effects",
     "build_adjustment",
+    "build_look_adjustments",
     "build_mask_spec",
     "channel_histogram",
+    "get_look",
     "linear_to_srgb",
+    "list_looks",
+    "look_names",
     "load_image",
     "luminance_histogram",
     "luminance_values",

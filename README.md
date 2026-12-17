@@ -2,9 +2,9 @@
 
 > 真实照片，真实后期。
 
-一个面向真实照片的非生成式、非破坏性 AI 摄影后期系统。它不是 AI 图片生成器：不做生成式重绘、不增删物体、不改变结构；原始图片始终只读，所有修改都是可撤销、可关闭、可重排的独立节点，并可通过蒙版限制作用范围。内容守卫在编辑入口拒绝结构性 / 生成式操作，审计日志记录每次操作的类型、参数与作用区域；工程可持久化到 SQLite 并完整恢复历史、蒙版、审计与导出记录；第五阶段提供**不接入 LLM 的 AI 工具调用接口**：工具清单（OpenAI / DeepSeek 兼容）、JSON Schema 参数校验、`tool_calls` 解析、结构化错误、确认门控与结果回填。
+一个面向真实照片的非生成式、非破坏性 AI 摄影后期系统。它不是 AI 图片生成器：不做生成式重绘、不增删物体、不改变结构；原始图片始终只读，所有修改都是可撤销、可关闭、可重排的独立节点，并可通过蒙版限制作用范围。内容守卫在编辑入口拒绝结构性 / 生成式操作，审计日志记录每次操作的类型、参数与作用区域；工程可持久化到 SQLite 并完整恢复历史、蒙版、审计与导出记录；第五阶段提供**不接入 LLM 的 AI 工具调用接口**；第六阶段加入**大胆但仍写实的风格系统**：程序化阳光光晕、天空色调（配合天空蒙版）、植被增强，以及可调力度与个人偏好的风格预设（自然 / 鲜明 / 浓郁 / 暖阳 / 电影 / 通透 / 戏剧）。
 
-当前版本：`0.5.0`（**第五阶段已完成**：AI 工具调用接口与 `AgentToolbox`、OpenAI-compatible 工具清单 / `tool_calls` 解析、结构化结果与确认门控、`python main.py tools` 工具发现命令、模拟工具调用示例。**不接入 LLM、不做审美学习**；模型训练仍由使用者自行实施）。
+当前版本：`0.6.0`（**第六阶段已完成**：程序化阳光、天空色调、植被增强三个非生成式效果；7 个风格预设与 6 维用户偏好（饱和度 / 对比度 / 暖度 / 光晕 / 植被 / 阳光）；`apply_look` / `looks` / `style` CLI / 18 个基础 Agent 工具；风格节点自动进入历史、审计、工程与训练样本。**仍不做生成式重绘、不凭空添加太阳实体或替换天空云层、不接入 LLM、不做审美学习 / 模型训练**；训练由使用者在 Jetson 等设备上自行实施）。
 
 ---
 
@@ -19,7 +19,11 @@
 | 局部调整 | 已实现 | 调整或效果节点携带蒙版，逐像素按 `原值 × (1 - w) + 结果 × w` 混合；蒙版随节点保存、撤销、重做 |
 | 图像分析（无大模型） | 已实现 | 亮度 / RGB 直方图、曝光分布、百分位、动态范围、通道裁切、亮度熵、RGB / 饱和度 / 冷暖 / 主色相、Laplacian 锐度、MAD 噪声估计 |
 | 可插拔分析模型接口 | 预留接口 | `AnalysisProvider` 协议 + `ImageAnalyzer(providers=[...])` 适配；**不内置任何模型** |
-| 氛围与光照效果 | 已实现（基础版） | 空气透视、薄雾、柔光辉光（可局部化）、黄金时刻；全部传统非生成式运算，支持蒙版 |
+| 氛围与光照效果 | 已实现 | 空气透视、薄雾、柔光辉光（可局部化）、黄金时刻、程序化阳光光晕、天空色调、植被增强；全部传统非生成式运算，支持蒙版 |
+| 程序化阳光光晕 | 已实现 | `SunlightEffect`：指定方位叠加暖色核心亮区 + 大范围光晕 + 可选光束；只是光照叠加，不绘制太阳圆盘 / 纹理、不添加实体；强度最高 1.0，可大胆但保留画面结构 |
+| 天空色调 | 已实现（需蒙版） | `SkyToneEffect`：压深天空、将蓝 / 青推向深蓝并增饱和、地平线暖色辉光；**不替换云层、不生成天空**；建议配合天空蒙版（线性渐变、多边形，或未来训练好的 `MaskProvider` 天空分割模型） |
+| 植被增强 | 已实现 | `FoliageEffect`：只对已有像素中的黄绿 / 绿色区域向饱满绿色牵引、增饱和、可选压深；橙 / 红 / 蓝 / 灰基本不受影响，不新增或替换植物 |
+| 风格预设与个人偏好 | 已实现 | 7 个预设（自然 / 鲜明 / 浓郁 / 暖阳 / 电影 / 通透 / 戏剧）× 力度 [0,1.5] × 6 维偏好（饱和度 / 对比度 / 暖度 / 光晕 / 植被 / 阳光，各 [-0.5,0.5]）；全部展开为普通可撤销节点，不绕过守卫与审计 |
 | 非破坏性流水线 | 已实现 | 原图只读；每次渲染从原图重算；节点可启停、修改参数、删除、重排；效果与蒙版一起进入历史 |
 | 撤销 / 重做 / 恢复原图 | 已实现 | 不可变节点快照时间线（含蒙版）；撤销后新编辑丢弃重做分支 |
 | 导出保护 | 已实现 | 禁止覆盖原始图片路径（`SourceOverwriteError`）；允许覆盖自己之前的导出 |
@@ -28,28 +32,30 @@
 | 只追加审计日志 | 已实现 | 每次编辑（含被拒绝尝试）记录动作、节点、类型、显示名、类别、效果类别、参数、作用区域（整图 / 蒙版摘要）、允许状态、策略与原因；随工程持久化；**不是防篡改账本** |
 | SQLite 工程持久化 | 已实现 | `ProjectManager` + `ProjectDatabase`：项目创建 / 保存 / 加载 / 列表 / 删除；完整撤销重做历史、审计、原图副本、16 位蒙版文件、导出记录；加载时校验原图摘要、蒙版摘要、历史与审计结构 |
 | 工程 → 训练数据桥 | 已实现（只记录） | `ProjectManager.export_training_sample` 从工程加载编辑器并写入 `TrainingDataset`；训练本身不实现 |
-| AI 工具调用接口（不接 LLM） | 已实现 | `AgentToolbox` + `ToolRegistry`：16 个编辑器 / 分析 / 历史 / 导出工具；配置可选 `ProjectManager` / `TrainingDataset` 后增加 6 个工程工具与 1 个训练样本记录工具；不调用任何 LLM 或网络 |
-| 工具参数校验与目录 | 已实现 | 自研无依赖 JSON Schema 子集校验器（object / array / string / number / integer / boolean / null、范围、枚举、必填、额外字段）；11 种操作的参数 schema / 范围 / 默认值目录与 5 种蒙版 JSON 描述 |
+| AI 工具调用接口（不接 LLM） | 已实现 | `AgentToolbox` + `ToolRegistry`：18 个编辑器 / 风格 / 分析 / 历史 / 导出工具；配置可选 `ProjectManager` / `TrainingDataset` 后增加 6 个工程工具与 1 个训练样本记录工具（共 25 个）；不调用任何 LLM 或网络 |
+| 工具参数校验与目录 | 已实现 | 自研无依赖 JSON Schema 子集校验器（object / array / string / number / integer / boolean / null、范围、枚举、必填、额外字段）；14 种操作的参数 schema / 范围 / 默认值目录、7 个风格预设目录与 5 种蒙版 JSON 描述 |
 | LLM 工具协议适配 | 已实现（接口层） | `openai_tools()` 输出 OpenAI / DeepSeek 兼容 `tools`；`parse_tool_calls()` 解析 `tool_calls` 载荷；`ToolResult.to_openai_tool_message()` 回填 `role="tool"` 消息；支持单个调用 / 消息字典 / 空列表 |
 | 工具错误与确认门控 | 已实现 | 结构化错误码（`tool_not_found` / `invalid_arguments` / `confirmation_required` / `content_policy_denied` / `execution_error` 等）；导出成片、导出工程、删除工程必须显式 `confirmed=True`；编辑仍经过 `ContentGuard` 与只追加审计 |
 | 工具发现命令 | 已实现 | `python main.py tools 输入照片`（文本摘要）/ `--format json`（中立 schema）/ `--format openai`（OpenAI-compatible tools JSON）；只读，不调用 LLM |
-| 未来模型训练预留 | 数据与接口已就绪，**不做训练** | 统一 `TrainingSample` 格式、`TrainingDataset` JSONL 记录器（原图 / 成片 / 节点 / 蒙版 / 分析快照 / 反馈）；`AnalysisProvider`、`MaskProvider`、`AdjustmentRecommender` 三类模型接口 |
-| CLI / 示例 | 已实现 | `python main.py edit` / `demo` / `analyze` / `tools`；五个阶段示例脚本（含工具调用模拟、工程持久化与训练样本导出）；合成演示图由程序绘制，并非 AI 生成或真实照片 |
-| 自动化测试 | 已实现 | **247 个** `unittest` 测试；无 pytest / 网络 / GPU 依赖 |
+| 未来模型训练预留 | 数据与接口已就绪，**不做训练** | 统一 `TrainingSample` 格式、`TrainingDataset` JSONL 记录器（原图 / 成片 / 节点（含新效果）/ 蒙版 / 分析快照 / 反馈）；`AnalysisProvider`、`MaskProvider`、`AdjustmentRecommender` 三类模型接口；训练好的天空 / 植被分割模型实现 `MaskProvider` 后可通过 `MaskManager.from_provider` 驱动 `SkyToneEffect` / `FoliageEffect` 等局部效果 |
+| CLI / 示例 | 已实现 | `python main.py edit` / `demo` / `analyze` / `tools` / `looks` / `style`；六个阶段示例脚本（含工具调用模拟、风格预设与偏好、工程持久化与训练样本导出）；合成演示图由程序绘制，并非 AI 生成或真实照片 |
+| 自动化测试 | 已实现 | **258 个** `unittest` 测试；无 pytest / 网络 / GPU 依赖 |
 | 运行依赖 | 保持精简 | 仍只有 NumPy + `opencv-python-headless`；SQLite 使用 Python 标准库 `sqlite3`，未新增运行依赖 |
 
 ### 尚未实现（规划中，**没有**用空函数或假接口冒充）
 
 - **模型训练本身**：没有训练循环、优化器、模型权重、预训练模型或推理引擎；当前只提供训练数据结构、模型接口与“工程 → 训练样本”导出桥；训练由使用者自行完成；
-- 自动人物 / 天空 / 建筑 / 植物 / 前景 / 背景 / 主体识别模型、语义分割、深度估计、光照分析模型（只预留 `MaskProvider` / `AnalysisProvider` / `AdjustmentRecommender` 接口）；
-- 轮廓光、光束、物理体积雾模拟、天空替换、局部光斑绘制、基于真实深度图的空气透视等更高级光照效果；当前只有基础版的空气透视、薄雾、柔光辉光和黄金时刻；
+- 自动人物 / 天空 / 建筑 / 植物 / 前景 / 背景 / 主体识别模型、语义分割、深度估计、光照分析模型（只预留 `MaskProvider` / `AnalysisProvider` / `AdjustmentRecommender` 接口；可用 `MaskManager.from_provider` 把训练好的天空 / 植被蒙版驱动 `SkyToneEffect` / `FoliageEffect`）；
+- **真正的天空替换 / 云层生成、凭空添加太阳圆盘或物体、局部光斑 / 轮廓光 / 物理体积雾、基于真实深度图的空气透视**等改变原始内容或更高级的物理光照效果；当前第六阶段提供的是**程序化阳光光照**（不绘制太阳实体）、**天空色调**（只作用于已有像素，需天空蒙版，不换云）与**植被增强**（只增强已有绿色），不是内容替换；
 - 像素级 / 语义级结构变化检测、基于用户身份与授权区域的权限策略、审批流、多用户隔离、防篡改审计账本（当前 `ContentGuard` 是策略层，审计可被拥有数据库写权限的人改写）；
 - **LLM 接入与自动 Agent 编排**：没有 LLM 客户端、对话循环、自动工具选择、多步规划 / 重试编排或提示词模板；`AgentToolbox` 只负责“模型选好工具后”的校验、执行、确认门控与结果回填，`tool_calls` 载荷由调用方 / 测试模拟；
-- **个人审美学习**：没有审美评分模型、偏好学习、排序学习、用户画像或自动推荐策略；当前只有可插拔 `AnalysisProvider` 与工具调用接口；
+- **个人审美学习 / 自动风格推荐**：没有审美评分模型、偏好学习、排序学习、用户画像或自动选择 look / 参数策略；当前只有可插拔 `AnalysisProvider`、工具调用接口与**显式**的风格预设 / 偏好（用户或调用方选择预设与偏好，而不是模型自己学习喜好）；
 - EXIF / ICC / XMP 元数据保留、RAW 解码、16 位成片导出、完整色彩管理、GPU 加速；
 - 工程云同步、跨机迁移、并发写入协调、数据库加密、导出文件移动后的自动重定位。
 
-> `agent/` 已真实实现第五阶段的工具调用协议与编辑器 / 工程 / 训练记录工具；其中**不包含 LLM 客户端、网络请求、审美学习或训练代码**。`protection/`、`storage/`、`analysis/`、`effects/`、`training/` 只包含本 README 所述、经过测试的真实能力；没有用空函数或假接口冒充未实现功能。
+> `agent/` 已真实实现工具调用协议与编辑器 / 风格 / 工程 / 训练记录工具；`looks/` 真实实现确定性风格预设与偏好；其中**不包含 LLM 客户端、网络请求、审美学习或训练代码**。`protection/`、`storage/`、`analysis/`、`effects/`、`training/` 只包含本 README 所述、经过测试的真实能力；没有用空函数或假接口冒充未实现功能。
+>
+> **关于“加太阳 / 改天空 / 树更绿”**：本轮按“大胆但真实、不改变原始内容”的原则实现为**程序化阳光光照**（`SunlightEffect`）、**已有天空的色调处理**（`SkyToneEffect`，建议配天空蒙版）与**已有植被的选择性绿色增强**（`FoliageEffect`）；没有生成新太阳 / 云层、没有替换天空或增删物体。若需要真正的天空替换、凭空加太阳或生成式内容编辑，必须由使用者明确同意放宽项目核心原则、调整 `ContentGuard` 并另行设计 / 训练相应模型；当前没有这样做。
 
 ---
 
@@ -68,7 +74,8 @@
 | SQLite | Python 标准库 `sqlite3`（第四阶段工程存储使用，无额外依赖） |
 | JSON Schema / LLM SDK | 工具层使用自研 JSON Schema 子集校验器；**不依赖** `jsonschema`、OpenAI / DeepSeek SDK 或任何 LLM 客户端，工具调用不发起网络请求 |
 | 运行依赖 | 仅 `numpy`、`opencv-python-headless`（见 `requirements.txt`） |
-| GPU / 专用硬件 | 不依赖，全部在普通 CPU 上运行 |
+| GPU / 专用硬件 | 不依赖，全部在普通 CPU 上运行；不强制 CUDA / GPU |
+| 目标部署环境 | 普通 CPU 与 64 位 Linux（如 Jetson、树莓派）均可运行；**当前未在 Jetson / 树莓派实机验证**。依赖中 NumPy 2.3 需要 Python ≥ 3.11；建议 4GB+ 内存，Jetson / 树莓派按 CPU 推理或批量处理预期；模型训练由使用者在 Jetson 等设备上自行实施 |
 
 安装依赖：
 
@@ -206,6 +213,14 @@ python -m examples.agent_tool_workflow examples/output/demo_synthetic_source.jpg
     --store build/agent_projects --name "工具调用示例" \
     --dataset-dir build/agent_training \
     --rating 4 --tags warm,glow --notes "工具调用示例" --split train
+
+# 第六阶段：大胆但写实的风格预设 + 个人偏好 + 天空调色（非生成式）
+python -m examples.style_workflow examples/output/demo_synthetic_source.jpg \
+    build/style_edited.jpg \
+    --look golden --strength 1.0 \
+    --saturation-bias 0.08 --contrast-bias 0.06 \
+    --sky-tone 0.7 --dataset-dir build/style_training \
+    --rating 4 --tags golden,sky --notes "风格示例" --split train
 ```
 
 合成演示图可用 `python -m examples.generate_sample` 重建。
@@ -257,7 +272,7 @@ python main.py tools examples/output/demo_synthetic_source.jpg --format json
 python main.py tools examples/output/demo_synthetic_source.jpg --format openai
 ```
 
-`tools` 命令只加载照片用于绑定编辑器，**不修改照片、不执行编辑、不调用 LLM**；它列出编辑器 / 分析 / 历史 / 导出共 16 个工具。工程与训练工具在 Python 中为 `AgentToolbox` 配置 `ProjectManager` / `TrainingDataset` 后自动加入（见 4.7 与 [examples/agent_tool_workflow.py](examples/agent_tool_workflow.py)）。
+`tools` 命令只加载照片用于绑定编辑器，**不修改照片、不执行编辑、不调用 LLM**；它列出编辑器 / 风格 / 分析 / 历史 / 导出共 18 个工具。工程与训练工具在 Python 中为 `AgentToolbox` 配置 `ProjectManager` / `TrainingDataset` 后自动加入（共 25 个；见 4.7 与 [examples/agent_tool_workflow.py](examples/agent_tool_workflow.py)）。
 
 模拟 LLM 工具调用的端到端示例（不接真实 LLM，`tool_calls` 载荷写死在脚本里）：
 
@@ -271,13 +286,50 @@ python -m examples.agent_tool_workflow examples/output/demo_synthetic_source.jpg
 
 示例会依次演示：只读工具（状态 / 操作目录 / 分析）→ 一个故意参数非法的 `add_adjustment`（返回 `invalid_arguments`，状态不变）→ 正确的曝光 / 带天空渐变蒙版的 HSL / 黄金时刻 / 柔光辉光 → `update_adjustment` 局部更新 → 创建并保存工程 → 未确认的 `export_project` 被 `confirmation_required` 拦截 → 宿主确认后导出 → 记录训练样本。示例末尾会打印工具调用总数与成功 / 失败统计；它不训练模型，也不做审美学习。
 
-### 3.7 运行测试
+### 3.7 风格预设、个人偏好与大胆但真实的调整
+
+第六阶段提供两套入口：命令行 `looks` / `style`，以及 Python / Agent 工具。
+
+```bash
+# 查看风格预设（7 个）与偏好字段
+python main.py looks
+python main.py looks --format json
+
+# 用「浓郁」风格 + 更高饱和 / 更高对比 + 天空调色处理照片
+python main.py style 输入照片.jpg 成片.jpg \
+    --look rich --strength 1.0 \
+    --saturation-bias 0.12 --contrast-bias 0.08 \
+    --sky-tone 0.7 --sky-horizon 0.57
+
+# 更暖、更有阳光感的「暖阳」风格，并记录一条训练样本（只记录，不训练）
+python main.py style 输入照片.jpg 成片.jpg \
+    --look golden --sunlight-bias 0.1 \
+    --dataset-dir build/style_training --rating 4 --tags golden,warm --split train
+```
+
+也可以直接运行第六阶段示例（内含前后分析对比与可选训练样本记录）：
+
+```bash
+python -m examples.style_workflow examples/output/demo_synthetic_source.jpg \
+    build/style_edited.jpg --look golden --sky-tone 0.7 \
+    --dataset-dir build/style_training --rating 4 --tags golden,sky --split train
+```
+
+- **预设**：`natural` 自然、`vivid` 鲜明、`rich` 浓郁、`golden` 暖阳、`cinematic` 电影、`airy` 通透、`dramatic` 戏剧；每个预设是固定参数配方，全部展开为普通节点（可撤销、可关闭、可审计、可进入训练样本）。
+- **力度**：`--strength`（0–1.5）；0 不添加节点，1 标准，>1 更大胆。
+- **个人偏好**：`--saturation-bias`、`--contrast-bias`、`--warmth-bias`、`--glow-bias`、`--foliage-bias`、`--sunlight-bias`，各 [-0.5, 0.5]，加在预设计算结果上并裁剪到合法范围。例如希望“更饱和、更高对比”，可加 `--saturation-bias 0.12 --contrast-bias 0.08`。
+- **天空调色**：`--sky-tone`（0–1）用线性渐变天空蒙版限制在画面上方，做压深 / 深蓝化 / 地平线暖光；**不替换天空云层，不生成新内容**。更精确的天空 / 植被区域可来自手动蒙版或未来训练好的 `MaskProvider`。
+- **太阳**：`golden` / `dramatic` 等预设包含程序化 `SunlightEffect`（暖色光晕 + 可选光束），只是光照叠加，不绘制太阳实体；可用 `sunlight-bias` 增强 / 减弱，或在 Python / 工具里单独添加并指定方位。
+
+> 风格是“大胆但写实”的：提升对比、饱和度、植被、阳光与天空色调，但不改变物体身份 / 结构 / 纹理，不生成式重绘，不替换天空或凭空添加太阳实体。详见 6.9。
+
+### 3.8 运行测试
 
 ```bash
 python -m unittest discover -s ai_photography/tests -t . -v
 ```
 
-本次验证结果：**247 个测试全部通过**。测试只依赖标准库 `unittest` 与运行依赖，不需要 pytest、网络或 GPU。
+本次验证结果：**258 个测试全部通过**。测试只依赖标准库 `unittest` 与运行依赖，不需要 pytest、网络或 GPU。
 
 ---
 
@@ -473,7 +525,7 @@ for entry in editor.audit_entries:
     )
 ```
 
-- 默认 `ContentGuard()` 允许全部 7 个已登记调整 + 4 个已登记效果；拒绝未登记操作、结构性 / 几何 / 物体增删类操作，以及生成式重绘 / 内容生成类操作（即使它们伪装成 `Adjustment` 子类，只要未通过注册表登记或声明了对应效果类别 / 标志）。
+- 默认 `ContentGuard()` 允许全部 7 个已登记调整 + 7 个已登记效果（含程序化阳光、天空色调、植被增强）；拒绝未登记操作、结构性 / 几何 / 物体增删类操作，以及生成式重绘 / 内容生成类操作（即使它们伪装成 `Adjustment` 子类，只要未通过注册表登记或声明了对应效果类别 / 标志）。
 - 守卫在 `Editor` 入口执行（`add_adjustment` / `set_adjustment`）并在 `ProjectManager` 创建、保存、加载工程时重新校验历史；直接调用底层 `Pipeline` 属于渲染 API，不经过内容守卫，不应作为对外编辑入口。
 - 被拒绝的尝试不会改变节点、历史或渲染结果，但会生成 `allowed=False` 的审计记录；审计只追加，撤销 / 重做不会删除它。审计也会随工程写入 SQLite，并在加载时恢复。
 - 当前守卫是**策略层**（注册表 + 操作元数据），不是像素级结构取证；不做用户身份、审批流、区域授权数据库。详见 6.6 与限制说明。
@@ -635,10 +687,10 @@ with ProjectManager("build/agent_projects") as manager:
 
 工具与约定：
 
-- **基础工具（16 个）**：`get_editor_state`、`get_history`、`get_audit_log`、`list_operations`、`analyze_image`、`add_adjustment`、`update_adjustment`、`set_enabled`、`remove_adjustment`、`move_adjustment`、`set_mask`、`clear_mask`、`reset_editor`、`undo`、`redo`、`export_image`。
+- **基础工具（18 个）**：`get_editor_state`、`get_history`、`get_audit_log`、`list_operations`、`list_looks`、`analyze_image`、`add_adjustment`、`apply_look`、`update_adjustment`、`set_enabled`、`remove_adjustment`、`move_adjustment`、`set_mask`、`clear_mask`、`reset_editor`、`undo`、`redo`、`export_image`。
 - **可选工程工具（6 个，配置 `ProjectManager` 时）**：`list_projects`、`create_project`、`save_project`、`export_project`、`list_exports`、`delete_project`。
 - **可选训练工具（1 个，配置 `TrainingDataset` 时）**：`record_training_sample`，只记录当前状态与反馈，不训练、不做审美学习。
-- **工具参数**：`openai_tools()` / `tool_schemas()` 给出 JSON Schema；`add_adjustment` / `update_adjustment` 的 `params` 与 `mask` 在工具内按目录进一步严格校验：先用 `list_operations` 获取 11 种操作的参数 schema / 范围 / 默认值与 5 种蒙版 kind。
+- **工具参数**：`openai_tools()` / `tool_schemas()` 给出 JSON Schema；`add_adjustment` / `update_adjustment` 的 `params` 与 `mask` 在工具内按目录进一步严格校验：先用 `list_operations` 获取 14 种操作的参数 schema / 范围 / 默认值与 5 种蒙版 kind；`list_looks` 获取 7 个风格预设与偏好字段，`apply_look` 一次套用风格并按偏好覆盖。
 - **结构约定**：`add_adjustment` 的省略参数使用默认值；`update_adjustment` 只更新给定字段（其余保留当前值）。`set_enabled` / `move_adjustment` / `set_mask` / `clear_mask` / `undo` / `redo` 等都不直接改像素，执行结果带有当前历史位置 / 审计条数，便于模型判断下一步。
 - **确认门控**：`export_image`、`export_project`、`delete_project` 标记 `requires_confirmation=True`，只有宿主传入 `confirmed=True` 才执行；否则返回 `confirmation_required` 错误结果，不写 / 不删文件。宿主应在向用户展示目标路径并取得许可后再确认。编辑操作不需要逐次确认（非破坏、可撤销、受内容守卫约束），但都会写入审计。
 - **结构化错误**：`ToolResult(ok=False, error=ToolErrorInfo(code, type, message))`；常见 `code` 为 `tool_not_found`、`invalid_arguments`、`confirmation_required`、`content_policy_denied`、`execution_error`、`invalid_tool_call`（解析阶段抛 `ToolCallError`）。参数错误不会改变节点 / 历史 / 状态，LLM 循环可以把错误作为工具消息回填并自我修正。
@@ -647,6 +699,73 @@ with ProjectManager("build/agent_projects") as manager:
 - **绑定关系**：`AgentToolbox` 绑定构造时的 `Editor`（以及可选的 `ProjectManager` / `TrainingDataset`）；若用 `ProjectManager.load_editor` 加载了另一个工程，请用新 Editor 重新创建 `AgentToolbox`，工具箱不会自动切换编辑器。
 - **不包含**：LLM 客户端 / 对话循环 / 自动工具选择 / 多步编排 / 重试策略、审美学习或任何训练代码。`handle_tool_calls()` 只做“解析载荷 → 执行 → 返回结果”；是否重试、如何提示模型、何时请求用户确认由未来接入层决定。
 
+### 4.8 第六阶段：风格预设、偏好与阳光 / 天空 / 植被效果
+
+```python
+from ai_photography import (
+    Editor,
+    FoliageEffect,
+    MaskManager,
+    MaskSubject,
+    SkyToneEffect,
+    StylePreference,
+    SunlightEffect,
+    apply_look,
+    list_looks,
+    load_image,
+)
+
+photo = load_image("input.jpg")
+editor = Editor(photo)
+
+# 1) 选风格 + 力度 + 个人偏好：希望更饱和、更高对比、植被和阳光更足
+print([(item.name, item.display_name) for item in list_looks()])
+preference = StylePreference(
+    saturation=0.15, contrast=0.10, foliage=0.10, sunlight=0.10, glow=0.05
+)
+node_ids = apply_look(editor, "golden", strength=1.1, preference=preference)
+
+# 2) 天空调色：用线性渐变天空蒙版限制在画面上方（不替换云层）
+sky_mask = MaskManager.create_linear_gradient(
+    photo.width,
+    photo.height,
+    start=(photo.width * 0.5, photo.height * 0.57),
+    end=(photo.width * 0.5, 0.0),
+    name="天空渐变",
+)
+editor.add_adjustment(
+    SkyToneEffect(strength=0.8, deepen=0.55, blue_depth=0.7, horizon_warmth=0.35, horizon=0.58),
+    mask=sky_mask,
+)
+
+# 3) 单独强调阳光或植被（也可由预设 / 偏好控制；参数可大胆但仍在合法范围）
+# editor.add_adjustment(SunlightEffect(strength=0.35, center_x=0.75, center_y=0.22, radius=0.42, warmth=0.68, rays=0.18))
+# editor.add_adjustment(FoliageEffect(strength=0.40, lushness=0.65, deepen=0.35))
+
+editor.export("out.jpg", quality=95)
+print(len(editor.nodes), len(editor.audit_entries), node_ids)
+```
+
+- **7 个预设**：`natural` 自然、`vivid` 鲜明、`rich` 浓郁、`golden` 暖阳、`cinematic` 电影、`airy` 通透、`dramatic` 戏剧；用 `look_names()` / `list_looks()` / `get_look(name)` 查看。每个预设计算基础参数 × `strength`，再叠加偏好增量并裁剪；`apply_look` 会先做内容守卫预检，任一节点被拒则整体失败、不产生部分节点，然后再逐个 `Editor.add_adjustment`（写入历史、审计）。
+- **偏好 `StylePreference`**：`saturation`、`contrast`、`warmth`、`glow`、`foliage`、`sunlight`，各 [-0.5, 0.5]；例如 `saturation=0.2` 更饱和、`contrast=0.15` 对比更高、`foliage=0.2` 树更绿、`sunlight=0.2` 阳光更亮；负值可降低 / 抵消预设中的对应节点。
+- **三个新效果**：
+  - `SunlightEffect(strength, center_x, center_y, radius, warmth, rays)`：程序化暖色光晕 + 可选角度光束（screen 叠加，保留高光余量）；**仅光照，不绘制太阳圆盘 / 纹理**，不添加物体；可全局或配合蒙版定位；
+  - `SkyToneEffect(strength, deepen, blue_depth, horizon_warmth, horizon)`：压深天空、深蓝化、地平线暖光；**只作用于已有像素**，不换云 / 不生成天空，建议配合天空蒙版；
+  - `FoliageEffect(strength, lushness, deepen)`：只对黄绿 / 绿色像素向饱满绿色牵引、增饱和、可选压深；橙 / 红 / 蓝 / 灰基本不动，不增删植物。
+- **与训练模型衔接**：`MaskSubject` 已包含 `SKY`、`PLANT` 等类别；在 Jetson 等设备上训练好天空 / 植被分割模型后，实现 `MaskProvider.predict(image, subject) -> Mask`，即可：
+  ```python
+  from ai_photography import MaskManager, MaskSubject, SkyToneEffect
+
+  class MySkySegmenter:  # 你训练好的本地模型 / 推理封装
+      def predict(self, image, subject):
+          ...  # 只返回与 image 等尺寸的 Mask，不修改原图
+  sky_mask = MaskManager.from_provider(editor.original, MySkySegmenter(), MaskSubject.SKY, name="模型天空")
+  editor.add_adjustment(SkyToneEffect(strength=0.8), mask=sky_mask)
+  ```
+  当前仓库**不包含**分割 / 审美 / 推荐模型或训练代码；`AnalysisProvider`、`MaskProvider`、`AdjustmentRecommender` 是预留接口，训练由使用者自行实施。
+- **训练数据**：`apply_look` 展开后的普通节点（含 `sunlight` / `sky_tone` / `foliage`）与蒙版自动进入 `History`、审计、训练样本和工程；`record_training_sample` / `export_training_sample` 无需改动。预设名称本身不单独写入训练样本，但节点参数可完整还原实际编辑；如需把 look 名称 / 偏好作为显式标签，可在 `Feedback.tags` 中记录，或在确定训练目标后扩展训练样本 schema。
+- **真实感边界**：以上效果不会生成式重绘、不增删或替换内容、不改变物体结构 / 纹理；`SkyToneEffect` 不是天空替换，`SunlightEffect` 不是插入太阳物体。详见 6.9。
+
 ---
 
 ## 5. 项目结构
@@ -654,7 +773,7 @@ with ProjectManager("build/agent_projects") as manager:
 ```text
 .
 ├── ai_photography/
-│   ├── __init__.py              # 公开 API 导出（版本 0.5.0）
+│   ├── __init__.py              # 公开 API 导出（版本 0.6.0）
 │   ├── core/
 │   │   ├── colorspace.py        # sRGB ↔ 线性光传递函数（含扩展高光）
 │   │   ├── image.py             # ImageData、load_image、save_image、I/O 异常与覆盖保护
@@ -678,7 +797,14 @@ with ProjectManager("build/agent_projects") as manager:
 │   ├── effects/
 │   │   ├── base.py              # VisualEffect、颜色校验、平滑阶跃
 │   │   ├── atmosphere.py        # AerialPerspectiveEffect、MistEffect
-│   │   └── lighting.py          # SoftGlowEffect、GoldenHourEffect、降采样高斯辉光
+│   │   ├── lighting.py          # SoftGlowEffect、GoldenHourEffect、降采样高斯辉光
+│   │   ├── sunlight.py          # SunlightEffect：程序化阳光 / 光晕 / 光束（仅光照叠加）
+│   │   ├── sky.py               # SkyToneEffect：压深 / 深蓝化 / 地平线暖光（配合天空蒙版）
+│   │   └── foliage.py           # FoliageEffect：已有黄绿 / 绿色的选择性增强
+│   ├── looks/
+│   │   ├── presets.py           # StylePreference、LookPreset、7 个预设与偏好校验
+│   │   ├── applier.py           # build_look_adjustments、apply_look（守卫预检 + 节点应用）
+│   │   └── __init__.py
 │   ├── training/
 │   │   ├── schema.py            # TrainingSample / TrainingNode / Feedback 等统一数据格式（1.0）
 │   │   ├── dataset.py           # TrainingDataset：JSONL + 文件产物记录器
@@ -697,21 +823,22 @@ with ProjectManager("build/agent_projects") as manager:
 │   │   ├── errors.py            # AgentError / ToolError 层级与结构化 ToolErrorInfo
 │   │   ├── validation.py        # 无依赖 JSON Schema 子集校验（schema 定义校验 + 实例校验）
 │   │   ├── registry.py          # ToolSpec / ToolCall / ToolResult / ToolRegistry / parse_tool_calls
-│   │   ├── catalog.py           # 11 种操作参数目录与 5 种蒙版 JSON 描述构造
-│   │   ├── editor_tools.py      # 绑定 Editor / ImageAnalyzer 的 16 个工具（分析 / 编辑 / 历史 / 导出）
+│   │   ├── catalog.py           # 14 种操作参数目录、7 个风格预设目录与 5 种蒙版 JSON 描述构造
+│   │   ├── editor_tools.py      # 绑定 Editor / ImageAnalyzer 的 18 个工具（风格 / 分析 / 编辑 / 历史 / 导出）
 │   │   ├── project_tools.py     # 工程工具（6 个）与训练样本记录工具（1 个）
 │   │   ├── toolbox.py           # AgentToolbox：工具清单、OpenAI tools、调用执行与消息回填
 │   │   └── __init__.py
-│   └── tests/                   # 247 个 unittest 测试
+│   └── tests/                   # 258 个 unittest 测试
 ├── examples/
 │   ├── basic_adjustments.py     # 第一阶段示例
 │   ├── local_adjustments.py     # 第二阶段蒙版示例
 │   ├── stage3_workflow.py       # 第三阶段：分析 + 氛围效果 + 可选训练样本记录
 │   ├── project_workflow.py      # 第四阶段：内容守卫审计 + SQLite 工程 + 可选训练样本导出
 │   ├── agent_tool_workflow.py   # 第五阶段：模拟 LLM 工具调用（不接 LLM）+ 工程 / 训练样本工具
+│   ├── style_workflow.py        # 第六阶段：风格预设 + 偏好 + 天空调色 + 可选训练样本记录
 │   ├── generate_sample.py       # 程序绘制的合成风景演示图生成器
 │   └── output/                  # 运行 demo 后生成的演示图片
-├── main.py                      # CLI：edit / demo / analyze / tools
+├── main.py                      # CLI：edit / demo / analyze / tools / looks / style
 ├── requirements.txt
 ├── CLAUDE.md                    # 项目规则、阶段提交流程与阶段状态
 ├── README.md
@@ -729,6 +856,7 @@ with ProjectManager("build/agent_projects") as manager:
 - **`protection/`**：内容守卫与审计策略、记录结构；不读写像素文件；守卫基于注册表与操作元数据，不做像素级结构检测。
 - **`storage/`**：SQLite 工程库与工程目录（原图副本 / 蒙版 / 历史 / 审计 / 导出记录）；只持久化，不执行生成式操作；加载时重新经过内容守卫。
 - **`agent/`**：只负责工具定义 / 校验 / 调用协议 / 结果回填 / 确认门控；编辑动作通过公开 `Editor` API 执行并照常经过内容守卫与审计；不调用 LLM、不发网络请求、不做审美学习或训练。
+- **`looks/`**：确定性的风格预设与用户偏好；把预设展开为普通调整 / 效果节点并交给 `Editor`，不直接改像素、不绕过守卫；不做审美学习或自动选择，训练由使用者实施。
 - **`core/pipeline.py`**：顺序执行节点、校验输出、按蒙版混合、最终裁剪；不保存历史，也不执行内容守卫（底层渲染 API）。
 - **`core/history.py`**：只管理快照时间线；`from_entries` 供工程恢复。
 - **`core/editor.py`**：组合以上模块，对外提供稳定 API；每次渲染用当前节点快照重新创建 `Pipeline`；所有编辑动作经过内容守卫并写入审计；`restore` 供工程加载恢复历史与审计。
@@ -783,13 +911,16 @@ with ProjectManager("build/agent_projects") as manager:
 | 薄雾 `MistEffect` | `intensity ∈ [0,1]`、`height ∈ [0,1]`、`seed`（非负整数）、`color` | 垂直高斯带（σ=0.22）× 双尺度程序噪声（seed 决定，65% / 35%）× intensity，最大不透明度 65%，向雾色混合 | 程序化、可复现；不生成新物体；不模拟物理体积散射 |
 | 柔光辉光 `SoftGlowEffect` | `strength ∈ [0,1]`、`threshold ∈ [0,1]`、`radius ∈ [0.001, 0.25]` | 亮度阈值提取亮部（平滑权重），高斯扩散（σ = radius × 较短边，像素）后按 `pixels + strength × 0.60 × glow` 叠加 | 辉光来自图像自身亮部；配合蒙版即"局部辉光" |
 | 黄金时刻 `GoldenHourEffect` | `strength ∈ [0,1]` | 线性光暖色增益（红 +20%、蓝 -22%，亮度归一化）→ 暖色阴影提升（最大 0.055）→ 饱和度 +6% → 阈值 0.65、半径 0.03、增益 0.25 的暖色辉光 | 可解释的传统组合预设，不是物理光照模拟或生成式夕阳 |
+| 阳光光晕 `SunlightEffect` | `strength ∈ [0,1]`、`center_x, center_y ∈ [0,1]`、`radius ∈ [0.05,1.5]`、`warmth, rays ∈ [0,1]` | 以归一化中心计算径向距离；核心高亮 + 宽光晕（高斯衰减）+ 可选确定性角度光束；screen 叠加 `array + light × (1 - min(array,1))`，保留高光余量 | 程序化暖光；不绘制太阳圆盘 / 纹理，不添加实体；可配合蒙版定位；高 strength 可很强烈 |
+| 天空色调 `SkyToneEffect` | `strength, deepen, blue_depth, horizon_warmth, horizon ∈ [0,1]` | HLS 中按 `L^γ`（γ = 1 + 0.80·deepen·strength）压深；蓝 / 青像素向 225° 深蓝微移并增饱和；在 `horizon` 附近用纵向高斯带叠加暖色大气光 | **只处理已有像素**；建议配合天空蒙版（线性渐变 / 多边形 / 训练好的 `MaskProvider`）；不换云、不生成天空；无蒙版会作用于整图 |
+| 植被增强 `FoliageEffect` | `strength, lushness, deepen ∈ [0,1]` | HLS 中按黄绿 / 绿色带（中心 100°，内 35° 全效、外 70° 衰减）与饱和度置信度取权重；向 120° 绿牵引、提升饱和度、按 deepen 压深；其它色相权重为 0 | 只增强已有绿色 / 黄绿植被，不增删或替换植物 |
 
 说明：
 
-- 上述全部为非生成式逐像素运算：不改变物体身份、结构、形状、位置、纹理，不增删内容。
-- 调整 / 效果顺序可能影响结果；`Editor.move_adjustment` 可调整顺序，关闭节点不丢失参数 / 蒙版。
-- 效果类已注册到同一个操作表：`available_adjustments()` 返回全部 11 种（7 个调整 + 4 个效果），`available_effects()` 只返回 4 个效果类型名。
-- 效果的更精细控制（如雾色、光辉半径、空气透视雾霾色）通过 Python API 设置；命令行只暴露常用强度参数。
+- 上述全部为非生成式逐像素运算：不改变物体身份、结构、形状、位置、纹理，不增删内容。三个第六阶段效果也不生成新对象：阳光是光照叠加、天空是已有像素调色、植被是已有颜色选择性增强。
+- 调整 / 效果顺序可能影响结果；`Editor.move_adjustment` 可调整顺序，关闭节点不丢失参数 / 蒙版。风格预设按固定顺序展开：曝光 → 高光/阴影 → 白平衡 → 对比度 → 饱和度 → 植被 → 黄金时刻 → 阳光 → 柔光辉光。
+- 效果类已注册到同一个操作表：`available_adjustments()` 返回全部 14 种（7 个调整 + 7 个效果），`available_effects()` 返回 7 个效果类型名；`looks/` 在它们之上提供 7 个确定性预设与 6 维偏好，不新增底层操作类型。
+- 效果的更精细控制（如雾色、光辉半径、阳光方位、天空 deepen / horizon、预设力度与偏好）通过 Python API 设置；命令行 `style` 暴露预设、力度、偏好、天空调色与常用参数。
 
 ### 6.3 图像分析指标
 
@@ -877,7 +1008,7 @@ editor.add_adjustment(HSLAdjustment(saturation=0.1), mask=mask)
 
 **策略模型**（`ai_photography.protection.ContentGuard`）：
 
-- 默认 `allowed_categories = {"adjustment", "effect"}`，默认 `allowed_effect_families = {"tone", "color", "atmosphere", "light"}`；因此当前 7 个已登记调整和 4 个已登记效果全部允许（不会错误地禁止真实后期所需的像素变化）。
+- 默认 `allowed_categories = {"adjustment", "effect"}`，默认 `allowed_effect_families = {"tone", "color", "atmosphere", "light"}`；因此当前 7 个已登记调整和 7 个已登记效果全部允许（不会错误地禁止真实后期所需的像素变化）。`SunlightEffect`（light）、`SkyToneEffect` / `FoliageEffect`（color）都是已登记的非生成式效果；它们仍不是"生成 / 替换内容"的许可。
 - 拒绝顺序：先检查结构性 / 生成式（操作声明 `effect_family` 属于 `structural / geometry / warp / object_edit / content_edit` 或 `generative / repaint / inpainting / outpainting / content_generation / synthesis`，或实例带有 `modifies_structure` / `generative` / `uses_generative_model` 标志）；再检查 `category` 与 `effect_family` 是否在允许集合；最后检查对象是否为**已登记**的调整 / 效果实例（`is_registered_operation`）。
 - 未通过 `@register_adjustment` 登记的自定义 `Adjustment` 子类默认被拒绝，即使它声明 `effect_family="tone"`。`allow_structural_changes` / `allow_generative_edits` 默认 False；即使显式打开，也必须同时放开对应类别并通过注册表登记，才可能被放行（当前没有任何此类登记）。
 - 守卫是**策略层**：它依据注册表与操作自报元数据执行拒绝，不做像素级 / 语义级内容鉴定，也不识别"某个已登记调整被恶意改写为生成式实现"的情况；可信的编辑工具集合由代码审查与注册表保证。
@@ -958,22 +1089,40 @@ SQLite 表：
 - **确认门控**：`export_image`、`export_project`、`delete_project` 标记 `requires_confirmation=True`。`confirmed=False`（默认）时不调用 handler，返回 `confirmation_required`，不写文件 / 不删工程；`confirmed=True` 只表示宿主 / 用户已授权，工具层不弹窗、不做交互确认。`execute_calls(...)` 的 `confirmed` 是整批开关；若需逐个审批，应逐个 `execute_call`。`export_image` 也不能覆盖原图（由 `Editor.export` 的 `SourceOverwriteError` 保护，错误在工具结果中返回）。
 - **编辑工具语义**：`add_adjustment` 省略参数用默认值；`update_adjustment` 只更新给定字段（其余保留当前值），只允许同类型更新；`mask` 用 JSON 描述（矩形 / 线性渐变 / 径向渐变 / 多边形 / 画笔），由 `build_mask_spec` 转为不可变 `Mask`，尺寸自动取原图；`set_enabled` / `remove_adjustment` / `move_adjustment` / `set_mask` / `clear_mask` / `reset_editor` / `undo` / `redo` 直接映射 `Editor` 公开方法。所有编辑仍由 `Editor` 经过内容守卫并写入审计；工具层不绕过守卫，也不直接改像素。
 - **返回值约定**：只读工具返回状态 / 分析 / 历史 / 审计；编辑工具返回新节点 id、当前历史位置、审计条数等，便于模型决定下一步；`get_history` 以当前历史位置为中心返回窗口，`get_audit_log` 返回最近 N 条并支持只看被拒尝试；`analyze_image` 可分析 `original` 或 `current`，可选直方图与提供器；`export_image` / `export_project` 返回绝对路径、SHA-256 等；`record_training_sample` 返回样本 id、split、节点类型与数据集索引路径。大型输出（`list_operations`、`analyze_image(include_histograms=True)`、审计 / 历史窗口）由模型按需选择，未做 token 预算裁剪。
-- **工具目录与蒙版**：`list_operations` 从已登记操作生成（`operation_catalog()`），包含 11 种操作的参数 schema、范围、默认值、说明与 5 种蒙版 kind 字段；新增已登记操作若未补充工具参数 schema，`list_operations` 会报错而不是静默缺少（测试保证当前 11 种全覆盖）。`build_adjustment` 在 schema 校验后调用 `adjustment_from_dict` 并 `validate()`，因此核心层参数校验仍会执行；曲线 x 重复、曲线缺端点补全等语义与 Python API 一致。
+- **工具目录与蒙版**：`list_operations` 从已登记操作生成（`operation_catalog()`），包含 14 种操作的参数 schema、范围、默认值、说明与 5 种蒙版 kind 字段；新增已登记操作若未补充工具参数 schema，`list_operations` 会报错而不是静默缺少（测试保证当前 14 种全覆盖）。`build_adjustment` 在 schema 校验后调用 `adjustment_from_dict` 并 `validate()`，因此核心层参数校验仍会执行；曲线 x 重复、曲线缺端点补全等语义与 Python API 一致。
 - **安全边界**：工具层是**受信任代码的调用协议**，不是安全沙箱。内置工具只暴露非生成式操作与工程 / 训练记录；`ContentGuard` 是策略层，不做像素级结构取证，直接调用底层 `Pipeline` 或注册任意自定义 handler 仍可绕过。自定义工具由调用方负责审查；`confirmed=True` 的导出 / 删除路径应由宿主在确认前展示给用户；`delete_project` 会删除工程目录（原图副本与蒙版），不会删除成片与训练数据文件。工具返回 / 参数错误可能包含路径与内部错误信息，不应直接暴露给不可信远程用户。
+- **风格工具（第六阶段）**：`list_looks` 返回 7 个预设与偏好字段；`apply_look` 接受 `look` / `strength` / `preference`，在工具内校验后调用风格系统；`apply_look` 先做守卫预检，被拒时返回 `content_policy_denied` 且不留下部分节点；成功时每个展开节点单独写入审计与历史，返回值包含 `node_ids`、`operations`（实际参数）、`preference` 与历史 / 审计位置。`add_adjustment` 现在也支持 `sunlight` / `sky_tone` / `foliage`；`sky_tone` 建议配蒙版（工具层不强制，但无蒙版会影响整图）。
 - **未包含**：LLM 客户端、流式响应、对话管理、自动工具选择、重试 / 回退策略、并行工具执行、token 预算 / 截断、工具调用审批 UI、审计里的工具调用来源（当前只记录编辑动作，不记录哪次 LLM 调用触发）；审美学习与训练也不包含。当前工具调用为单进程、非线程安全；调用期间不要并发修改同一 `Editor` / `ProjectManager`。工具层不提供跨文件 / SQLite 事务：例如 `export_project` 若在成片写出后数据库记录失败，文件可能已存在（工具返回错误）；`save_project` / `create_project` 等写入失败时也可能留下部分状态，需由宿主检查结果并处理。
 
-### 6.9 内容真实性保护（当前阶段做到了哪一步）
+### 6.9 风格系统与真实感边界（第六阶段）
+
+**目标**：让“大胆但真实”的后期可调、可复现、可审计，并让用户的不同偏好（更饱和 / 更高对比 / 更暖 / 更绿 / 更有阳光感）有明确入口；同时不越过“真实照片、真实后期”的内容边界。
+
+- **风格 = 配方，不是模型生成**：`LookPreset` 只是基础参数表；`apply_look` 将其展开为普通调整 / 效果节点（曝光、高光阴影、白平衡、对比度、饱和度、植被、黄金时刻、阳光、柔光）。没有风格向量、没有审美模型、没有图像生成；结果完全由参数与输入决定。
+- **力度与偏好**：`value = clamp(base × strength + bias)`；`strength ∈ [0, 1.5]`，六维偏好各 [-0.5, 0.5]。偏好可正可负；接近 0 的节点省略。同一预设 + 同一偏好 + 同一输入在相同版本下可复现。
+- **预设**：`natural`（克制）、`vivid`（鲜明）、`rich`（浓郁）、`golden`（暖阳，含阳光光晕）、`cinematic`（电影，偏冷阴影 + 暖光）、`airy`（通透明亮）、`dramatic`（戏剧，强对比 + 阳光）。它们是起点，不是审美标准；`dramatic` / `rich` 在原本就很亮或已经很饱和的图上可能更明显，也会让通道裁切上升，需要按图调节力度或偏好。
+- **原子预检**：`apply_look` 在添加任何节点前先用 `editor.guard.evaluate` 检查全部操作；任一个被策略拒绝就整体抛 `ContentPolicyError`，不留下半套风格、不写部分审计。预检通过后仍逐个 `Editor.add_adjustment`，每个节点进入历史、审计、工程与训练样本。
+- **程序化阳光 `SunlightEffect`**：数学上是在指定归一化中心叠加径向核心亮区 + 宽光晕 + 可选确定性角度光束，用 screen 方式提亮已有像素；不绘制太阳圆盘、云或新增纹理。它可以让“太阳不亮”的画面更有阳光感，但不会真的插入一个太阳实体；强度 0.5–0.9 会很强烈，需结合真实感判断。
+- **天空色调 `SkyToneEffect`**：只对已有像素做 HLS 压深、蓝 / 青深蓝化、增饱和与地平线暖色辉光。**不是天空替换**：不会生成新云、改变云层结构或替换天空内容；它需要天空区域蒙版（线性渐变 / 多边形 / 未来训练好的 `MaskProvider` 天空分割）；无蒙版时会作用于整图（相当于整体冷调压暗），仅适合明确的整体调色意图。
+- **植被增强 `FoliageEffect`**：按 HLS 色相带 + 饱和度置信度选择性作用于黄绿 / 绿色（中心 100°，35° 内全效、70° 外为 0），向绿色牵引并增饱和、可选压深；橙 / 红 / 蓝 / 灰基本不动。它是颜色增强，不改变叶片 / 树木结构，也不新增植物。
+- **“加太阳 / 改天空 / 树更绿”的边界**：本轮把它们实现为**光照叠加、已有天空调色、已有植被增强**，仍然满足“不生成式重绘、不凭空增删或替换物体/内容”的核心原则。真正的天空替换、凭空添加太阳实体、云层生成、局部内容生成等属于**内容编辑 / 生成式**范围，当前 `ContentGuard` 会拒绝，仓库也不提供此类工具；若使用者明确要求放宽核心原则，需要单独讨论并修改原则、守卫、审计与真实感验证，不能伪装成普通效果。
+- **训练衔接（Jetson 等）**：新效果都是普通已登记操作，`TrainingSample` / `TrainingDataset` / 工程 / 审计自动记录其节点参数；训练样本中不单独存 look 名称与偏好对象，但节点参数可完整还原实际编辑（需要显式 look / 偏好标签时可在 `Feedback.tags` 中记录，或在确定训练目标后升级 schema）。训练好的天空 / 植被分割模型通过 `MaskProvider` + `MaskManager.from_provider` 生成蒙版；分析 / 建议模型分别通过 `AnalysisProvider` / `AdjustmentRecommender` 接入；**模型训练、权重与审美学习不在本仓库**。
+- **当前限制**：预设是全局的，不自动生成局部蒙版（天空调色需另行加蒙版）；没有自动选 look / 自动调偏好 / 自动评估审美；没有跨图一致性；强风格会提高通道裁切与饱和度，需要按图控制力度；没有真实感检测模型（例如“是否加了不存在的太阳”）；`SunlightEffect` 的高光叠加在极亮图上效果会被压缩（screen 保留高光）；天空调色对非蓝色 / 阴天天空的“变蓝”能力有限（它只调色，不换云）。
+
+### 6.10 内容真实性保护（当前阶段做到了哪一步）
 
 - ✅ 不调用任何生成式模型；没有重绘、扩图、物体增删、几何变形、内容感知填充、天空替换等工具。
-- ✅ 公开的编辑操作只有明暗 / 色彩 / 曲线 / HSL 调整与四种传统氛围 / 光照效果；全部作用在原始像素上。蒙版只是权重；辉光来自图像自身亮部；薄雾是程序噪声权重与颜色叠加；空气透视是纵向代理混合。
+- ✅ 公开的编辑操作只有明暗 / 色彩 / 曲线 / HSL 调整与七种传统氛围 / 光照 / 场景色彩效果；全部作用在原始像素上。蒙版只是权重；辉光来自图像自身亮部；薄雾是程序噪声权重与颜色叠加；空气透视是纵向代理混合；程序化阳光是径向光照叠加（不绘制太阳 / 云等实体）；天空色调是已有天空像素的压深 / 深蓝化 / 地平线暖光（不换云、不生成天空）；植被增强是已有黄绿 / 绿色的选择性增强（不增删植物）。
+- ✅ 风格系统（7 个预设 + 力度 + 6 维偏好）只是确定性参数配方，展开为普通节点；`apply_look` 先做内容守卫预检，任一节点被拒绝则整体不应用，不留下部分节点；所有节点仍写入历史 / 审计 / 工程 / 训练样本，不绕过内容守卫、不生成或替换内容。
 - ✅ 原图对象只读；导出路径不能与原图相同（路径别名与已存在硬链接也受保护）；创建工程只复制 / 保存原图副本，不修改源文件。
 - ✅ `ContentGuard` 在 Editor 与 ProjectManager 入口默认拒绝未登记、结构性、生成式操作；被拒尝试不会改变节点 / 历史 / 渲染结果，但会留下 `allowed=False` 审计记录。
 - ✅ 只追加审计记录每次操作的动作、节点、操作类型、类别、效果类别、参数、作用区域与允许状态；随工程保存并可恢复；撤销 / 重做不会删除审计。
 - ✅ 操作历史记录动作、参数、顺序与蒙版；训练数据记录器只读原图、复制原图字节，不修改原图；工程加载校验原图 / 蒙版摘要与历史 / 审计结构。
 - ✅ 分析器与训练记录器显式校验输入 / 输出与 JSON 合法性；不静默吞掉提供器或数据错误。
 - ⚠️ 尚未实现：像素级 / 语义级结构变化检测、基于用户身份与授权区域的策略、审批流、防篡改审计账本；当前 `ContentGuard` 是基于注册表与操作元数据的策略层，审计可被数据库写权限修改。详见 6.6 与 6.7 的限制说明。
+- ⚠️ **明确不做（当前原则下）**：真正的天空替换 / 云层生成、凭空添加太阳圆盘或物体、生成式重绘 / 扩图 / 内容生成、局部光斑绘制、几何变形等改变原始内容的能力；第六阶段的"阳光 / 天空 / 植被"只是光照与色彩层面的非生成式增强，不改变内容身份。若未来用户明确要求放宽核心原则，必须先修改项目原则、`ContentGuard` 策略、审计与真实感验证，而不是把内容替换伪装成普通效果。
 
-### 6.10 历史记录
+### 6.11 历史记录
 
 - 历史是 `HistoryEntry(action, timestamp, nodes)` 时间线；`nodes` 是完整不可变节点快照（调整 / 效果、参数、enabled、可选蒙版）。
 - 撤销 / 重做只移动索引；修改参数、启停、设置 / 替换 / 移除蒙版、重排后都从原图重新渲染，结果可复现。
@@ -981,7 +1130,7 @@ SQLite 表：
 - 历史在 `Editor` 内存中；通过 `ProjectManager.save_editor` / `create_project` 保存到 SQLite 后，可连同重做分支与当前索引完整恢复（`Editor.restore` / `History.from_entries`）。审计日志独立于历史，不随撤销回退。
 - 训练数据集记录的是**记录时刻**的编辑状态，不会随后续撤销改变（已成片、已保存的样本不受影响）；完整撤销历史请从工程库读取。
 
-### 6.11 图像 I/O 细节与当前限制
+### 6.12 图像 I/O 细节与当前限制
 
 - 读取：OpenCV 解码，转为 float32 sRGB；OpenCV 默认按 JPEG EXIF 方向调整像素方向（开发中实测过 orientation=6 的 JPEG），但**导出不保留 EXIF / ICC / XMP 元数据**。
 - 色彩：仅支持 sRGB 编码与 Rec.709 亮度权重，不做 ICC 色彩管理；广色域照片按 sRGB 数值处理。
@@ -994,7 +1143,7 @@ SQLite 表：
 - 内容守卫的判定基于操作类型与声明元数据；直接调用底层 `Pipeline` / `AdjustmentNode` 可绕过守卫（仅应作为内部渲染 / 测试 API）。
 - 工具调用层与 `Editor` / `ProjectManager` 同进程、非线程安全；它不是安全沙箱，也不限制自定义 handler 的行为。`list_operations`、`analyze_image(include_histograms=True)`、完整历史 / 审计输出未做 token 预算，接入 LLM 时应按需选择参数或截断；工具错误信息可能包含本地路径与内部异常文本。
 
-### 6.12 算法与性能优化
+### 6.13 算法与性能优化
 
 第三阶段基础功能跑通后做了一轮针对性优化（保持公开 API 与视觉语义不变，全部测试通过）：
 
@@ -1004,6 +1153,7 @@ SQLite 表：
 4. **大半径辉光**：`SoftGlowEffect` 的大 sigma 先用面积插值降采样、在低分辨率做高斯模糊、再线性插值放大；半径 0.03 的常规 sigma 直接使用 OpenCV 可分离高斯模糊。
 5. **薄雾**：低分辨率随机噪声源按（宽高比, seed）通过 `lru_cache` 缓存，再插值到原图尺寸；渲染重复调用时无需重新生成随机场。
 6. **模型 / 数据接口**：分析器与训练记录器只做轻量 JSON 规范化与文件哈希，不引入模型运行时依赖。
+7. **第六阶段风格效果**：`SunlightEffect` 为向量化径向光照（无高斯模糊、无随机数）；`SkyToneEffect` / `FoliageEffect` 复用 OpenCV HLS 向量化转换；风格预设展开为 4–9 个普通节点，不引入模型推理。4.2MP 图像在普通 CPU 上为秒级；Jetson / 树莓派需按实机评估，建议批量离线处理。
 
 参考测量（同机、1200×800 合成演示图、重复测量取最短时间；不同硬件会不同，测试中**不做时间断言**）：
 
@@ -1038,7 +1188,8 @@ SQLite 表：
 
 3. **接入未来训练好的蒙版 / 分割模型**
    - 实现 `MaskProvider.predict(image, subject) -> Mask`；通过 `MaskManager.from_provider` 获得蒙版；
-   - 分割结果仅作为蒙版权重，原图内容不被模型改写。
+   - 分割结果仅作为蒙版权重，原图内容不被模型改写；
+   - `MaskSubject` 已包含 `SKY`、`PLANT` 等类别：训练好的天空 / 植被分割蒙版可直接作为 `SkyToneEffect` / `FoliageEffect`（或任何局部调整 / 效果）的节点蒙版；测试 `test_style_stage6.py` 覆盖了占位分割器 → 蒙版 → 天空 / 植被效果的链路。当前没有内置分割模型。
 
 4. **接入未来训练好的参数建议模型**
    - 实现 `AdjustmentRecommender.recommend(image, analysis=None) -> Sequence[AdjustmentProposal]`；
@@ -1046,14 +1197,21 @@ SQLite 表：
 
 5. **训练数据与工程桥接**
    - `TrainingDataset` 的 JSONL 与文件目录可直接供训练脚本读取；`TrainingSample.to_dict / from_dict` 提供稳定的 `schema_version="1.0"`；
+   - 风格预设展开后的节点（含 `sunlight` / `sky_tone` / `foliage`）与蒙版自动进入训练样本；测试覆盖了 `golden` 预设 → `TrainingDataset` → 重新读取；
    - `ProjectManager.export_training_sample(project_id, dataset, ...)` 可把已保存工程的当前编辑状态导出为训练样本；完整工程历史与审计仍在 SQLite 工程库中；
-   - 训练脚本、模型、训练循环由使用者自行实现；本仓库不包含训练代码或权重。
+   - 训练样本不单独记录 look 名称 / 偏好对象；如需显式监督标签，可在 `Feedback.tags` 中记录或确定训练目标后扩展 schema；
+   - 训练脚本、模型、训练循环由使用者自行实现；本仓库不包含训练代码或权重。Jetson 上训练完成后，按上面的 `MaskProvider` / `AnalysisProvider` / `AdjustmentRecommender` 接口接回即可。
 
 6. **内容策略与工程存储**
    - `ContentGuard(allowed_categories=..., allowed_effect_families=..., allow_structural_changes=..., allow_generative_edits=...)` 可按产品策略收紧 / 配置；`Editor(image, guard=...)` 与 `ProjectManager(root, guard=...)` 接受自定义策略；
    - 工程的保存 / 加载接口集中在 `ProjectManager`；历史恢复通过 `Editor.restore` + `History.from_entries`。后续若扩展存储后端，应保持 `ProjectInfo / ExportRecord / 训练样本` 的字段兼容。
 
-7. **接入 LLM 或自定义 Agent 编排（第五阶段接口已就绪，LLM 本身未接入）**
+7. **新增 / 调整风格预设**（`looks/`）
+   - 在 `looks/presets.py` 的 `_LOOKS` 中新增 `LookPreset`（基础参数为普通调整 / 效果强度；`strength` 与偏好会自动缩放 / 叠加并裁剪）；或通过 `apply_look(editor, LookPreset(...))` 使用临时预设；
+   - 若预设包含新操作类型，必须在 `agent/catalog.py` 补充参数 schema；`looks` CLI、`list_looks` 工具与测试会自动发现新预设；当前 7 个预设的端到端测试在 `test_style_stage6.py`；
+   - 预设是全局配方，不含局部蒙版；天空 / 植被局部处理由蒙版 + 对应效果另行叠加。
+
+8. **接入 LLM 或自定义 Agent 编排（第五阶段接口已就绪，LLM 本身未接入）**
    - 用 `AgentToolbox(editor, analyzer=..., project_manager=..., dataset=...)` 绑定会话；`openai_tools()` 得到 OpenAI / DeepSeek 兼容 `tools` 数组；把模型返回的 `tool_calls`（或含 `tool_calls` 的消息）交给 `parse_tool_calls()` / `handle_tool_calls()` / `execute_calls()`，再用 `ToolResult.to_openai_tool_message()` 回填下一轮消息；
    - 推荐宿主循环：把 `tool_schemas()` 中 `requires_confirmation=True` 的工具调用展示给用户并取得许可后，再用 `confirmed=True` 单独执行；只读 / 普通编辑工具按模型请求执行即可（编辑仍写入审计、可撤销）；
    - 扩展工具：`toolbox.registry.register_tool(...)` 注册自定义工具（自己负责 handler 的安全性与幂等性）；扩展操作：在 `ai_photography/agent/catalog.py` 为新的已登记操作补充参数 schema，并更新 `tests/test_agent_tools.py` 的目录覆盖断言；
@@ -1068,15 +1226,16 @@ SQLite 表：
 | 第三阶段 | ✅ 已完成 | 基础图像分析、`AnalysisProvider`、非生成式氛围 / 光照效果、统一训练样本与 JSONL 数据集、算法 / 性能优化 |
 | 第四阶段 | ✅ 已完成 | `ContentGuard` 非生成式权限与只追加审计、SQLite 工程数据库、项目创建 / 保存 / 加载 / 删除、完整历史与蒙版恢复、导出记录、工程 → 训练样本导出桥 |
 | 第五阶段 | ✅ 已完成 | AI 工具调用接口：`AgentToolbox` / `ToolRegistry`、JSON Schema 参数校验、OpenAI-compatible 工具清单与 `tool_calls` 解析、结构化错误与确认门控、工程 / 训练记录工具、`main.py tools` 与模拟工具调用示例（不接 LLM） |
-| 后续阶段 | 计划中 | LLM 实际接入与自动 Agent 编排（可选）、个人审美学习（**按用户安排靠后**）、可选语义分析 / 蒙版 / 参数建议模型接入（只分析与建议，不生成重绘）；继续优化黄金时刻等较重的效果、更多基础氛围效果（轮廓光 / 光束 / 物理体积雾等）、更精细的局部色调映射与色彩管理；像素级结构检测、授权区域 / 多用户权限、防篡改审计与工程同步 |
+| 第六阶段 | ✅ 已完成 | 大胆但写实的风格系统：7 个风格预设 + 6 维用户偏好 + 力度；`SunlightEffect`（程序化阳光光晕）、`SkyToneEffect`（天空调色，需蒙版）、`FoliageEffect`（植被增强）；`looks/`、`apply_look`、`list_looks`、CLI `looks` / `style`、18 个基础 Agent 工具；训练样本自动记录新节点；`MaskProvider` 接入新效果的测试链路（不训练模型） |
+| 后续阶段 | 计划中 | 在 Jetson 等设备上训练天空 / 植被分割、分析、参数建议等模型并接回预留接口；用户明确要求后再做 LLM 实际接入与自动 Agent 编排；个人审美学习（**按用户安排靠后**）；可选更高级光照 / 局部效果与更真实的内容编辑能力（**只有用户明确同意放宽核心原则后才考虑，且必须单独设计、验证与审计**）；像素级结构检测、授权区域 / 多用户权限、防篡改审计与工程同步 |
 
-> 第五阶段完成的是**工具调用接口**，不包含 LLM 客户端、自动编排或审美学习；这些与模型训练一样，当前没有对应公开 API 或占位模块。训练数据、工程与训练样本桥接已经可用；**模型训练本身由使用者自行实施**，本仓库不包含训练脚本、训练循环或模型权重。
+> 第六阶段完成的是**确定性的风格与光照 / 色彩能力**，不包含 LLM 客户端、自动 Agent 编排、审美学习、模型训练或真正的天空替换 / 生成式内容编辑。训练数据、工程与训练样本桥接已经可用；**模型训练本身由使用者在 Jetson 等设备上自行实施**，本仓库不包含训练脚本、训练循环或模型权重。
 
 ---
 
 ## 8. 测试覆盖
 
-当前测试位于 `ai_photography/tests/`，共 **247 个**：
+当前测试位于 `ai_photography/tests/`，共 **258 个**：
 
 - `test_colorspace.py`：sRGB 传递函数、扩展高光、往返精度；
 - `test_image_io.py`：`ImageData` 不可变性、8/16 位读取、PNG 往返、格式转换、灰度、透明通道、异常路径、禁止覆盖原图；
@@ -1084,16 +1243,43 @@ SQLite 表：
 - `test_adjustments_stage2.py`：白平衡、高光与阴影、曲线、HSL 的公式、校验、选择性、扩展高光、JSON 往返；
 - `test_analysis.py`：直方图、影调 / 色彩 / 质量统计、边界图像、严格 JSON、分析提供器成功与失败路径；
 - `test_effects.py`：空气透视、薄雾、柔光辉光、黄金时刻的公式 / 确定性 / 参数校验 / 蒙版与历史集成 / 降采样路径；
+- `test_style_stage6.py`：`SunlightEffect` / `SkyToneEffect` / `FoliageEffect` 的恒等 / 参数校验 / 确定性 / 暖光与天空压深 / 选择性绿色增强 / 局部蒙版；7 个风格预设目录、`StylePreference` 范围与 `from_dict`、力度缩放与偏好叠加 / 抵消、`apply_look` 守卫预检（拒绝时不留部分节点）、历史 / 审计 / 撤销重做；`MaskProvider` 占位分割器驱动天空 / 植被效果；风格节点记录进训练样本与重新读取；Agent `list_looks` / `apply_look` 与新效果工具（含 `sky_tone` 蒙版）；
 - `test_content_guard.py`：默认允许 / 拒绝策略、可配置类别与效果类别、结构性 / 生成式 / 未登记操作拦截、Editor 全操作审计字段（参数 / 区域 / 类型）、被拒尝试、`Editor.restore` 重新校验、审计结构与序号；
 - `test_storage_projects.py`：工程创建 / 保存 / 加载完整历史与重做分支、审计与蒙版恢复、原图复制（PNG / JPEG / 内存原图）、蒙版清理、导出记录与状态保存、工程 → 训练样本桥接、原图 / 蒙版 / 历史 / 审计 / 索引篡改检测、内容守卫加载校验、删除与生命周期错误；
 - `test_training_dataset.py`：统一格式校验与往返、JSONL 数据集记录、产物哈希与蒙版去重、重复 id / 非法输入、坏索引行、模型接口预留；
-- `test_agent_tools.py`：JSON Schema 子集校验与 schema 定义校验、ToolSpec / ToolRegistry 注册与元数据、OpenAI / 简化 `tool_calls` 解析与坏载荷、成功 / 校验失败 / 未知工具 / 异常 / 守卫拒绝 / 不可序列化返回等结构化结果、`ToolResult` 消息格式、确认门控与批处理、11 种操作目录与默认值一致性、5 种蒙版 JSON 构建与错误、16 个基础工具的完整编辑 / 历史 / 审计 / 分析 / 导出流程（含源文件保护）、受限内容策略下的 `content_policy_denied`、工程 / 训练记录工具与确认、自定义工具注册、分析提供器注入；
+- `test_agent_tools.py`：JSON Schema 子集校验与 schema 定义校验、ToolSpec / ToolRegistry 注册与元数据、OpenAI / 简化 `tool_calls` 解析与坏载荷、成功 / 校验失败 / 未知工具 / 异常 / 守卫拒绝 / 不可序列化返回等结构化结果、`ToolResult` 消息格式、确认门控与批处理、14 种操作目录与默认值一致性、5 种蒙版 JSON 构建与错误、18 个基础工具的完整编辑 / 历史 / 审计 / 分析 / 导出流程（含源文件保护）、受限内容策略下的 `content_policy_denied`、工程 / 训练记录工具与确认、自定义工具注册、分析提供器注入；
 - `test_pipeline.py`、`test_history.py`、`test_editor.py`：节点顺序 / 启停 / 裁剪、历史、编辑器操作与导出保护；
 - `test_masks.py`、`test_local_editing.py`：蒙版创建 / I/O / 提供器适配、局部渲染与蒙版生命周期；
-- `test_cli.py`：`edit`（基础 + 第二阶段 + 第三阶段效果）、`demo`、`analyze`（文本 / JSON / 错误）、`tools`（文本 / 中立 JSON / OpenAI tools JSON）、曲线解析、五个阶段示例脚本（含工程工作流、工具调用模拟与训练样本记录）。
+- `test_cli.py`：`edit`（基础 + 第二阶段 + 第三阶段效果）、`demo`、`analyze`（文本 / JSON / 错误）、`tools`（文本 / 中立 JSON / OpenAI tools JSON）、`looks`（文本 / JSON）、`style`（预设 + 偏好 + 天空调色 + 训练样本 + 覆盖原图保护）、曲线解析、六个阶段示例脚本（含工程工作流、工具调用模拟、风格工作流与训练样本记录）。
 
 运行：
 
 ```bash
 python -m unittest discover -s ai_photography/tests -t . -v
 ```
+
+---
+
+## 9. 部署与训练交接（Jetson / 树莓派 / 普通 CPU）
+
+### 9.1 独立运行条件
+
+- **运行时完全本地**：图像处理、风格预设、分析、工程 SQLite、内容守卫 / 审计、Agent 工具执行都不调用网络、不调用 LLM、不需要模型权重；`numpy` + `opencv-python-headless` + 标准库 `sqlite3` 即可。没有对开发环境或对话服务的运行时依赖。
+- **Python / 平台**：当前验证环境为 Python 3.13.3（Windows）；`requirements.txt` 为 `numpy>=2.1,<3.0`、`opencv-python-headless>=4.10,<5.0`，当前 NumPy 2.3 需要 **Python ≥ 3.11**。Jetson（JetPack / Ubuntu aarch64）或树莓派建议使用 64 位系统与 Python 3.11+；**本轮未在 Jetson / 树莓派实机验证**，部署前请先在目标板运行全部测试并用小图验证 OpenCV 编解码（WebP/JPEG 等）。
+- **无 GPU 要求**：所有调整 / 效果都是 NumPy / OpenCV 向量化 CPU 运算，不强制 CUDA；Jetson 上训练好的模型推理属于未来接入项，不在本仓库。
+- **资源预期**：4.2MP 图像在开发机上渲染数百毫秒到数秒级（7 节点约 5.7s、导出约 7.8s；含较重的黄金时刻 / 辉光 / 阳光）；Jetson / 树莓派 CPU 会更慢，建议按批处理 / 离线出片设计，先实测再定并发；建议 4GB 以上内存，1GB 级设备处理 4MP 图像可能吃紧。
+- **风格预设**不仅增加节点数也增加 CPU 时间（`golden` / `dramatic` 等展开 9 个节点）；实时交互可降低图像尺寸或使用 `natural` / `vivid`（4–8 节点）。
+
+### 9.2 在 Jetson 上训练的衔接方式
+
+本仓库不包含训练循环、模型权重或审美学习；训练由使用者自行实施。训练完成后可按以下接口接回：
+
+1. **天空 / 植被等分割模型**：实现 `MaskProvider.predict(image, subject) -> Mask`，通过 `MaskManager.from_provider` 生成蒙版，再作为 `SkyToneEffect` / `FoliageEffect`（或任何局部调整 / 效果）的节点蒙版；`MaskSubject` 已包含 `SKY`、`PLANT`、`PERSON`、`BUILDING`、`FOREGROUND`、`BACKGROUND`、`SUBJECT`。`test_style_stage6.py` 用占位分割器验证了这条链路。
+2. **分析 / 审美评分模型**：实现 `AnalysisProvider`（`name` + `analyze(image) -> Mapping`）并传给 `ImageAnalyzer(providers=[...])` 或 `TrainingDataset(root, analyzer=...)`；输出只能作为分析结果，不得重绘图像。
+3. **参数 / 风格建议模型**：实现 `AdjustmentRecommender.recommend(image, analysis=None) -> Sequence[AdjustmentProposal]`；建议只包含 `Adjustment / VisualEffect` 与可选蒙版，仍应由 `Editor` 执行并经内容守卫 / 审计。当前没有内置推荐器或自动审美学习。
+4. **训练数据**：`TrainingDataset` 的 JSONL + 文件目录、`TrainingSample`（schema 1.0）、`ProjectManager.export_training_sample` 与 `record_training_sample` 均已可用；风格预设展开后的普通节点（含 `sunlight` / `sky_tone` / `foliage`）与蒙版会完整记录。look 名称 / 偏好对象不单独入样本，需要显式标签时可在 `Feedback.tags` 中记录，或在确定训练目标后扩展 schema。
+5. **推理部署**：训练好的模型可在 Jetson 或其他设备上以 `MaskProvider` / `AnalysisProvider` 接入本仓库；图像执行层仍可在任意 CPU 机器 / 树莓派上独立运行（前提是模型与运行时可用）。
+
+### 9.3 原则提醒
+
+“加太阳 / 改天空 / 树更绿”在当前实现中是**程序化光照、已有天空调色、已有植被增强**，属于非生成式后期；真正的天空替换、凭空添加太阳 / 云层、局部内容生成 / 重绘不在当前原则与 `ContentGuard` 允许范围内。若未来确需这类内容编辑能力，必须先明确修改项目核心原则、策略、审计与真实感验证，并单独设计对应的模型 / 数据 / 合成方式；不要在未确认前把内容替换混入普通风格预设。

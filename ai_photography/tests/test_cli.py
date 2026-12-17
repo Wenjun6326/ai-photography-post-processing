@@ -457,6 +457,87 @@ class CliTests(unittest.TestCase):
         for artifact in (sample.source, sample.result, *sample.masks):
             self.assertTrue((dataset_dir / artifact.path).is_file())
 
+    def test_looks_and_style_commands_apply_bold_look_preferences_and_sky(self) -> None:
+        code, stdout, stderr = self._run(["looks", "--format", "json"])
+        self.assertEqual(code, 0, msg=stderr)
+        self.assertEqual(stderr, "")
+        looks = json.loads(stdout)
+        self.assertEqual(
+            [item["name"] for item in looks["looks"]],
+            ["natural", "vivid", "rich", "golden", "cinematic", "airy", "dramatic"],
+        )
+        self.assertEqual(len(looks["looks"]), 7)
+        self.assertEqual(
+            looks["preference"]["fields"],
+            ["saturation", "contrast", "warmth", "glow", "foliage", "sunlight"],
+        )
+        code, stdout, stderr = self._run(["looks"])
+        self.assertEqual(code, 0, msg=stderr)
+        self.assertIn("可用风格预设（7 个", stdout)
+        self.assertIn("golden（暖阳）", stdout)
+
+        output = self.root / "style_out.jpg"
+        dataset_dir = self.root / "style_training"
+        code, stdout, stderr = self._run(
+            [
+                "style",
+                str(self.source),
+                str(output),
+                "--look",
+                "rich",
+                "--strength",
+                "1.0",
+                "--saturation-bias",
+                "0.1",
+                "--contrast-bias",
+                "0.05",
+                "--foliage-bias",
+                "0.1",
+                "--sky-tone",
+                "0.4",
+                "--sky-horizon",
+                "0.6",
+                "--quality",
+                "90",
+                "--dataset-dir",
+                str(dataset_dir),
+                "--rating",
+                "4",
+                "--tags",
+                "bold,style",
+                "--notes",
+                "风格示例",
+                "--split",
+                "train",
+            ]
+        )
+        self.assertEqual(code, 0, msg=stderr)
+        self.assertEqual(stderr, "")
+        self.assertTrue(output.is_file())
+        self.assertEqual(self.source.read_bytes(), self.original_bytes)
+        for marker in ("风格预设：rich（浓郁）", "应用节点：", "天空色调", "训练样本：", "分析对比："):
+            self.assertIn(marker, stdout)
+        exported = load_image(output)
+        self.assertEqual((exported.width, exported.height), (16, 12))
+
+        dataset = TrainingDataset(dataset_dir)
+        samples = list(dataset.iter_samples())
+        self.assertEqual(len(samples), 1)
+        sample = samples[0]
+        self.assertEqual(sample.split, "train")
+        self.assertEqual(sample.feedback.rating, 4)
+        self.assertEqual(sample.feedback.tags, ("bold", "style"))
+        node_types = [node.type for node in sample.nodes]
+        for type_name in ("contrast", "saturation", "foliage", "golden_hour", "soft_glow", "sky_tone"):
+            self.assertIn(type_name, node_types)
+        self.assertEqual(len(sample.masks), 1)
+        self.assertTrue((dataset_dir / "samples.jsonl").is_file())
+
+        code, stdout, stderr = self._run(["style", str(self.source), str(self.source), "--look", "natural"])
+        self.assertEqual(code, 1)
+        self.assertIn("错误：", stderr)
+        self.assertEqual(self.source.read_bytes(), self.original_bytes)
+
     def test_tools_command_lists_agent_tool_schemas(self) -> None:
         code, stdout, stderr = self._run(["tools", str(self.source), "--format", "json"])
         self.assertEqual(code, 0, msg=stderr)
@@ -464,7 +545,7 @@ class CliTests(unittest.TestCase):
         schemas = json.loads(stdout)
         self.assertIsInstance(schemas, list)
         by_name = {item["name"]: item for item in schemas}
-        self.assertEqual(len(schemas), 16)
+        self.assertEqual(len(schemas), 18)
         self.assertIn("get_editor_state", by_name)
         self.assertIn("add_adjustment", by_name)
         self.assertIn("export_image", by_name)
@@ -475,7 +556,7 @@ class CliTests(unittest.TestCase):
         code, stdout, stderr = self._run(["tools", str(self.source), "--format", "openai"])
         self.assertEqual(code, 0, msg=stderr)
         openai_tools = json.loads(stdout)
-        self.assertEqual(len(openai_tools), 16)
+        self.assertEqual(len(openai_tools), 18)
         self.assertEqual(openai_tools[0]["type"], "function")
         self.assertEqual(
             {item["function"]["name"] for item in openai_tools},
@@ -484,7 +565,7 @@ class CliTests(unittest.TestCase):
 
         code, stdout, stderr = self._run(["tools", str(self.source)])
         self.assertEqual(code, 0, msg=stderr)
-        self.assertIn("可用 Agent 工具（16 个", stdout)
+        self.assertIn("可用 Agent 工具（18 个", stdout)
         self.assertIn("export_image", stdout)
         self.assertIn("写操作，需宿主确认", stdout)
         self.assertIn("--format openai", stdout)

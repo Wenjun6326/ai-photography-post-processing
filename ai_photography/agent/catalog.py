@@ -284,6 +284,111 @@ _OPERATION_DEFINITIONS: dict[str, dict[str, Any]] = {
             }
         ),
     },
+    "sunlight": {
+        "summary": "程序化阳光光晕：在指定方位叠加暖色核心亮区、大范围光晕与可选光束；只是光照叠加，不绘制太阳实体或纹理。可用蒙版限制到天空 / 画面一角。",
+        "params_schema": _params_schema(
+            {
+                "strength": _number(
+                    "阳光光照强度，范围 [0, 1]；0 不生效，日常 0.15-0.45，大胆 0.5-0.9，默认 0.0",
+                    default=0.0,
+                    minimum=0.0,
+                    maximum=1.0,
+                ),
+                "center_x": _number(
+                    "光源中心归一化横坐标（0 左，1 右），默认 0.72",
+                    default=0.72,
+                    minimum=0.0,
+                    maximum=1.0,
+                ),
+                "center_y": _number(
+                    "光源中心归一化纵坐标（0 上，1 下），默认 0.22",
+                    default=0.22,
+                    minimum=0.0,
+                    maximum=1.0,
+                ),
+                "radius": _number(
+                    "光晕半径（较短边长的比例），范围 [0.05, 1.5]，默认 0.42",
+                    default=0.42,
+                    minimum=0.05,
+                    maximum=1.5,
+                ),
+                "warmth": _number(
+                    "光色暖度，0 偏中性白，1 偏金橙，默认 0.65",
+                    default=0.65,
+                    minimum=0.0,
+                    maximum=1.0,
+                ),
+                "rays": _number(
+                    "角度光束强度，0 为纯光晕，默认 0.15",
+                    default=0.15,
+                    minimum=0.0,
+                    maximum=1.0,
+                ),
+            }
+        ),
+    },
+    "sky_tone": {
+        "summary": "天空色调（非生成式）：压深天空、把蓝 / 青推向深蓝并提升饱和度、在地平线附近叠加暖色大气辉光；不替换云层或生成天空。强烈建议配合天空蒙版使用（无蒙版会作用于整图）。",
+        "params_schema": _params_schema(
+            {
+                "strength": _number(
+                    "整体强度，范围 [0, 1]；0 不生效，默认 0.0",
+                    default=0.0,
+                    minimum=0.0,
+                    maximum=1.0,
+                ),
+                "deepen": _number(
+                    "压深天空明度的程度，范围 [0, 1]，默认 0.55",
+                    default=0.55,
+                    minimum=0.0,
+                    maximum=1.0,
+                ),
+                "blue_depth": _number(
+                    "深蓝化 / 提饱和程度，范围 [0, 1]，默认 0.55",
+                    default=0.55,
+                    minimum=0.0,
+                    maximum=1.0,
+                ),
+                "horizon_warmth": _number(
+                    "地平线暖色大气辉光强度，范围 [0, 1]，默认 0.35",
+                    default=0.35,
+                    minimum=0.0,
+                    maximum=1.0,
+                ),
+                "horizon": _number(
+                    "地平线归一化纵向位置（0 顶部，1 底部），默认 0.58",
+                    default=0.58,
+                    minimum=0.0,
+                    maximum=1.0,
+                ),
+            }
+        ),
+    },
+    "foliage": {
+        "summary": "植被增强（非生成式选择性色彩）：只对已有像素中的黄绿 / 绿色区域做向绿牵引、增饱和与可选压深；不改叶片形状、不新增植物；红橙蓝与灰色基本不受影响。",
+        "params_schema": _params_schema(
+            {
+                "strength": _number(
+                    "植被增强强度，范围 [0, 1]；0 不生效，默认 0.0",
+                    default=0.0,
+                    minimum=0.0,
+                    maximum=1.0,
+                ),
+                "lushness": _number(
+                    "鲜绿程度：把黄绿 / 褐绿向绿色牵引并提升饱和度，范围 [0, 1]，默认 0.65",
+                    default=0.65,
+                    minimum=0.0,
+                    maximum=1.0,
+                ),
+                "deepen": _number(
+                    "压深程度，让植被更有层次，范围 [0, 1]，默认 0.35",
+                    default=0.35,
+                    minimum=0.0,
+                    maximum=1.0,
+                ),
+            }
+        ),
+    },
 }
 
 

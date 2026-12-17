@@ -6,6 +6,8 @@
     python main.py demo [选项]
     python main.py analyze 输入照片 [--json] [--bins 256]
     python main.py tools 输入照片 [--format text|json|openai]
+    python main.py looks [--format text|json]
+    python main.py style 输入照片 输出照片 --look golden [--strength 1.0] [偏好选项]
 
 ``edit`` 读取照片、添加可选的非破坏性调整 / 效果并导出新文件。默认包含曝光、
 对比度、饱和度三个基础调整；其他选项仅在传入非中性值时添加：
@@ -24,6 +26,8 @@
 ``analyze`` 输出不依赖大模型的基础影调、色彩、质量统计；``--json`` 输出完整 JSON。
 ``tools`` 列出绑定到某张照片的 Agent 工具定义（只读，不调用 LLM）；``--format openai``
 输出可直接传给 OpenAI / DeepSeek 兼容函数调用 API 的 ``tools`` JSON。
+``looks`` 列出风格预设；``style`` 套用风格预设 + 个人偏好 + 可选天空调色并导出成片
+（非生成式、不训练模型；偏好如饱和度 / 对比度可调）。
 """
 
 from __future__ import annotations
@@ -55,10 +59,13 @@ from ai_photography import (
     SaturationAdjustment,
     SoftGlowEffect,
     WhiteBalanceAdjustment,
+    list_looks,
     load_image,
+    look_names,
     save_image,
 )
 from examples.generate_sample import generate_sample_image
+from examples.style_workflow import run_style_workflow
 
 
 def _add_adjustment_arguments(parser: argparse.ArgumentParser) -> None:
@@ -311,6 +318,75 @@ def _command_tools(args: argparse.Namespace) -> int:
     return 0
 
 
+def _command_looks(args: argparse.Namespace) -> int:
+    """列出风格预设与偏好字段（不读取照片、不修改文件）。"""
+    looks = list_looks()
+    if args.format == "json":
+        print(
+            json.dumps(
+                {
+                    "looks": [preset.to_dict() for preset in looks],
+                    "strength": {"min": 0.0, "max": 1.5, "default": 1.0},
+                    "preference": {
+                        "fields": [
+                            "saturation",
+                            "contrast",
+                            "warmth",
+                            "glow",
+                            "foliage",
+                            "sunlight",
+                        ],
+                        "min": -0.5,
+                        "max": 0.5,
+                        "default": 0.0,
+                    },
+                },
+                ensure_ascii=False,
+                indent=2,
+            )
+        )
+    else:
+        print(f"可用风格预设（{len(looks)} 个；非生成式，全部展开为普通可撤销节点）：")
+        for preset in looks:
+            print(f"- {preset.name}（{preset.display_name}）：{preset.description}")
+        print(
+            "个人偏好：--saturation-bias / --contrast-bias / --warmth-bias / "
+            "--glow-bias / --foliage-bias / --sunlight-bias（各 [-0.5, 0.5]）；"
+            "--strength 控制整体力度 [0, 1.5]。"
+        )
+        print(
+            "用法：python main.py style 输入照片 输出照片 --look golden "
+            "--saturation-bias 0.12 --contrast-bias 0.08"
+        )
+    return 0
+
+
+def _command_style(args: argparse.Namespace) -> int:
+    """套用风格预设 + 偏好 + 可选天空调色并导出。"""
+    tags = tuple(tag.strip() for tag in args.tags.split(",") if tag.strip())
+    run_style_workflow(
+        args.input,
+        args.output,
+        look=args.look,
+        strength=args.strength,
+        saturation_bias=args.saturation_bias,
+        contrast_bias=args.contrast_bias,
+        warmth_bias=args.warmth_bias,
+        glow_bias=args.glow_bias,
+        foliage_bias=args.foliage_bias,
+        sunlight_bias=args.sunlight_bias,
+        sky_tone=args.sky_tone,
+        sky_horizon=args.sky_horizon,
+        quality=args.quality,
+        dataset_dir=args.dataset_dir,
+        rating=args.rating,
+        tags=tags,
+        notes=args.notes,
+        split=args.split,
+    )
+    return 0
+
+
 def _command_demo(args: argparse.Namespace) -> int:
     output_dir = Path(args.output_dir)
     source_path = output_dir / "demo_synthetic_source.jpg"
@@ -382,6 +458,66 @@ def build_parser() -> argparse.ArgumentParser:
         help="输出格式：text 摘要 / json 中立 tool schemas / openai OpenAI-compatible tools JSON",
     )
     tools_parser.set_defaults(handler=_command_tools)
+
+    looks_parser = subparsers.add_parser(
+        "looks", help="列出风格预设与个人偏好字段（非生成式；不训练模型）"
+    )
+    looks_parser.add_argument(
+        "--format",
+        choices=("text", "json"),
+        default="text",
+        help="输出格式：text 摘要 / json 完整预设参数",
+    )
+    looks_parser.set_defaults(handler=_command_looks)
+
+    style_parser = subparsers.add_parser(
+        "style", help="套用风格预设 + 个人偏好 + 可选天空调色并导出成片"
+    )
+    style_parser.add_argument("input", help="输入照片路径（只读使用）")
+    style_parser.add_argument("output", help="成片输出路径（不能与输入相同）")
+    style_parser.add_argument(
+        "--look", choices=look_names(), default="golden", help="风格预设，默认 golden"
+    )
+    style_parser.add_argument(
+        "--strength", type=float, default=1.0, help="整体力度 [0, 1.5]，默认 1.0"
+    )
+    for flag, label in (
+        ("saturation", "饱和度"),
+        ("contrast", "对比度"),
+        ("warmth", "暖度"),
+        ("glow", "光晕"),
+        ("foliage", "植被"),
+        ("sunlight", "阳光"),
+    ):
+        style_parser.add_argument(
+            f"--{flag}-bias",
+            type=float,
+            default=0.0,
+            help=f"个人偏好：{label}增量 [-0.5, 0.5]，默认 0",
+        )
+    style_parser.add_argument(
+        "--sky-tone",
+        type=float,
+        default=0.0,
+        help="可选：天空色调强度 [0, 1]；用线性渐变天空蒙版限制在画面上方（不替换天空）",
+    )
+    style_parser.add_argument(
+        "--sky-horizon", type=float, default=0.57, help="天空渐变地平线位置 [0,1]，默认 0.57"
+    )
+    style_parser.add_argument(
+        "--quality", type=int, default=95, help="JPEG / WebP 质量 1-100，默认 95"
+    )
+    style_parser.add_argument("--dataset-dir", default=None, help="可选：训练数据集目录")
+    style_parser.add_argument("--rating", type=int, default=None, help="可选：1-5 星评分")
+    style_parser.add_argument("--tags", default="", help="可选：逗号分隔的反馈标签")
+    style_parser.add_argument("--notes", default="", help="可选：反馈备注")
+    style_parser.add_argument(
+        "--split",
+        choices=("unspecified", "train", "validation", "test"),
+        default="unspecified",
+        help="可选：训练样本划分，默认 unspecified",
+    )
+    style_parser.set_defaults(handler=_command_style)
     return parser
 
 
