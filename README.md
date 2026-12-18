@@ -2,9 +2,9 @@
 
 > 真实照片，真实后期。
 
-一个面向真实照片的非生成式、非破坏性 AI 摄影后期系统。它不是 AI 图片生成器：不做生成式重绘、不增删物体、不改变结构；原始图片始终只读，所有修改都是可撤销、可关闭、可重排的独立节点，并可通过蒙版限制作用范围。内容守卫在编辑入口拒绝结构性 / 生成式操作，审计日志记录每次操作的类型、参数与作用区域；工程可持久化到 SQLite 并完整恢复历史、蒙版、审计与导出记录；第五阶段提供**不接入 LLM 的 AI 工具调用接口**；第六阶段加入**大胆但仍写实的风格系统**：程序化阳光光晕、天空色调（配合天空蒙版）、植被增强，以及可调力度与个人偏好的风格预设；第七阶段根据用户反馈（“不够柔和、死黑太多、过于油腻”）与摄影 / 色彩感知调研，重做为**感知友好的柔和写实算法**：胶片柔调（抬黑位、托阴影、高光肩部、高光降彩度）+ OKLab 自然饱和度（低彩多提、高彩克制、保护暖色记忆色）+ 8 个重写预设（含新增的“胶片柔调”）。
+一个面向真实照片的非生成式、非破坏性 AI 摄影后期系统。它不是 AI 图片生成器：不做生成式重绘、不增删物体、不改变结构；原始图片始终只读，所有修改都是可撤销、可关闭、可重排的独立节点，并可通过蒙版限制作用范围。内容守卫在编辑入口拒绝结构性 / 生成式操作，审计日志记录每次操作的类型、参数与作用区域；工程可持久化到 SQLite 并完整恢复历史、蒙版、审计与导出记录；第五阶段提供**不接入 LLM 的 AI 工具调用接口**；第六阶段加入**大胆但仍写实的风格系统**：程序化阳光光晕、天空色调（配合天空蒙版）、植被增强，以及可调力度与个人偏好的风格预设；第七阶段根据用户反馈（“不够柔和、死黑太多、过于油腻”）与摄影 / 色彩感知调研，重做为**感知友好的柔和写实算法**：胶片柔调（抬黑位、托阴影、高光肩部、高光降彩度）+ OKLab 自然饱和度（低彩多提、高彩克制、保护暖色记忆色）+ 8 个重写预设（含新增的“胶片柔调”）；第八阶段回答“能不能根据照片自主使用蒙版”：实现**自动蒙版与局部规划**——无模型启发式（天空 / 植被 / 前景暗部）+ 可插拔模型 / 外部蒙版（`MaskProvider` / `DirectoryMaskProvider`）+ `AutoMaskPlanner` / `AutoEditPlan`，只对检测到的区域做非生成式局部调整，黑白照片保持中性黑白并只托举前景暗部。
 
-当前版本：`0.7.0`（**第七阶段已完成**：`FilmicToneEffect`、`VibranceAdjustment`、OKLab 工具、8 个风格预设（自然 / 鲜明 / 浓郁 / 暖阳 / 电影 / 通透 / 戏剧 / 胶片柔调）、6 维偏好；1 个调研文档与新旧对照；`apply_look` / `looks` / `style` CLI / 18 个基础 Agent 工具；风格节点自动进入历史、审计、工程与训练样本。**仍不做生成式重绘、不凭空添加太阳实体或替换天空云层、不接入 LLM、不做审美学习 / 模型训练**；训练由使用者在 Jetson 等设备上自行实施）。
+当前版本：`0.8.0`（**第八阶段已完成**：`HeuristicMaskProvider`、`DirectoryMaskProvider`、`AutoMaskPlanner` / `AutoEditPlan`、`apply_auto_plan`、`main.py auto`、`examples/auto_mask_workflow.py`、23 个新测试；总测试 **292 个**；`docs/auto-masks.md` 与交接 / 进度文档 `HANDOFF.md` / `PROGRESS.md`。**仍不做生成式重绘、不凭空添加太阳实体或替换天空云层、不接入 LLM、不做审美学习 / 模型训练；没有内置语义分割模型，没有正式浏览器 / 桌面交互窗口**；训练由使用者在 Jetson 等设备上自行实施）。
 
 ---
 
@@ -29,7 +29,8 @@
 | 非破坏性流水线 | 已实现 | 原图只读；每次渲染从原图重算；节点可启停、修改参数、删除、重排；效果与蒙版一起进入历史 |
 | 撤销 / 重做 / 恢复原图 | 已实现 | 不可变节点快照时间线（含蒙版）；撤销后新编辑丢弃重做分支 |
 | 导出保护 | 已实现 | 禁止覆盖原始图片路径（`SourceOverwriteError`）；允许覆盖自己之前的导出 |
-| 自动主体识别接口 | 仅预留接口 | `MaskSubject` + `MaskProvider` 协议与本仓库外的提供器适配；**没有内置任何分割 / 识别模型** |
+| 自动蒙版与局部规划（第八阶段） | 已实现 | `HeuristicMaskProvider`（无模型：天空 / 植被 / 前景暗部；黑白只用暗部前景）；`MaskProvider` + `DirectoryMaskProvider`（外部模型 / 手工蒙版）；`AutoMaskPlanner` 自动检测区域、按覆盖率阈值过滤，生成 `AutoEditPlan`（全局柔和基底 + 只对对应区域的局部节点）；`apply_auto_plan` 预检后写入历史 / 审计；黑白保持纯黑白；不替换天空 / 不增删内容 |
+| 自动主体识别 | 启发式 + 模型接口；**无内置语义分割模型** | `MaskSubject` + `MaskProvider` 协议；`HeuristicMaskProvider` 支持天空 / 植被 / 前景；`DirectoryMaskProvider` 读取外部模型 / 手工蒙版（`sky.png` / `plant.png` / `foreground.png` / `building.png` 等）；建筑 / 人物等语义类别需用户模型；未训练模型 / 权重不在仓库 |
 | 内容守卫 | 已实现（策略层） | `ContentGuard` 在 Editor / ProjectManager 入口检查操作：默认允许全部已登记的非生成式调整 / 效果，拒绝未登记、结构性、生成式重绘操作；基于注册表与操作元数据，**不是像素级结构检测** |
 | 只追加审计日志 | 已实现 | 每次编辑（含被拒绝尝试）记录动作、节点、类型、显示名、类别、效果类别、参数、作用区域（整图 / 蒙版摘要）、允许状态、策略与原因；随工程持久化；**不是防篡改账本** |
 | SQLite 工程持久化 | 已实现 | `ProjectManager` + `ProjectDatabase`：项目创建 / 保存 / 加载 / 列表 / 删除；完整撤销重做历史、审计、原图副本、16 位蒙版文件、导出记录；加载时校验原图摘要、蒙版摘要、历史与审计结构 |
@@ -39,15 +40,18 @@
 | LLM 工具协议适配 | 已实现（接口层） | `openai_tools()` 输出 OpenAI / DeepSeek 兼容 `tools`；`parse_tool_calls()` 解析 `tool_calls` 载荷；`ToolResult.to_openai_tool_message()` 回填 `role="tool"` 消息；支持单个调用 / 消息字典 / 空列表 |
 | 工具错误与确认门控 | 已实现 | 结构化错误码（`tool_not_found` / `invalid_arguments` / `confirmation_required` / `content_policy_denied` / `execution_error` 等）；导出成片、导出工程、删除工程必须显式 `confirmed=True`；编辑仍经过 `ContentGuard` 与只追加审计 |
 | 工具发现命令 | 已实现 | `python main.py tools 输入照片`（文本摘要）/ `--format json`（中立 schema）/ `--format openai`（OpenAI-compatible tools JSON）；只读，不调用 LLM |
-| 未来模型训练预留 | 数据与接口已就绪，**不做训练** | 统一 `TrainingSample` 格式、`TrainingDataset` JSONL 记录器（原图 / 成片 / 节点（含新效果）/ 蒙版 / 分析快照 / 反馈）；`AnalysisProvider`、`MaskProvider`、`AdjustmentRecommender` 三类模型接口；训练好的天空 / 植被分割模型实现 `MaskProvider` 后可通过 `MaskManager.from_provider` 驱动 `SkyToneEffect` / `FoliageEffect` 等局部效果 |
-| CLI / 示例 | 已实现 | `python main.py edit` / `demo` / `analyze` / `tools` / `looks` / `style`；六个阶段示例脚本（含工具调用模拟、风格预设与偏好、工程持久化与训练样本导出）；调研与前后对照见 `docs/research/perceptual-soft-looks.md`；合成演示图由程序绘制，并非 AI 生成或真实照片 |
-| 自动化测试 | 已实现 | **269 个** `unittest` 测试；无 pytest / 网络 / GPU 依赖 |
+| 未来模型训练预留 | 数据与接口已就绪，**不做训练** | 统一 `TrainingSample` 格式、`TrainingDataset` JSONL 记录器（原图 / 成片 / 节点（含新效果）/ 蒙版 / 分析快照 / 反馈）；`AnalysisProvider`、`MaskProvider`、`AdjustmentRecommender` 三类模型接口；训练好的天空 / 植被 / 建筑 / 前景分割模型实现 `MaskProvider` 或输出外部蒙版后，`AutoMaskPlanner` 会优先使用并自动规划局部效果；`DirectoryMaskProvider` 可零代码接入 |
+| CLI / 示例 | 已实现 | `python main.py edit` / `demo` / `analyze` / `tools` / `looks` / `style` / `auto`；七阶段示例脚本（含自动蒙版、工具调用模拟、风格预设与偏好、工程持久化与训练样本导出）；调研与前后对照见 `docs/research/perceptual-soft-looks.md`、`docs/auto-masks.md`；合成演示图由程序绘制，并非 AI 生成或真实照片 |
+| 自动化测试 | 已实现 | **292 个** `unittest` 测试（含 23 个第八阶段测试）；无 pytest / 网络 / GPU 依赖 |
 | 运行依赖 | 保持精简 | 仍只有 NumPy + `opencv-python-headless`；SQLite 使用 Python 标准库 `sqlite3`，未新增运行依赖 |
 
 ### 尚未实现（规划中，**没有**用空函数或假接口冒充）
 
 - **模型训练本身**：没有训练循环、优化器、模型权重、预训练模型或推理引擎；当前只提供训练数据结构、模型接口与“工程 → 训练样本”导出桥；训练由使用者自行完成；
-- 自动人物 / 天空 / 建筑 / 植物 / 前景 / 背景 / 主体识别模型、语义分割、深度估计、光照分析模型（只预留 `MaskProvider` / `AnalysisProvider` / `AdjustmentRecommender` 接口；可用 `MaskManager.from_provider` 把训练好的天空 / 植被蒙版驱动 `SkyToneEffect` / `FoliageEffect`）；
+- 自动人物 / 天空 / 建筑 / 植物 / 前景 / 背景 / 主体**语义分割模型本身**、深度估计、光照分析模型：第八阶段实现了无模型启发式（天空 / 植被 / 前景暗部）与外部模型蒙版桥接（`MaskProvider` / `DirectoryMaskProvider`）以及自动局部规划，但**没有内置训练好的语义分割模型或权重**；建筑 / 人物 / 精细天空仍需用户自行训练或提供模型；`AnalysisProvider` / `AdjustmentRecommender` 仍只有接口；
+- **正式交互窗口（浏览器 / 桌面）**：尚未实现；当前入口是 CLI / Python API / Agent 工具，以及本地未入库的临时命令行交互台 `build/console/cli_studio.py`（Windows Terminal 里试用，不随仓库交付）。浏览器调色台或 Tkinter 桌面窗口是下一步的主要待办；
+- **自动蒙版的 Agent 工具**：`AgentToolbox` 尚未新增 `preview_auto_plan` / `apply_auto_plan`；自动规划本身是确定性规则，**不是 LLM 自主 Agent**，不会自动选风格 / 调参 / 审美评分；`AgentToolbox` 仍 18 个基础 + 7 个可选工具，操作目录仍 16 种、预设仍 8 个；
+- **`mono` 第 9 个预设**：尚未添加；自动方案内部有中性黑白基底，临时交互台有固定 `mono` 配方，但 `looks/` 仍 8 个预设；是否固化等待用户确认；
 - **真正的天空替换 / 云层生成、凭空添加太阳圆盘或物体、局部光斑 / 轮廓光 / 物理体积雾、基于真实深度图的空气透视**等改变原始内容或更高级的物理光照效果；当前提供的是**程序化阳光光照**（不绘制太阳实体）、**天空色调**（只作用于已有像素，需天空蒙版，不换云）与**植被增强**（只增强已有绿色），不是内容替换；第七阶段的胶片柔调 / 自然饱和度也只是影调与色彩层面；
 - 像素级 / 语义级结构变化检测、基于用户身份与授权区域的权限策略、审批流、多用户隔离、防篡改审计账本（当前 `ContentGuard` 是策略层，审计可被拥有数据库写权限的人改写）；
 - **LLM 接入与自动 Agent 编排**：没有 LLM 客户端、对话循环、自动工具选择、多步规划 / 重试编排或提示词模板；`AgentToolbox` 只负责“模型选好工具后”的校验、执行、确认门控与结果回填，`tool_calls` 载荷由调用方 / 测试模拟；
@@ -55,7 +59,7 @@
 - EXIF / ICC / XMP 元数据保留、RAW 解码、16 位成片导出、完整色彩管理、GPU 加速；
 - 工程云同步、跨机迁移、并发写入协调、数据库加密、导出文件移动后的自动重定位。
 
-> `agent/` 已真实实现工具调用协议与编辑器 / 风格 / 工程 / 训练记录工具；`looks/` 真实实现确定性风格预设与偏好；`core/oklab.py`、`effects/filmic.py`、`adjustments/vibrance.py` 真实实现第七阶段的感知友好影调 / 色彩算法；其中**不包含 LLM 客户端、网络请求、审美学习或训练代码**。`protection/`、`storage/`、`analysis/`、`effects/`、`training/` 只包含本 README 所述、经过测试的真实能力；没有用空函数或假接口冒充未实现功能。
+> `agent/` 已真实实现工具调用协议与编辑器 / 风格 / 工程 / 训练记录工具；`looks/` 真实实现确定性风格预设与偏好；`core/oklab.py`、`effects/filmic.py`、`adjustments/vibrance.py` 真实实现第七阶段的感知友好影调 / 色彩算法；`masks/heuristic.py`、`masks/directory.py`、`auto/planner.py`、`examples/auto_mask_workflow.py` 与 `main.py auto` 真实实现第八阶段的启发式自动蒙版、外部模型蒙版桥接与自动局部规划（测试 23 个）；其中**不包含 LLM 客户端、网络请求、审美学习、训练代码或内置分割模型**。`protection/`、`storage/`、`analysis/`、`effects/`、`training/` 只包含本 README 所述、经过测试的真实能力；没有用空函数或假接口冒充未实现功能。自动蒙版只限制已有非生成式效果的作用范围，不替换天空、不增删物体、不重绘；预览 / 审计 / 训练样本均为普通 Editor 节点与蒙版。
 >
 > **关于“加太阳 / 改天空 / 树更绿”**：本轮按“大胆但真实、不改变原始内容”的原则实现为**程序化阳光光照**（`SunlightEffect`）、**已有天空的色调处理**（`SkyToneEffect`，建议配天空蒙版）与**已有植被的选择性绿色增强**（`FoliageEffect`）；没有生成新太阳 / 云层、没有替换天空或增删物体。若需要真正的天空替换、凭空加太阳或生成式内容编辑，必须由使用者明确同意放宽项目核心原则、调整 `ContentGuard` 并另行设计 / 训练相应模型；当前没有这样做。
 
@@ -344,13 +348,75 @@ python -m examples.style_workflow examples/output/demo_synthetic_source.jpg \
 
 > 更完整的调研来源（Ansel Adams 分区系统、Hable / Houdini filmic toe-shoulder、自然感与记忆色研究、OKLab、vibrance、Darkroom 胶片指南、Vilmos Zsigmond 访谈、局部 tone mapping 光晕等）、算法公式、新旧指标与局限见 [docs/research/perceptual-soft-looks.md](docs/research/perceptual-soft-looks.md)。真实花照的新旧对照仅在本地 `build/comparisons/flower_old_vs_new.jpg`（用户照片不提交仓库）。
 
-### 3.9 运行测试
+### 3.9 第八阶段：自动蒙版与局部规划
+
+用户问“能不能根据照片，自主使用蒙版”。第八阶段同时做了两条路径，并给出可预览、
+可审计的自动局部方案：
+
+- **无模型启发式**：`HeuristicMaskProvider` 用经典 CV 估计天空（蓝 / 青 + 明亮低饱和
+  + 顶部连通 + 保守纵向渐隐）、植被（黄绿 / 绿色相带）、前景 / 暗部（亮度低分位）；
+  黑白照片不调用颜色启发式，只用暗部前景；
+- **模型 / 外部蒙版**：训练好的分割模型实现 `MaskProvider`，或把模型输出写成
+  `sky.png` / `plant.png` / `foreground.png` / `building.png` 放进目录，用
+  `DirectoryMaskProvider` / `--provider-dir` 接入；自动规划优先使用模型蒙版，缺失
+  类别按开关回退启发式（建筑不猜）；
+- **自动规划**：`AutoMaskPlanner` 只对通过覆盖率阈值的区域生成局部节点：
+  - 彩色：`natural` 柔和基底 + 前景局部托举 + 天空色调 + 植被增强（+ 模型建筑高光保护）；
+  - 黑白：中和轻微色偏 + 中性黑白胶片柔调 + 前景局部托举（+ 模型建筑保护），**不自动上色**；
+  - 没有可靠区域就不套蒙版；`strength=0` 只检测不应用；
+- **安全 / 预览**：`--dry-run` 只打印计划；`--mask-dir` 保存 16 位 PNG 蒙版（可直接
+  作为 `--provider-dir` 复用 / 替换）；`--dataset-dir` 记录含蒙版的训练样本；
+  `apply_auto_plan` 先经内容守卫预检（失败不留部分节点 / 审计），再写历史 / 审计。
+
+```bash
+# 自动方案 + 保存蒙版（合成风景可直接运行）
+python main.py auto examples/output/demo_synthetic_source.jpg build/auto_demo.jpg \
+    --mask-dir build/auto_demo_masks
+
+# 只看自动检测与计划、保存蒙版，不写成品
+python main.py auto examples/output/demo_synthetic_source.jpg --dry-run \
+    --mask-dir build/auto_demo_masks
+
+# 复用外部模型 / 手工蒙版（缺天空 / 植被 / 前景默认回退启发式；建筑不猜）
+python main.py auto 输入照片.jpg 成片.jpg --provider-dir build/model_masks
+
+# 真实照片（本地）：黑白建筑自动方案；花照自动方案
+python main.py auto build/architecture/IMG_20261030_150643_677.jpg build/auto_arch.jpg
+python main.py auto build/flower/DSC09080.webp build/auto_flower.jpg
+```
+
+合成彩色风景自动蒙版对照（原图 / 自动结果 / 检测蒙版：红=天空、绿=植被、蓝=前景暗部）：
+
+![合成风景自动蒙版对照](docs/images/auto_masks_demo.jpg)
+
+合成黑白建筑自动蒙版对照（原图 / 自动 / 蒙版：只有前景 / 暗部，无彩色处理）：
+
+![合成黑白建筑自动蒙版对照](docs/images/auto_masks_bw_demo.jpg)
+
+真实照片验证（用户照片只存本地 `build/`，不提交）：
+
+- **黑白建筑**：自动检测前景 / 暗部 40.4%，无天空 / 植被，建筑跳过；4 节点（1 个带
+  蒙版）；死黑 32.35% → 0%，P05 0.0084 → 0.0784，P95 0.4947 → 0.5255，平均亮度
+  0.1815 → 0.2271，最大 0.879 → 0.882（未裁切），彩度 → 0（纯黑白）。与上一版全局
+  黑白柔调相比：前景 P05 更高（0.078 vs 0.043），建筑 P95 更低（0.526 vs 0.577）——
+  蒙版让前景多开、建筑少提，证明是局部而非全局。对照：
+  `build/auto_stage8/arch_auto_compare.jpg`；
+- **花照**：植被 26.3%、前景 28.9%、天空被过滤；5 节点（2 个带蒙版）；死黑
+  6.98% → 0%，平均亮度 0.3216 → 0.3636，P05 0.0101 → 0.0793，彩度 0.1111 → 0.1168；
+  对照 `build/auto_stage8/flower_auto_compare.jpg`。
+
+> 自动规划是**确定性规则**，不是 LLM / 审美模型；启发式**不是语义分割**（亮山脊可能
+> 被并入天空、绿色墙面可能被当植被、暗部前景包含深色背景、建筑 / 人物无启发式）。
+> 详细算法、阈值、模型接入、验证与局限见 [docs/auto-masks.md](docs/auto-masks.md)。
+> 交接 / 进度文档：[HANDOFF.md](HANDOFF.md)、[PROGRESS.md](PROGRESS.md)。
+
+### 3.10 运行测试
 
 ```bash
 python -m unittest discover -s ai_photography/tests -t . -v
 ```
 
-本次验证结果：**269 个测试全部通过**。测试只依赖标准库 `unittest` 与运行依赖，不需要 pytest、网络或 GPU。
+本次验证结果：**292 个测试全部通过**（第八阶段新增 23 个）。测试只依赖标准库 `unittest` 与运行依赖，不需要 pytest、网络或 GPU。
 
 ---
 
@@ -797,6 +863,75 @@ print(len(editor.nodes), len(editor.audit_entries), node_ids)
 - **训练数据**：`apply_look` 展开后的普通节点（含 `filmic_tone` / `vibrance` / `sunlight` / `sky_tone` / `foliage`）与蒙版自动进入 `History`、审计、训练样本和工程；`record_training_sample` / `export_training_sample` 无需改动。预设名称本身不单独写入训练样本，但节点参数可完整还原实际编辑；如需把 look 名称 / 偏好作为显式标签，可在 `Feedback.tags` 中记录，或在确定训练目标后扩展训练样本 schema。
 - **真实感边界**：以上效果不会生成式重绘、不增删或替换内容、不改变物体结构 / 纹理；`SkyToneEffect` 不是天空替换，`SunlightEffect` 不是插入太阳物体；`FilmicToneEffect` / `VibranceAdjustment` 只改影调与色彩。详见 6.9 与 [调研记录](docs/research/perceptual-soft-looks.md)。
 
+### 4.9 第八阶段：自动蒙版与局部规划（启发式 + 模型 / 外部蒙版）
+
+```python
+from ai_photography import (
+    AutoMaskPlanner, DirectoryMaskProvider, Editor, Mask, MaskError, MaskManager,
+    MaskSubject, apply_auto_plan, auto_plan, load_image,
+)
+
+photo = load_image("photo.jpg")
+
+# 1) 无模型启发式：自动检测天空 / 植被 / 前景暗部，生成可预览的计划
+plan = auto_plan(photo, strength=1.0)
+print("\n".join(plan.describe_lines()))   # 中文：区域、覆盖率、节点、跳过原因
+print(plan.to_dict())                     # 严格 JSON 友好字典（不含原始蒙版数组）
+print(plan.region_keys, plan.node_count, plan.masked_node_count)
+
+# 2) 预览 / 保存蒙版（16 位 PNG，可直接作为外部蒙版复用）
+for region in plan.regions:
+    MaskManager.save(region.mask, f"build/auto_masks/{region.key}.png")
+
+# 3) 应用：先内容守卫预检，再逐节点写入历史 / 审计（蒙版随节点保存）
+editor = Editor(photo)
+node_ids = apply_auto_plan(editor, plan)
+editor.export("out.jpg", quality=95)
+
+# 4) 外部模型 / 手工蒙版：目录里放 sky.png / plant.png / foreground.png / building.png
+provider = DirectoryMaskProvider("build/model_masks")
+plan = AutoMaskPlanner(provider=provider, fallback_to_heuristic=True).plan(photo)
+# 也可自定义文件名：DirectoryMaskProvider(dir, files={MaskSubject.SKY: "my_sky.png"})
+# 关闭回退：AutoMaskPlanner(provider=provider, fallback_to_heuristic=False)
+# 建筑 / 人物等无启发式的类别必须由模型 / 外部蒙版提供；缺失则跳过并写入 plan.skipped
+
+# 5) 自定义 MaskProvider：Jetson 上训练 / 推理的模型只需返回同尺寸 Mask
+class MySegmenter:
+    name = "my-jetson-segmenter"
+
+    def predict(self, image, subject: MaskSubject):
+        if subject not in {MaskSubject.SKY, MaskSubject.PLANT,
+                           MaskSubject.FOREGROUND, MaskSubject.BUILDING}:
+            raise MaskError(f"暂不支持 {subject.name}")
+        weights = run_my_model(image.pixels, subject)   # 你的推理代码，不得改名 / 生成内容
+        return Mask(weights.astype("float32"), name=f"model_{subject.name.lower()}")
+
+plan = AutoMaskPlanner(provider=MySegmenter()).plan(photo, strength=0.9)
+
+# 6) 可选：把自动方案记录为训练样本（含蒙版；只记录，不训练）
+# dataset = TrainingDataset("build/auto_training")
+# dataset.add_sample(editor, feedback=Feedback(rating=4, tags=("auto-mask",)), split="train")
+```
+
+自动规划规则（默认，详见 [docs/auto-masks.md](docs/auto-masks.md)）：
+
+| 区域 | 来源 | 局部节点（默认 × strength） | 覆盖率阈值 |
+| --- | --- | --- | --- |
+| `sky`（仅彩色） | 启发式或模型 | `SkyToneEffect(strength=0.55, deepen=.42, blue_depth=.52, horizon_warmth=.28, horizon=.58)` + 天空蒙版 | 4%–80% |
+| `plant`（仅彩色） | 启发式或模型 | `FoliageEffect(strength=0.38, lushness=.55, deepen=.22)` + 植被蒙版 | 2%–70% |
+| `foreground` | 启发式（暗部）或模型 | `HighlightsShadowsAdjustment(shadows=+0.24)` + 前景蒙版 | 3%–85% |
+| `building` | 仅模型 / 外部蒙版 | `HighlightsShadowsAdjustment(highlights=-0.28)` + 建筑蒙版 | 3%–80% |
+
+- 彩色全局基底复用 `natural`（`filmic_tone → vibrance → soft_glow`）；黑白全局基底
+  为 `saturation(-1)` → `filmic_tone`（0.85×，black .020 / shadow .16 / rolloff .44 /
+  contrast .08）→ `soft_glow`（0.03×）；黑白不会自动套天空 / 植被颜色效果；
+- 覆盖率为蒙版平均权重；低于 / 高于阈值都跳过并写入 `plan.skipped`（宁可不套）；
+- 自动检测 / 规划不修改图片、不修改 Editor；`apply_auto_plan` 才写历史 / 审计；
+- 模型失败（`MaskError` / 尺寸错）会按类别回退 / 跳过，不中断整张照片；所有回退 /
+  跳过原因记录在 `region.note` / `plan.skipped` / `plan.to_dict()`；
+- 自动方案是确定性规则，不学习偏好、不选风格、不做审美评分；真实模型推理由用户
+  提供并自行验证。
+
 ---
 
 ## 5. 项目结构
@@ -804,7 +939,7 @@ print(len(editor.nodes), len(editor.audit_entries), node_ids)
 ```text
 .
 ├── ai_photography/
-│   ├── __init__.py              # 公开 API 导出（版本 0.7.0）
+│   ├── __init__.py              # 公开 API 导出（版本 0.8.0）
 │   ├── core/
 │   │   ├── colorspace.py        # sRGB ↔ 线性光传递函数（含扩展高光）
 │   │   ├── oklab.py             # OKLab / OKLCh 感知颜色空间、sRGB 往返、线性 RGB 柔和色域压缩
@@ -822,7 +957,12 @@ print(len(editor.nodes), len(editor.audit_entries), node_ids)
 │   ├── masks/
 │   │   ├── base.py              # Mask 不可变权重蒙版与异常
 │   │   ├── mask_manager.py      # MaskManager、BrushStroke：创建 / 加载 / 保存 / from_provider
-│   │   └── providers.py         # MaskSubject、MaskProvider 协议（自动识别预留接口）
+│   │   ├── providers.py         # MaskSubject、MaskProvider 协议
+│   │   ├── heuristic.py         # 第八阶段：单色判定 + 启发式天空 / 植被 / 暗部前景蒙版（无模型）
+│   │   └── directory.py         # 第八阶段：DirectoryMaskProvider（读取外部模型 / 手工蒙版）
+│   ├── auto/
+│   │   ├── planner.py           # 第八阶段：AutoMaskPlanner / AutoEditPlan / AutoMaskRegion / AutoPlanStep / auto_plan / apply_auto_plan
+│   │   └── __init__.py
 │   ├── analysis/
 │   │   ├── histogram.py         # Histogram、亮度 / RGB 直方图（bincount 优化）
 │   │   ├── providers.py         # AnalysisProvider 协议（分析模型预留接口）
@@ -862,7 +1002,7 @@ print(len(editor.nodes), len(editor.audit_entries), node_ids)
 │   │   ├── project_tools.py     # 工程工具（6 个）与训练样本记录工具（1 个）
 │   │   ├── toolbox.py           # AgentToolbox：工具清单、OpenAI tools、调用执行与消息回填
 │   │   └── __init__.py
-│   └── tests/                   # 269 个 unittest 测试（含 test_perceptual_stage7.py）
+│   └── tests/                   # 292 个 unittest 测试（含 test_perceptual_stage7.py / test_auto_masks_stage8.py）
 ├── examples/
 │   ├── basic_adjustments.py     # 第一阶段示例
 │   ├── local_adjustments.py     # 第二阶段蒙版示例
@@ -870,14 +1010,21 @@ print(len(editor.nodes), len(editor.audit_entries), node_ids)
 │   ├── project_workflow.py      # 第四阶段：内容守卫审计 + SQLite 工程 + 可选训练样本导出
 │   ├── agent_tool_workflow.py   # 第五阶段：模拟 LLM 工具调用（不接 LLM）+ 工程 / 训练样本工具
 │   ├── style_workflow.py        # 第六 / 七阶段：风格预设 + 偏好 + 柔化 + 天空调色 + 可选训练样本记录
+│   ├── auto_mask_workflow.py    # 第八阶段：自动蒙版规划 + 导出 / dry-run / 外部蒙版 / 训练样本
 │   ├── generate_sample.py       # 程序绘制的合成风景演示图生成器
 │   └── output/                  # 运行 demo 后生成的演示图片
 ├── docs/
 │   ├── research/perceptual-soft-looks.md  # 第七阶段调研、算法公式、新旧指标、局限与参考文献
-│   └── images/demo_old_vs_new.jpg         # 合成风景旧版 / 新版对照（程序绘制，可复现）
-├── main.py                      # CLI：edit / demo / analyze / tools / looks / style
+│   ├── auto-masks.md                      # 第八阶段：启发式 / 模型蒙版 / 自动规划 / 验证 / 局限
+│   └── images/
+│       ├── demo_old_vs_new.jpg            # 合成风景旧版 / 新版对照（程序绘制，可复现）
+│       ├── auto_masks_demo.jpg            # 合成风景自动蒙版对照
+│       └── auto_masks_bw_demo.jpg         # 合成黑白建筑自动蒙版对照
+├── main.py                      # CLI：edit / demo / analyze / tools / looks / style / auto
 ├── requirements.txt
 ├── CLAUDE.md                    # 项目规则、阶段提交流程与阶段状态
+├── HANDOFF.md                   # 交接文档（给 Codex / Grok Bot / 后续代理）
+├── PROGRESS.md                  # 进度文档（阶段、反馈、待办、已知问题）
 ├── README.md
 └── .gitignore
 ```
@@ -887,7 +1034,8 @@ print(len(editor.nodes), len(editor.audit_entries), node_ids)
 - **`core/image.py`**：只关心"文件 ↔ 只读浮点 sRGB 图像"，不含审美或调整逻辑。
 - **`adjustments/`**：每个调整是冻结 dataclass，只把输入工作缓冲区映射为输出工作缓冲区，不读写文件、不感知编辑器。
 - **`effects/`**：与调整共享同一套节点 / 注册 / 历史机制；`VisualEffect.category = "effect"`，只做传统非生成式像素变换。
-- **`masks/`**：只负责蒙版数据结构、几何 / 手动蒙版生成、文件读写与外部提供器适配，不生成图像内容。
+- **`masks/`**：只负责蒙版数据结构、几何 / 手动蒙版生成、文件读写与提供器适配；第八阶段新增启发式蒙版（经典 CV，无模型）与外部蒙版目录提供器；都只输出权重，不生成 / 修改图像内容。
+- **`auto/`**：第八阶段的确定性自动蒙版与局部规划；读取 `ImageData`，调用 `MaskProvider` / 启发式得到区域，生成可预览 / 可序列化的 `AutoEditPlan`；`apply_auto_plan` 只通过 `Editor.add_adjustment` 写入普通节点与蒙版并先做守卫预检；不直接改像素、不绕过守卫 / 审计、不做 LLM 编排或审美学习。
 - **`analysis/`**：只读取 `ImageData` 并输出可序列化统计；不修改输入，不调用生成式模型。
 - **`training/`**：把一次编辑会话记录为可复现数据样本；不执行训练，不修改原始图片，不应用生成式模型。
 - **`protection/`**：内容守卫与审计策略、记录结构；不读写像素文件；守卫基于注册表与操作元数据，不做像素级结构检测。
@@ -992,20 +1140,38 @@ print(len(editor.nodes), len(editor.audit_entries), node_ids)
 - 保存为 16 位灰度 PNG / TIFF；加载支持 8 / 16 位 PNG、TIFF、BMP、JPEG、WebP，彩色图按亮度转为权重，忽略 alpha，名称默认为文件名主干。
 - 每个节点至多一个蒙版；蒙版保存在节点历史快照中；启停节点、修改参数、重排节点都不会丢失蒙版；撤销 / 重做可恢复设置或移除前的蒙版。
 
-自动主体识别接口（预留）：
+自动蒙版 / 主体识别（第八阶段）：
 
 ```python
-from ai_photography import MaskManager, MaskSubject
+from ai_photography import (
+    AutoMaskPlanner, DirectoryMaskProvider, HeuristicMaskProvider,
+    MaskManager, MaskSubject,
+)
 
-class MySkySegmenter:                      # 需要自行实现；仓库不包含此模型
-    def predict(self, image, subject):     # image: ImageData, subject: MaskSubject
-        ...                                # 运行本地算法 / 模型，返回同尺寸 Mask
+# 1) 无模型启发式：天空 / 植被 / 暗部前景（黑白只用暗部前景）
+sky = HeuristicMaskProvider().predict(photo, MaskSubject.SKY)
 
-mask = MaskManager.from_provider(photo, MySkySegmenter(), MaskSubject.SKY)
-editor.add_adjustment(HSLAdjustment(saturation=0.1), mask=mask)
+# 2) 外部模型 / 手工蒙版：目录里放 sky.png / plant.png / foreground.png / building.png
+provider = DirectoryMaskProvider("build/model_masks")
+
+# 3) 自动规划：检测区域 + 只对相应区域的局部节点；建筑需模型，启发式不猜
+plan = AutoMaskPlanner(provider=provider).plan(photo, strength=1.0)
+for region in plan.regions:                # AutoMaskRegion：key / coverage / method / mask
+    print(region.key, region.coverage, region.method)
+editor = Editor(photo)
+from ai_photography import apply_auto_plan
+apply_auto_plan(editor, plan)              # 守卫预检 → 写历史 / 审计
 ```
 
-`MaskSubject` 预留：`person`、`sky`、`building`、`plant`、`foreground`、`background`、`subject`。`MaskProvider` 是 `typing.Protocol`；`MaskManager.from_provider` 校验返回类型与尺寸。**没有内置提供器，也没有任何分割 / 深度 / 主体检测模型。**
+也可自行实现 `MaskProvider`（`predict(image, subject) -> Mask`）接 Jetson 等设备上的
+分割模型；`MaskManager.from_provider` 校验返回类型与尺寸。`MaskSubject` 包含
+`person`、`sky`、`building`、`plant`、`foreground`、`background`、`subject`；自动规划
+目前消费 `sky` / `plant` / `foreground` / `building`（其余类别保留给未来）。
+
+**提供器现状**：内置 `HeuristicMaskProvider`（无模型：天空 / 植被 / 前景）与
+`DirectoryMaskProvider`（读取外部模型 / 手工蒙版）；**没有内置训练好的语义分割 /
+深度 / 主体检测模型或权重**；建筑 / 人物 / 精细天空需用户模型或外部蒙版。自动蒙版
+规则、阈值、回退行为与局限见 [docs/auto-masks.md](docs/auto-masks.md)。
 
 ### 6.5 训练预留：数据格式与模型接口
 
@@ -1031,15 +1197,20 @@ editor.add_adjustment(HSLAdjustment(saturation=0.1), mask=mask)
 - 结构 / 校验失败抛 `TrainingDataError`；`TrainingSample.from_dict` 会校验版本、字段、JSON 可序列化性、蒙版引用完整性等。
 - 数据集以 JSONL + 文件目录保存（`schema_version="1.0"`）；工程数据库使用独立的 SQLite 存储完整工程 / 历史 / 审计。两者通过 `ProjectManager.export_training_sample` 桥接：从工程加载当前编辑器并生成训练样本，不复制完整撤销历史到样本中（完整历史留在工程库；如训练需要全过程轨迹，可在后续版本扩展 schema）。
 
-模型接口预留（当前均无内置实现）：
+模型接口现状（仍无训练好的分析 / 推荐 / 语义分割模型）：
 
-| 接口 | 用途 | 位置 |
-| --- | --- | --- |
-| `AnalysisProvider` | 审美评分、场景 / 光照分类、曝光评估等分析模型 | `ai_photography.analysis.providers` |
-| `MaskProvider` | 人物 / 天空 / 建筑 / 植物 / 前景 / 背景 / 主体蒙版模型 | `ai_photography.masks.providers` |
-| `AdjustmentRecommender` | 输出 `AdjustmentProposal`（调整 / 效果 + 可选蒙版 + 置信度 + 理由）的参数建议模型 | `ai_photography.training.interfaces` |
+| 接口 | 现状 | 用途 | 位置 |
+| --- | --- | --- | --- |
+| `AnalysisProvider` | 预留接口，无内置实现 | 审美评分、场景 / 光照分类、曝光评估等分析模型 | `ai_photography.analysis.providers` |
+| `MaskProvider` | 协议 + 两个无训练权重提供器 + 自动规划 | 人物 / 天空 / 建筑 / 植物 / 前景 / 背景 / 主体蒙版模型 | `ai_photography.masks.providers`、`masks/heuristic.py`、`masks/directory.py`、`auto/planner.py` |
+| `AdjustmentRecommender` | 预留接口，无内置实现 | 输出 `AdjustmentProposal`（调整 / 效果 + 可选蒙版 + 置信度 + 理由）的参数建议模型 | `ai_photography.training.interfaces` |
 
-`AdjustmentRecommender` 仅定义协议与 `AdjustmentProposal` 数据结构；**没有内置推荐模型、训练循环、自动应用逻辑**。未来 Agent 阶段可在应用建议前增加内容守卫与人工确认。
+`MaskProvider` 已有可运行的两条路径：启发式（无模型，经典 CV）与外部蒙版目录
+（用户模型 / 手工蒙版），并由 `AutoMaskPlanner` 自动选择区域和局部效果；**没有内置
+训练好的分割模型 / 权重**，训练由用户实施。`AdjustmentRecommender` 仅定义协议与
+`AdjustmentProposal` 数据结构；**没有内置推荐模型、训练循环、自动应用逻辑**。自动
+蒙版节点与蒙版可作为训练样本记录（`sample.masks` / `masks/`）；自动蒙版不是 ground
+truth，进训练集前建议人工审阅。未来 Agent 阶段可在应用建议前增加内容守卫与人工确认。
 
 ### 6.6 内容守卫与审计
 
@@ -1147,13 +1318,14 @@ SQLite 表：
 - **植被增强 `FoliageEffect`**：按 HLS 色相带 + 饱和度置信度选择性作用于黄绿 / 绿色（中心 100°，35° 内全效、70° 外为 0），向绿色牵引并增饱和、可选压深；橙 / 红 / 蓝 / 灰基本不动。它是颜色增强，不改变叶片 / 树木结构，也不新增植物。预设中使用更温和的 `lushness=0.62` / `deepen=0.28`。
 - **“加太阳 / 改天空 / 树更绿”的边界**：实现为**光照叠加、已有天空调色、已有植被增强**，仍然满足“不生成式重绘、不凭空增删或替换物体/内容”的核心原则。真正的天空替换、凭空添加太阳实体、云层生成、局部内容生成等属于**内容编辑 / 生成式**范围，当前 `ContentGuard` 会拒绝，仓库也不提供此类工具；若使用者明确要求放宽核心原则，需要单独讨论并修改原则、守卫、审计与真实感验证，不能伪装成普通效果。
 - **训练衔接（Jetson 等）**：新效果都是普通已登记操作，`TrainingSample` / `TrainingDataset` / 工程 / 审计自动记录其节点参数；训练样本中不单独存 look 名称与偏好对象，但节点参数可完整还原实际编辑（需要显式 look / 偏好标签时可在 `Feedback.tags` 中记录，或在确定训练目标后升级 schema）。训练好的天空 / 植被分割模型通过 `MaskProvider` + `MaskManager.from_provider` 生成蒙版；分析 / 建议模型分别通过 `AnalysisProvider` / `AdjustmentRecommender` 接入；**模型训练、权重与审美学习不在本仓库**。
-- **当前限制**：预设是全局的，不自动生成局部蒙版（天空调色需另行加蒙版）；没有自动选 look / 自动调偏好 / 自动评估审美；没有跨图一致性；强风格仍会提高通道裁切与饱和度，需要按图控制力度；没有真实感检测模型（例如“是否加了不存在的太阳”）；`SunlightEffect` 的高光叠加在极亮图上效果会被压缩（screen 保留高光）；天空调色对非蓝色 / 阴天天空的“变蓝”能力有限（它只调色，不换云）；第七阶段的柔化是**文献 / 实践驱动的工程先验**，不是经过心理物理实验验证的完整 HVS 模型，也没有做跨设备 / 跨人群的审美验证。
+- **当前限制**：预设有意保持为全局配方，不自动生成局部蒙版；自动局部蒙版由第八阶段 `AutoMaskPlanner` 另行提供（见 6.14 与 `docs/auto-masks.md`），预设本身仍不自动选 look / 自动调偏好 / 自动评估审美；没有跨图一致性；强风格仍会提高通道裁切与饱和度，需要按图控制力度；没有真实感检测模型（例如“是否加了不存在的太阳”）；`SunlightEffect` 的高光叠加在极亮图上效果会被压缩（screen 保留高光）；天空调色对非蓝色 / 阴天天空的“变蓝”能力有限（它只调色，不换云）；第七阶段的柔化是**文献 / 实践驱动的工程先验**，不是经过心理物理实验验证的完整 HVS 模型，也没有做跨设备 / 跨人群的审美验证。自动蒙版受启发式 / 模型精度限制（见 6.14 与 `docs/auto-masks.md` §7）。
 
 ### 6.10 内容真实性保护（当前阶段做到了哪一步）
 
 - ✅ 不调用任何生成式模型；没有重绘、扩图、物体增删、几何变形、内容感知填充、天空替换等工具。
 - ✅ 公开的编辑操作只有明暗 / 色彩 / 曲线 / HSL 调整、自然饱和度与八种传统氛围 / 光照 / 场景色彩 / 影调效果；全部作用在原始像素上。蒙版只是权重；辉光来自图像自身亮部；薄雾是程序噪声权重与颜色叠加；空气透视是纵向代理混合；程序化阳光是径向光照叠加（不绘制太阳 / 云等实体）；天空色调是已有天空像素的压深 / 深蓝化 / 地平线暖光（不换云、不生成天空）；植被增强是已有黄绿 / 绿色的选择性增强（不增删植物）；胶片柔调只是逐像素的亮度曲线与色度压缩（不改结构 / 不增删内容）；自然饱和度只是在 OKLab 中改变已有像素的彩度（不改亮度结构 / 不生成内容）。
 - ✅ 风格系统（8 个预设 + 力度 + 6 维偏好）只是确定性参数配方，展开为普通节点；`apply_look` 先做内容守卫预检，任一节点被拒绝则整体不应用，不留下部分节点；所有节点仍写入历史 / 审计 / 工程 / 训练样本，不绕过内容守卫、不生成或替换内容。
+- ✅ 自动蒙版与局部规划（第八阶段）只决定已有非生成式效果作用在哪些已有像素上：启发式 / 外部模型 / `MaskProvider` 只产出蒙版权重，不生成或改写图像内容；`apply_auto_plan` 先做内容守卫预检，失败不留下部分节点 / 审计；自动方案黑白保持黑白、不自动上色、建筑不猜；自动规划是确定性规则，不接 LLM、不学习审美、不自动选风格；用户照片不会被上传或用于训练（除非用户显式记录训练样本并由自己训练）。
 - ✅ 原图对象只读；导出路径不能与原图相同（路径别名与已存在硬链接也受保护）；创建工程只复制 / 保存原图副本，不修改源文件。
 - ✅ `ContentGuard` 在 Editor 与 ProjectManager 入口默认拒绝未登记、结构性、生成式操作；被拒尝试不会改变节点 / 历史 / 渲染结果，但会留下 `allowed=False` 审计记录。
 - ✅ 只追加审计记录每次操作的动作、节点、操作类型、类别、效果类别、参数、作用区域与允许状态；随工程保存并可恢复；撤销 / 重做不会删除审计。
@@ -1195,6 +1367,7 @@ SQLite 表：
 6. **模型 / 数据接口**：分析器与训练记录器只做轻量 JSON 规范化与文件哈希，不引入模型运行时依赖。
 7. **第六阶段风格效果**：`SunlightEffect` 为向量化径向光照（无高斯模糊、无随机数）；`SkyToneEffect` / `FoliageEffect` 复用 OpenCV HLS 向量化转换；风格预设展开为 3–8 个普通节点，不引入模型推理。4.2MP 图像在普通 CPU 上为秒级；Jetson / 树莓派需按实机评估，建议批量离线处理。
 8. **第七阶段感知柔化**：`FilmicToneEffect` 是纯逐像素亮度曲线（无空间滤波）；`VibranceAdjustment` 的 OKLab 转换把 `(H,W,3)` 摊平为 `(N,3)` 做矩阵乘法，比堆叠矩阵乘法快一倍以上，4.2MP 单次自然饱和度约 2.0 s；`golden` 7 节点在 4.2MP 花照上约 6.2 s，1.2MP 合成风景 `golden` 约 1.3 s（本机 CPU 参考）。无 GPU / 模型推理依赖；仍然建议离线批处理。
+9. **第八阶段自动蒙版**：启发式把图像缩到长边 ≤ 720 再计算（HLS / 亮度 / 连通域 / 形态学 / 小半径模糊），再双线性放大；天空 / 植被 / 前景 3 个蒙版合计通常快于渲染本身（未做系统基准）。4.2MP 黑白建筑自动方案实测约 4 s、4.2MP 花照自动方案约 5 s（含读写 / JPEG 导出，本机 CPU）；1.2MP 合成风景自动方案约 2 s。**未做 Jetson / 树莓派基准**；未来模型推理耗时取决于用户模型，不在本仓库。无新增依赖。
 
 参考测量（同机、1200×800 合成演示图、重复测量取最短时间；不同硬件会不同，测试中**不做时间断言**）：
 
@@ -1211,6 +1384,15 @@ SQLite 表：
 | `golden` 预设 7 节点（4.2MP 花照） | 约 9950 ms（优化前初版） | 约 6230 ms | 含 OKLab、阳光、柔光等；普通 CPU |
 
 > 优化前数字来自优化前同一台机器、同一张合成图的基准记录；仅用于展示相对改善，不是性能保证。
+
+### 6.14 自动蒙版与局部规划（第八阶段）
+
+- **两条路径**：`HeuristicMaskProvider`（无模型：天空 / 植被 / 前景暗部；黑白只用暗部前景）与 `MaskProvider` / `DirectoryMaskProvider`（外部模型 / 手工蒙版）；`AutoMaskPlanner` 优先用模型蒙版，缺类别按开关回退启发式（建筑不猜），黑白不套颜色局部效果。
+- **保守规则**：覆盖率阈值（天空 4–80%、植被 2–70%、前景 3–85%、建筑 3–80%）；没有可靠区域就不套蒙版；全局基底先消除死黑 / 硬高光，局部托举只加温和一档（`shadows=+0.24`）；建筑只走模型（`highlights=-0.28`）。
+- **计划是一等对象**：`AutoEditPlan` 包含 `regions` / `steps` / `skipped`，可 `describe_lines()`（中文摘要）、`to_dict()`（严格 JSON，不含原始数组）、保存蒙版、`--dry-run` 预览；`apply_auto_plan` 先做内容守卫预检，再逐节点写入历史 / 审计；自动方案就是普通节点 + 蒙版，进入工程与训练样本。
+- **真实照片验证**：黑白建筑自动方案 32.35% 死黑 → 0%，P05 0.0084 → 0.0784，建筑 P95 0.4947 → 0.5255（比全局方案 0.5765 更克制）；花照 6.98% → 0%，彩度 0.1111 → 0.1168；合成风景天空 27.7% / 植被 5.8% / 前景 19.1%。详见 [docs/auto-masks.md](docs/auto-masks.md) §6。
+- **边界**：自动规划是确定性规则，不是 LLM / 审美模型；启发式不是语义分割（亮山脊可能被并入天空、绿色墙面可能被当植被、暗部前景包含深色背景、建筑 / 人物无启发式）；模型路径未内置真实模型，只经过 stub / 外部蒙版 / 真实 `--mask-dir → --provider-dir` 闭环验证；没有正式交互窗口；没有 Agent 自动蒙版工具；`mono` 预设未添加。
+- **入口**：`main.py auto`、`examples/auto_mask_workflow.py`、`AutoMaskPlanner` / `auto_plan` / `apply_auto_plan`；本地未入库的命令行交互台 `build/console/cli_studio.py` 有 `3) 自动蒙版方案`；交接与进度见 `HANDOFF.md` / `PROGRESS.md`。
 
 ---
 
@@ -1231,9 +1413,10 @@ SQLite 表：
    - 如需把模型输出写进训练数据，把带提供器的分析器传给 `TrainingDataset(root, analyzer=...)`，或显式传入 `analysis=report`。
 
 3. **接入未来训练好的蒙版 / 分割模型**
-   - 实现 `MaskProvider.predict(image, subject) -> Mask`；通过 `MaskManager.from_provider` 获得蒙版；
-   - 分割结果仅作为蒙版权重，原图内容不被模型改写；
-   - `MaskSubject` 已包含 `SKY`、`PLANT` 等类别：训练好的天空 / 植被分割蒙版可直接作为 `SkyToneEffect` / `FoliageEffect`（或任何局部调整 / 效果、包括 `FilmicToneEffect` / `VibranceAdjustment`）的节点蒙版；测试 `test_style_stage6.py` 覆盖了占位分割器 → 蒙版 → 天空 / 植被效果的链路。当前没有内置分割模型。
+   - 实现 `MaskProvider.predict(image, subject) -> Mask`；通过 `MaskManager.from_provider` 获得蒙版；或把模型输出保存为 `sky.png` / `plant.png` / `foreground.png` / `building.png` 等外部蒙版，用 `DirectoryMaskProvider` / `main.py auto --provider-dir` 零代码接入；
+   - 交给 `AutoMaskPlanner(provider=...)` 后，它会优先使用模型蒙版，缺失类别按开关回退启发式，并为检测到的区域自动生成局部节点；`--mask-dir` 产出的 16 位 PNG 可直接复用为 `--provider-dir`；
+   - 分割结果仅作为蒙版权重，原图内容不被模型改写；建筑 / 人物等无启发式类别必须由模型 / 外部蒙版提供，缺失则跳过（`plan.skipped` 记录原因）；
+   - `MaskSubject` 包含 `SKY`、`PLANT`、`PERSON`、`BUILDING`、`FOREGROUND`、`BACKGROUND`、`SUBJECT`；测试 `test_style_stage6.py` 覆盖占位分割器 → 蒙版 → 天空 / 植被效果；`test_auto_masks_stage8.py` 覆盖启发式、stub provider、`DirectoryMaskProvider`、回退与建筑保护。当前没有内置训练好的分割模型。
 
 4. **接入未来训练好的参数建议模型**
    - 实现 `AdjustmentRecommender.recommend(image, analysis=None) -> Sequence[AdjustmentProposal]`；
@@ -1255,7 +1438,13 @@ SQLite 表：
    - 若预设包含新操作类型，必须在 `agent/catalog.py` 补充参数 schema；`looks` CLI、`list_looks` 工具与测试会自动发现新预设；当前 8 个预设的端到端测试在 `test_style_stage6.py`，感知算法 / 预设柔化测试在 `test_perceptual_stage7.py`；
    - 预设是全局配方，不含局部蒙版；天空 / 植被局部处理由蒙版 + 对应效果另行叠加。
 
-8. **接入 LLM 或自定义 Agent 编排（第五阶段接口已就绪，LLM 本身未接入）**
+8. **扩展自动蒙版规则 / 新类别**（`masks/heuristic.py`、`auto/planner.py`）
+   - 新增启发式主体：在 `HeuristicMaskProvider.predict` 中实现并加入对应覆盖率阈值与 `AutoMaskPlanner` 规格；建筑 / 人物等仍建议由模型提供，不要用不可靠启发式冒充语义；
+   - 调整自动方案：修改 `AutoMaskPlanner.plan` 中的基底 / 局部强度 / 顺序，并同步 `docs/auto-masks.md`、`test_auto_masks_stage8.py` 与真实照片对照；保持"没有可靠区域就不套蒙版"、黑白不上色、建筑不猜、守卫 / 审计不绕过；
+   - 新增模型接入：保持 `MaskProvider` 协议不变；自动规划只消费 `sky` / `plant` / `foreground` / `building`，扩展类别需同时改规划规则与测试；
+   - 自动蒙版尚未接入 `AgentToolbox`；如要加 `preview_auto_plan` / `apply_auto_plan` 工具，需同步 `agent/catalog.py`、工具数量测试与 README / CLAUDE；自动规划本身不是 LLM 自主 Agent。
+
+9. **接入 LLM 或自定义 Agent 编排（第五阶段接口已就绪，LLM 本身未接入）**
    - 用 `AgentToolbox(editor, analyzer=..., project_manager=..., dataset=...)` 绑定会话；`openai_tools()` 得到 OpenAI / DeepSeek 兼容 `tools` 数组；把模型返回的 `tool_calls`（或含 `tool_calls` 的消息）交给 `parse_tool_calls()` / `handle_tool_calls()` / `execute_calls()`，再用 `ToolResult.to_openai_tool_message()` 回填下一轮消息；
    - 推荐宿主循环：把 `tool_schemas()` 中 `requires_confirmation=True` 的工具调用展示给用户并取得许可后，再用 `confirmed=True` 单独执行；只读 / 普通编辑工具按模型请求执行即可（编辑仍写入审计、可撤销）；
    - 扩展工具：`toolbox.registry.register_tool(...)` 注册自定义工具（自己负责 handler 的安全性与幂等性）；扩展操作：在 `ai_photography/agent/catalog.py` 为新的已登记操作补充参数 schema，并更新 `tests/test_agent_tools.py` 的目录覆盖断言；
@@ -1272,15 +1461,16 @@ SQLite 表：
 | 第五阶段 | ✅ 已完成 | AI 工具调用接口：`AgentToolbox` / `ToolRegistry`、JSON Schema 参数校验、OpenAI-compatible 工具清单与 `tool_calls` 解析、结构化错误与确认门控、工程 / 训练记录工具、`main.py tools` 与模拟工具调用示例（不接 LLM） |
 | 第六阶段 | ✅ 已完成 | 大胆但写实的风格系统：7 个风格预设 + 6 维用户偏好 + 力度；`SunlightEffect`（程序化阳光光晕）、`SkyToneEffect`（天空调色，需蒙版）、`FoliageEffect`（植被增强）；`looks/`、`apply_look`、`list_looks`、CLI `looks` / `style`、18 个基础 Agent 工具；训练样本自动记录新节点；`MaskProvider` 接入新效果的测试链路（不训练模型） |
 | 第七阶段 | ✅ 已完成 | 感知友好的柔和写实重构：`FilmicToneEffect`（抬黑位 / 托阴影 / 高光肩部 / 高光降彩度，无光晕）、`VibranceAdjustment`（OKLab 自然饱和度 + 暖色保护）、`core/oklab.py`；8 个预设（旧 7 个重构 + 新增 `filmic` 胶片柔调），偏好映射改为自然饱和度 / 胶片柔调；调研文档 `docs/research/perceptual-soft-looks.md` 与新旧指标；269 个测试 |
-| 后续阶段 | 计划中 | 在 Jetson 等设备上训练天空 / 植被分割、分析、参数建议等模型并接回预留接口；用户明确要求后再做 LLM 实际接入与自动 Agent 编排；个人审美学习（**按用户安排靠后**）；可选更高级光照 / 局部效果与更真实的内容编辑能力（**只有用户明确同意放宽核心原则后才考虑，且必须单独设计、验证与审计**）；像素级结构检测、授权区域 / 多用户权限、防篡改审计与工程同步 |
+| 第八阶段 | ✅ 已完成 | 自动蒙版与局部规划：`HeuristicMaskProvider`（无模型：天空 / 植被 / 前景暗部）、`DirectoryMaskProvider`（外部模型 / 手工蒙版）、`AutoMaskPlanner` / `AutoEditPlan` / `apply_auto_plan`；黑白保持中性、只托举前景；`main.py auto`、`examples/auto_mask_workflow.py`；23 个新测试（总 292）；`docs/auto-masks.md`、`HANDOFF.md`、`PROGRESS.md`；真实黑白建筑 / 花照 / 合成风景验证；仍无内置分割模型、正式交互窗口、Agent 自动蒙版工具或 `mono` 预设 |
+| 后续阶段 | 计划中 | **正式交互窗口（浏览器或桌面；当前只有未入库的本地命令行交互台）**；用户确认 `mono` 预设与黑白方案默认值；自动蒙版接入 `AgentToolbox`；在 Jetson 等设备上训练天空 / 植被 / 建筑 / 前景分割模型并接回 `MaskProvider` / `--provider-dir`；更多真实场景（人像肤色 / 夜景 / 霓虹 / 雪景）评估；LLM 实际接入与自动 Agent 编排（用户明确要求后）；个人审美学习（按用户安排靠后）；可选更高级光照 / 内容编辑（**只有用户明确同意放宽核心原则后才考虑，且必须单独设计、验证与审计**）；像素级结构检测、授权区域 / 多用户权限、防篡改审计与工程同步 |
 
-> 第六阶段完成的是**确定性的风格与光照 / 色彩能力**；第七阶段是在此基础上依据摄影 / 调色与视觉感知调研重做的**确定性柔和写实算法与预设**，不包含 LLM 客户端、自动 Agent 编排、审美学习、模型训练或真正的天空替换 / 生成式内容编辑。训练数据、工程与训练样本桥接已经可用；**模型训练本身由使用者在 Jetson 等设备上自行实施**，本仓库不包含训练脚本、训练循环或模型权重。
+> 第六阶段完成的是**确定性的风格与光照 / 色彩能力**；第七阶段是在此基础上依据摄影 / 调色与视觉感知调研重做的**确定性柔和写实算法与预设**；第八阶段完成的是**确定性的自动蒙版与局部规划**（启发式 + 外部模型蒙版桥接），不是 LLM 自主 Agent、不是语义分割模型、不包含训练代码或权重；不包含 LLM 客户端、自动 Agent 编排、审美学习、模型训练或真正的天空替换 / 生成式内容编辑。训练数据、工程与训练样本桥接已经可用；**模型训练本身由使用者在 Jetson 等设备上自行实施**。正式交互窗口（浏览器 / 桌面）尚未实现；本地 `build/console/cli_studio.py` 只是未入库的临时命令行交互台。
 
 ---
 
 ## 8. 测试覆盖
 
-当前测试位于 `ai_photography/tests/`，共 **269 个**：
+当前测试位于 `ai_photography/tests/`，共 **292 个**：
 
 - `test_colorspace.py`：sRGB 传递函数、扩展高光、往返精度；
 - `test_image_io.py`：`ImageData` 不可变性、8/16 位读取、PNG 往返、格式转换、灰度、透明通道、异常路径、禁止覆盖原图；
@@ -1290,13 +1480,14 @@ SQLite 表：
 - `test_effects.py`：空气透视、薄雾、柔光辉光、黄金时刻的公式 / 确定性 / 参数校验 / 蒙版与历史集成 / 降采样路径；
 - `test_style_stage6.py`：`SunlightEffect` / `SkyToneEffect` / `FoliageEffect` 的恒等 / 参数校验 / 确定性 / 暖光与天空压深 / 选择性绿色增强 / 局部蒙版；8 个风格预设目录（含 `filmic`）、`StylePreference` 范围与 `from_dict`、力度缩放与偏好叠加 / 抵消（`saturation` → 自然饱和度、`contrast` → 胶片柔调对比）、`apply_look` 守卫预检（拒绝时不留部分节点）、历史 / 审计 / 撤销重做；`MaskProvider` 占位分割器驱动天空 / 植被效果；风格节点记录进训练样本与重新读取；Agent `list_looks` / `apply_look` 与新效果工具（含 `sky_tone` 蒙版）；
 - `test_perceptual_stage7.py`：OKLab 往返 / 中性轴 / 色域压缩保持亮度；`FilmicToneEffect` 恒等 / 参数校验 / 抬黑 / 托阴影 / 高光肩部 / 单调性 / 中段对比 / 高光降彩度 / **邻域无关（无光晕）**；`VibranceAdjustment` 恒等 / 低彩多提高彩少提 / 暖色保护 / 亮度与色相保持 / 负值降彩 / 色域安全；8 个预设全部使用 filmic + vibrance、不再使用旧硬对比 / 负阴影 / 普通饱和度、合成测试图无全黑 / 极暗像素；`filmic` 比 `dramatic` 更柔、抬黑更多；Agent 可添加 `filmic_tone` / `vibrance`；
+- `test_auto_masks_stage8.py`（**新增 23 个**）：启发式天空 / 植被 / 前景的覆盖率与空间分布、黑白图像不做颜色启发式且只用暗部前景、启发式不支持建筑 / 人物；自动规划彩色 6 节点 / 3 带蒙版、黑白 4 节点 / 1 带蒙版并保持纯黑白、局部托举大于建筑提亮、strength=0 / 非法值 / 配置校验；`StaticProvider` 优先级、建筑高光保护、provider 失败回退启发式 / 关闭回退、黑白语义前景 + 建筑不调用颜色主体；训练样本记录自动蒙版；`DirectoryMaskProvider` 加载 / 自定义映射 / 尺寸错误 / 缺类别回退 / 错误不崩；内容守卫预检失败无部分节点 / 审计、尺寸不匹配、非生成式操作、历史撤销重做与原始保护；CLI `auto` 导出 / `--mask-dir` / `--dataset-dir` / `--dry-run` / `--provider-dir` / 黑白 / 错误不覆盖原图；
 - `test_content_guard.py`：默认允许 / 拒绝策略、可配置类别与效果类别、结构性 / 生成式 / 未登记操作拦截、Editor 全操作审计字段（参数 / 区域 / 类型）、被拒尝试、`Editor.restore` 重新校验、审计结构与序号；
 - `test_storage_projects.py`：工程创建 / 保存 / 加载完整历史与重做分支、审计与蒙版恢复、原图复制（PNG / JPEG / 内存原图）、蒙版清理、导出记录与状态保存、工程 → 训练样本桥接、原图 / 蒙版 / 历史 / 审计 / 索引篡改检测、内容守卫加载校验、删除与生命周期错误；
 - `test_training_dataset.py`：统一格式校验与往返、JSONL 数据集记录、产物哈希与蒙版去重、重复 id / 非法输入、坏索引行、模型接口预留；
 - `test_agent_tools.py`：JSON Schema 子集校验与 schema 定义校验、ToolSpec / ToolRegistry 注册与元数据、OpenAI / 简化 `tool_calls` 解析与坏载荷、成功 / 校验失败 / 未知工具 / 异常 / 守卫拒绝 / 不可序列化返回等结构化结果、`ToolResult` 消息格式、确认门控与批处理、16 种操作目录与默认值一致性、5 种蒙版 JSON 构建与错误、18 个基础工具的完整编辑 / 历史 / 审计 / 分析 / 导出流程（含源文件保护）、受限内容策略下的 `content_policy_denied`、工程 / 训练记录工具与确认、自定义工具注册、分析提供器注入；
 - `test_pipeline.py`、`test_history.py`、`test_editor.py`：节点顺序 / 启停 / 裁剪、历史、编辑器操作与导出保护；
 - `test_masks.py`、`test_local_editing.py`：蒙版创建 / I/O / 提供器适配、局部渲染与蒙版生命周期；
-- `test_cli.py`：`edit`（基础 + 第二阶段 + 第三阶段效果）、`demo`、`analyze`（文本 / JSON / 错误）、`tools`（文本 / 中立 JSON / OpenAI tools JSON）、`looks`（文本 / JSON，8 个预设含 `filmic`）、`style`（新预设 + 偏好 + 天空调色 + 训练样本 + 覆盖原图保护；`rich` 展开为 filmic / vibrance 等节点）、曲线解析、六个阶段示例脚本（含工程工作流、工具调用模拟、风格工作流与训练样本记录）。
+- `test_cli.py`：`edit`（基础 + 第二阶段 + 第三阶段效果）、`demo`、`analyze`（文本 / JSON / 错误）、`tools`（文本 / 中立 JSON / OpenAI tools JSON）、`looks`（文本 / JSON，8 个预设含 `filmic`）、`style`（新预设 + 偏好 + 天空调色 + 训练样本 + 覆盖原图保护；`rich` 展开为 filmic / vibrance 等节点）、曲线解析、六个阶段示例脚本（含工程工作流、工具调用模拟、风格工作流与训练样本记录）；第八阶段 `auto` 的 CLI 测试在 `test_auto_masks_stage8.py`（`CliAutoTests`）。
 
 运行：
 
@@ -1313,22 +1504,26 @@ python -m unittest discover -s ai_photography/tests -t . -v
 - **运行时完全本地**：图像处理、风格预设、分析、工程 SQLite、内容守卫 / 审计、Agent 工具执行都不调用网络、不调用 LLM、不需要模型权重；`numpy` + `opencv-python-headless` + 标准库 `sqlite3` 即可。没有对开发环境或对话服务的运行时依赖。
 - **Python / 平台**：当前验证环境为 Python 3.13.3（Windows）；`requirements.txt` 为 `numpy>=2.1,<3.0`、`opencv-python-headless>=4.10,<5.0`，当前 NumPy 2.3 需要 **Python ≥ 3.11**。Jetson（JetPack / Ubuntu aarch64）或树莓派建议使用 64 位系统与 Python 3.11+；**本轮未在 Jetson / 树莓派实机验证**，部署前请先在目标板运行全部测试并用小图验证 OpenCV 编解码（WebP/JPEG 等）。
 - **无 GPU 要求**：所有调整 / 效果都是 NumPy / OpenCV 向量化 CPU 运算，不强制 CUDA；Jetson 上训练好的模型推理属于未来接入项，不在本仓库。
-- **资源预期**：4.2MP 图像在开发机上渲染约 2–10 s（`natural` 3 节点约 2–3 s；`filmic` 6 节点约 5 s；`golden` 7 节点约 6–7 s；含 OKLab 自然饱和度、胶片柔调、黄金时刻 / 阳光 / 柔光等）；Jetson / 树莓派 CPU 会更慢，建议按批处理 / 离线出片设计，先实测再定并发；建议 4GB 以上内存，1GB 级设备处理 4MP 图像可能吃紧。第七阶段新增的 OKLab 自然饱和度是当前较重的单操作（4.2MP 约 2 s），如只需柔和影调可单独使用 `FilmicToneEffect`，或用较低分辨率预览。
-- **风格预设**不仅增加节点数也增加 CPU 时间（展开 3–8 个节点；`natural` 最轻，`golden` / `dramatic` 较重）；实时交互可降低图像尺寸或使用 `natural` / `filmic`（3 / 6 节点）；需要实时调参时可先对缩小图预览，再用原尺寸导出。
+- **资源预期**：4.2MP 图像在开发机上渲染约 2–10 s（`natural` 3 节点约 2–3 s；`filmic` 6 节点约 5 s；`golden` 7 节点约 6–7 s；含 OKLab 自然饱和度、胶片柔调、黄金时刻 / 阳光 / 柔光等）；Jetson / 树莓派 CPU 会更慢，建议按批处理 / 离线出片设计，先实测再定并发；建议 4GB 以上内存，1GB 级设备处理 4MP 图像可能吃紧。第七阶段新增的 OKLab 自然饱和度是当前较重的单操作（4.2MP 约 2 s），如只需柔和影调可单独使用 `FilmicToneEffect`，或用较低分辨率预览。第八阶段自动方案在 4.2MP 黑白建筑上约 4 s、4.2MP 花照约 5 s、1.2MP 合成风景约 2 s（含读写 / JPEG 导出）；启发式蒙版本身在长边 ≤ 720 上计算，耗时远小于渲染，但**未做系统基准 / Jetson 基准**；外部模型推理耗时取决于用户模型。
+- **风格预设**不仅增加节点数也增加 CPU 时间（展开 3–8 个节点；`natural` 最轻，`golden` / `dramatic` 较重）；实时交互可降低图像尺寸或使用 `natural` / `filmic`（3 / 6 节点）；需要实时调参时可先对缩小图预览，再用原尺寸导出。自动方案会增加 1–4 个局部节点，同样建议先预览小图 / 用 `--dry-run`。
+- **交互窗口现状**：仓库**不包含**浏览器 / 桌面 GUI，也没有 Web 前端依赖；`build/console/cli_studio.py` 只是本机 Windows Terminal 中的临时交互台（未入库、未测试、依赖 Windows 控制台与本地照片），不要把当成交付产品；正式交互窗口是下一步待办。
 
 ### 9.2 在 Jetson 上训练的衔接方式
 
 本仓库不包含训练循环、模型权重或审美学习；训练由使用者自行实施。训练完成后可按以下接口接回：
 
-1. **天空 / 植被等分割模型**：实现 `MaskProvider.predict(image, subject) -> Mask`，通过 `MaskManager.from_provider` 生成蒙版，再作为 `SkyToneEffect` / `FoliageEffect`（或任何局部调整 / 效果）的节点蒙版；`MaskSubject` 已包含 `SKY`、`PLANT`、`PERSON`、`BUILDING`、`FOREGROUND`、`BACKGROUND`、`SUBJECT`。`test_style_stage6.py` 用占位分割器验证了这条链路。
+1. **天空 / 植被 / 建筑 / 前景等分割模型**：实现 `MaskProvider.predict(image, subject) -> Mask`，或把模型输出保存为 `sky.png` / `plant.png` / `foreground.png` / `building.png` 等外部蒙版并用 `DirectoryMaskProvider` / `main.py auto --provider-dir` 接入；`AutoMaskPlanner` 会优先使用模型蒙版，缺失类别按开关回退启发式（天空 / 植被 / 前景），建筑不猜；得到蒙版后可驱动 `SkyToneEffect` / `FoliageEffect` / 前景托举 / 建筑高光保护（`AutoEditPlan` 自动生成）。`MaskSubject` 包含 `SKY`、`PLANT`、`PERSON`、`BUILDING`、`FOREGROUND`、`BACKGROUND`、`SUBJECT`；`test_style_stage6.py` 用占位分割器验证了基础链路，`test_auto_masks_stage8.py` 验证启发式 / stub provider / `DirectoryMaskProvider` / 回退 / 黑白语义建筑。**真实模型精度 / 速度 / 内存请在你自己的 Jetson 上实测并记录**；仓库不内置权重。
 2. **分析 / 审美评分模型**：实现 `AnalysisProvider`（`name` + `analyze(image) -> Mapping`）并传给 `ImageAnalyzer(providers=[...])` 或 `TrainingDataset(root, analyzer=...)`；输出只能作为分析结果，不得重绘图像。
 3. **参数 / 风格建议模型**：实现 `AdjustmentRecommender.recommend(image, analysis=None) -> Sequence[AdjustmentProposal]`；建议只包含 `Adjustment / VisualEffect` 与可选蒙版，仍应由 `Editor` 执行并经内容守卫 / 审计。当前没有内置推荐器或自动审美学习。
 4. **训练数据**：`TrainingDataset` 的 JSONL + 文件目录、`TrainingSample`（schema 1.0）、`ProjectManager.export_training_sample` 与 `record_training_sample` 均已可用；风格预设展开后的普通节点（含 `filmic_tone` / `vibrance` / `sunlight` / `sky_tone` / `foliage`）与蒙版会完整记录。look 名称 / 偏好对象不单独入样本，需要显式标签时可在 `Feedback.tags` 中记录，或在确定训练目标后扩展 schema。
-5. **推理部署**：训练好的模型可在 Jetson 或其他设备上以 `MaskProvider` / `AnalysisProvider` 接入本仓库；图像执行层仍可在任意 CPU 机器 / 树莓派上独立运行（前提是模型与运行时可用）。
+5. **推理部署**：训练好的模型可在 Jetson 或其他设备上以 `MaskProvider` / `AnalysisProvider` 接入本仓库，或由外部推理脚本生成蒙版目录供 `--provider-dir` 使用；图像执行层仍可在任意 CPU 机器 / 树莓派上独立运行（前提是模型与运行时可用）。自动方案可把实际使用的蒙版一起记录进训练样本（`--dataset-dir`），但自动蒙版不是 ground truth，进训练集前建议人工审阅。
+6. **自动蒙版接入建议**：先跑 `python main.py auto 输入.jpg --dry-run --mask-dir build/auto_masks` 看启发式区域与计划；再用模型 / 人工修正蒙版（或补充 `building.png` / 更准的 `sky.png`）→ `--provider-dir build/auto_masks` 重新规划；对比前后指标与蒙版叠图。不要默认启发式在所有场景都可靠（亮山脊 / 绿墙 / 深色背景等已知局限见 `docs/auto-masks.md`）。
 
 ### 9.3 原则提醒
 
 “加太阳 / 改天空 / 树更绿”在当前实现中是**程序化光照、已有天空调色、已有植被增强**，属于非生成式后期；真正的天空替换、凭空添加太阳 / 云层、局部内容生成 / 重绘不在当前原则与 `ContentGuard` 允许范围内。若未来确需这类内容编辑能力，必须先明确修改项目核心原则、策略、审计与真实感验证，并单独设计对应的模型 / 数据 / 合成方式；不要在未确认前把内容替换混入普通风格预设。
+
+**自动蒙版同理**：`AutoMaskPlanner` 只决定已有非生成式效果作用在哪些已有像素上；蒙版本身不生成 / 不替换内容，也不赋予模型改写图像的能力。自动方案不会自动选风格、不会学习审美、不会上传照片或调用网络；外部模型由用户自行提供；黑白自动方案保持黑白（不自动上色）。如用户要"自动换天空 / 自动加物体 / 生成式重绘"，必须明确批准并修改原则、守卫、审计与验证，不能通过给自动规划加一个蒙版 / 新效果来伪装。
 
 ---
 
@@ -1345,10 +1540,13 @@ python -m unittest discover -s ai_photography/tests -t . -v
 
 当前分支与实验：
 
-- **`feat/stage-7-perceptual-soft`**（第七阶段开发分支，测试通过并经审查后合入 `main`）：针对用户“偏硬 / 死黑 / 油腻”的反馈，按摄影 / 调色与视觉感知调研重做影调与色彩（`FilmicToneEffect`、`VibranceAdjustment`、8 个预设、调研文档与测试）；仍完全在现行非生成式原则内，不涉及内容替换，因此走 `feat/*` 而非 `experiment/*`；
-- **`experiment/bolder-style`**：第六阶段后的大胆风格 / 参数 / 光照候选实验（强对比、强暖光、更重饱和等）；其“偏硬”候选在用户反馈后被第七阶段的柔和写实方案取代，分支保留作为实验记录，不自动进入 `main`；
+- **`feat/stage-8-auto-masks`**（第八阶段开发分支）：自动蒙版与局部规划（启发式 + 模型 / 外部蒙版 + `AutoMaskPlanner` + CLI + 23 测试 + `HANDOFF.md` / `PROGRESS.md` / `docs/auto-masks.md`）；已 fast-forward 合入 `main` 并推送。按用户"**做好提交一次**"要求，实现 / 测试 / 文档 / 交接与进度文件在同一提交，不拆 feat / docs / merge 多提交；分支保留作为记录；
+- **`feat/stage-7-perceptual-soft`**（第七阶段开发分支，已合入 `main`）：感知柔化（`FilmicToneEffect`、`VibranceAdjustment`、8 个预设、调研文档与测试）；保留作为历史；
+- **`experiment/bolder-style`**：第六阶段后的大胆风格 / 参数 / 光照候选实验；其“偏硬”候选在用户反馈后被第七阶段柔和写实方案取代，分支保留作为实验记录，不自动进入 `main`；
 - **`experiment/content-edits`**：仅设计 / 原型，等待用户明确确认是否允许在实验分支放宽"不凭空添加 / 替换内容"的原则；不合并 `main`。
 
 > 第七阶段的范围判断：用户反馈属于**现行原则内的影调 / 色彩 / 风格算法**问题（不涉及替换天空、凭空加太阳或生成式重绘），因此按 `feat/*` 开发并合入 `main`，而不是放进 `experiment/*`；内容编辑仍是独立、需明确批准的另一条线。
+>
+> 第八阶段的范围判断：自动蒙版只限制已有非生成式效果的作用范围，不改内容；启发式 / 外部模型 / 自动规划均属于现行原则内的能力，因此走 `feat/*` 并合入 `main`，不放进 `experiment/*`。训练模型 / 权重 / LLM 仍未加入；`experiment/content-edits` 仍未合并。用户要求的"一次提交"仅适用于第八阶段；后续阶段是否恢复旧的分步提交，以用户最新指示为准。
 
 实验分支的脚本与说明应可复现；不提交 `__pycache__`、临时产物、密钥、个人照片或凭据。涉及放宽原则的实验只能在 `experiment/*` 分支、显式 opt-in 并且不改变 `main` 的默认策略；是否、何时把这些能力带入 `main` 由用户决定。

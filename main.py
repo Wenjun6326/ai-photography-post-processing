@@ -8,6 +8,7 @@
     python main.py tools 输入照片 [--format text|json|openai]
     python main.py looks [--format text|json]
     python main.py style 输入照片 输出照片 --look golden [--strength 1.0] [偏好选项]
+    python main.py auto 输入照片 [输出照片] [--dry-run] [--mask-dir DIR] [--provider-dir DIR]
 
 ``edit`` 读取照片、添加可选的非破坏性调整 / 效果并导出新文件。默认包含曝光、
 对比度、饱和度三个基础调整；其他选项仅在传入非中性值时添加：
@@ -29,6 +30,10 @@
 ``looks`` 列出风格预设；``style`` 套用风格预设 + 个人偏好 + 可选天空调色并导出成片
 （非生成式、不训练模型；第七阶段以胶片柔调 + OKLab 自然饱和度为基础，偏好中的
 saturation 驱动自然饱和度、contrast 驱动柔和对比；可用 --look filmic 选择最柔和档）。
+``auto`` 是第八阶段的自动蒙版与局部规划：默认用启发式检测天空 / 植被 / 前景暗部并
+只对相应区域做非生成式局部调整（黑白图像改用暗部前景、保持中性黑白）；可选
+``--provider-dir`` 接入训练好的分割模型 / 外部蒙版，``--dry-run`` 预览计划，
+``--mask-dir`` 保存检测到的蒙版，``--dataset-dir`` 记录含蒙版的训练样本。
 """
 
 from __future__ import annotations
@@ -44,6 +49,7 @@ from ai_photography import (
     AdjustmentError,
     AgentToolbox,
     AnalysisError,
+    ContentPolicyError,
     ContrastAdjustment,
     CurvesAdjustment,
     Editor,
@@ -55,6 +61,7 @@ from ai_photography import (
     ImageAnalysis,
     ImageAnalyzer,
     ImageIOError,
+    MaskError,
     MaskManager,
     MistEffect,
     SaturationAdjustment,
@@ -65,6 +72,7 @@ from ai_photography import (
     look_names,
     save_image,
 )
+from examples.auto_mask_workflow import run_auto_workflow
 from examples.generate_sample import generate_sample_image
 from examples.style_workflow import run_style_workflow
 
@@ -388,6 +396,27 @@ def _command_style(args: argparse.Namespace) -> int:
     return 0
 
 
+def _command_auto(args: argparse.Namespace) -> int:
+    """自动检测蒙版（启发式 / 外部模型）并应用局部方案。"""
+    tags = tuple(tag.strip() for tag in args.tags.split(",") if tag.strip())
+    run_auto_workflow(
+        args.input,
+        args.output,
+        strength=args.strength,
+        provider_dir=args.provider_dir,
+        fallback_to_heuristic=not args.no_heuristic_fallback,
+        mask_dir=args.mask_dir,
+        dry_run=args.dry_run,
+        quality=args.quality,
+        dataset_dir=args.dataset_dir,
+        rating=args.rating,
+        tags=tags,
+        notes=args.notes,
+        split=args.split,
+    )
+    return 0
+
+
 def _command_demo(args: argparse.Namespace) -> int:
     output_dir = Path(args.output_dir)
     source_path = output_dir / "demo_synthetic_source.jpg"
@@ -519,6 +548,51 @@ def build_parser() -> argparse.ArgumentParser:
         help="可选：训练样本划分，默认 unspecified",
     )
     style_parser.set_defaults(handler=_command_style)
+
+    auto_parser = subparsers.add_parser(
+        "auto",
+        help="自动蒙版与局部规划：根据照片检测天空 / 植被 / 前景 / 建筑并局部调整",
+    )
+    auto_parser.add_argument("input", help="输入照片路径（只读使用）")
+    auto_parser.add_argument(
+        "output",
+        nargs="?",
+        default=None,
+        help="成片输出路径（不能与输入相同；--dry-run 时可省略）",
+    )
+    auto_parser.add_argument("--strength", type=float, default=1.0, help="整体力度 [0, 1.5]，默认 1.0")
+    auto_parser.add_argument(
+        "--provider-dir",
+        default=None,
+        help="可选：外部模型 / 手工蒙版目录（sky.png / plant.png / foreground.png / building.png 等）",
+    )
+    auto_parser.add_argument(
+        "--no-heuristic-fallback",
+        action="store_true",
+        help="外部提供器缺失类别时不回退启发式",
+    )
+    auto_parser.add_argument(
+        "--mask-dir",
+        default=None,
+        help="可选：保存自动检测到的区域蒙版（16 位 PNG；可直接复用为 --provider-dir）",
+    )
+    auto_parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="只打印自动计划 / 保存蒙版，不写成品、不应用节点",
+    )
+    auto_parser.add_argument("--quality", type=int, default=95, help="JPEG / WebP 质量 1-100，默认 95")
+    auto_parser.add_argument("--dataset-dir", default=None, help="可选：训练数据集目录（只记录，不训练）")
+    auto_parser.add_argument("--rating", type=int, default=None, help="可选：1-5 星评分")
+    auto_parser.add_argument("--tags", default="", help="可选：逗号分隔的反馈标签")
+    auto_parser.add_argument("--notes", default="", help="可选：反馈备注")
+    auto_parser.add_argument(
+        "--split",
+        choices=("unspecified", "train", "validation", "test"),
+        default="unspecified",
+        help="可选：训练样本划分，默认 unspecified",
+    )
+    auto_parser.set_defaults(handler=_command_auto)
     return parser
 
 
@@ -527,7 +601,16 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         return int(args.handler(args))
-    except (ImageIOError, AdjustmentError, AnalysisError, EditorError, OSError, ValueError) as exc:
+    except (
+        ImageIOError,
+        AdjustmentError,
+        AnalysisError,
+        ContentPolicyError,
+        EditorError,
+        MaskError,
+        OSError,
+        ValueError,
+    ) as exc:
         print(f"错误：{exc}", file=sys.stderr)
         return 1
 

@@ -12,6 +12,10 @@
 * 风格预设（自然 / 鲜明 / 浓郁 / 暖阳 / 电影 / 通透 / 戏剧 / 胶片柔调）与用户偏好
   （自然饱和度 / 柔和对比 / 暖度 / 光晕 / 植被 / 阳光），全部展开为可撤销节点；
   第七阶段以调研为依据重做影调与色彩，重点避免死黑、硬截断与油腻高光；
+* 第八阶段的自动蒙版与局部规划：`AutoMaskPlanner` 根据照片自动检测天空 / 植被 /
+  前景暗部 / 建筑（启发式或训练好的 `MaskProvider` / 外部蒙版），生成可预览、
+  可审计的 `AutoEditPlan`，只对相应区域做非生成式局部调整；没有分割模型时用
+  经典 CV 启发式，黑白照片改用暗部前景与中性黑白影调；
 * 不依赖大模型的基础图像分析与可插拔分析模型接口（AnalysisProvider）；
 * 内容守卫与只追加审计：默认允许已登记的非生成式调整 / 效果，拒绝结构性 /
   生成式操作，并记录每次操作的类型、参数、作用区域、允许状态；
@@ -69,8 +73,18 @@ from .core import (
     save_image,
     srgb_to_linear,
 )
+from .auto import (
+    AutoEditPlan,
+    AutoMaskPlanner,
+    AutoMaskRegion,
+    AutoPlanStep,
+    apply_auto_plan,
+    auto_plan,
+)
 from .masks import (
     BrushStroke,
+    DirectoryMaskProvider,
+    HeuristicMaskProvider,
     Mask,
     MaskDimensionError,
     MaskError,
@@ -78,6 +92,8 @@ from .masks import (
     MaskManager,
     MaskProvider,
     MaskSubject,
+    is_monochrome_image,
+    is_monochrome_pixels,
 )
 from .analysis import (
     AnalysisError,
@@ -173,7 +189,7 @@ from .agent import (
     validate_schema_definition,
 )
 
-__version__ = "0.7.0"
+__version__ = "0.8.0"
 
 __all__ = [
     "Adjustment",
@@ -189,6 +205,10 @@ __all__ = [
     "ArtifactRef",
     "AuditEntry",
     "AuditLog",
+    "AutoEditPlan",
+    "AutoMaskPlanner",
+    "AutoMaskRegion",
+    "AutoPlanStep",
     "BasicStats",
     "BrushStroke",
     "ColorStats",
@@ -196,6 +216,7 @@ __all__ = [
     "ContentPolicyError",
     "ContrastAdjustment",
     "CurvesAdjustment",
+    "DirectoryMaskProvider",
     "Editor",
     "EditorError",
     "ExposureAdjustment",
@@ -205,6 +226,7 @@ __all__ = [
     "FoliageEffect",
     "GoldenHourEffect",
     "GuardDecision",
+    "HeuristicMaskProvider",
     "HighlightsShadowsAdjustment",
     "Histogram",
     "Histograms",
@@ -274,7 +296,9 @@ __all__ = [
     "__version__",
     "adjustment_from_dict",
     "analyze_image",
+    "apply_auto_plan",
     "apply_look",
+    "auto_plan",
     "available_adjustments",
     "available_effects",
     "build_adjustment",
@@ -283,6 +307,8 @@ __all__ = [
     "channel_histogram",
     "compress_linear_rgb_to_srgb_gamut",
     "get_look",
+    "is_monochrome_image",
+    "is_monochrome_pixels",
     "linear_to_srgb",
     "list_looks",
     "look_names",

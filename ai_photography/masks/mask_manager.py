@@ -387,11 +387,13 @@ class MaskManager:
         *,
         name: str = "",
     ) -> Mask:
-        """调用外部 :class:`MaskProvider` 生成蒙版并校验结果。
+        """调用 :class:`MaskProvider` 生成蒙版并校验结果。
 
-        当前阶段没有内置的自动识别提供器；调用方需要自己传入实现 ``predict``
-        的对象（未来可接入本地语义分割 / 深度 / 主体识别模型）。提供器只能生成
-        权重，不能修改原始图像内容。
+        第八阶段提供两个内置提供器：启发式
+        :class:`~ai_photography.masks.heuristic.HeuristicMaskProvider`（无模型）与
+        :class:`~ai_photography.masks.directory.DirectoryMaskProvider`（读取外部
+        模型 / 手工蒙版）；也可传入自行实现 ``predict`` 的分割模型。提供器只能
+        生成权重，不能修改原始图像内容。
 
         Raises:
             TypeError: 输入图像、提供器或主体类型不正确。
