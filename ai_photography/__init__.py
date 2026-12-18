@@ -1,6 +1,6 @@
 """AI Photography Post-Processing — 真实照片，真实后期。
 
-当前版本（第七阶段）提供真实可用的基础能力：
+当前版本（第九阶段）提供真实可用的基础能力：
 
 * 图片读取、格式转换、导出与原始图片保护；
 * 曝光、对比度、高光与阴影、白平衡（色温/色调）、饱和度、自然饱和度（OKLab）、
@@ -16,6 +16,9 @@
   前景暗部 / 建筑（启发式或训练好的 `MaskProvider` / 外部蒙版），生成可预览、
   可审计的 `AutoEditPlan`，只对相应区域做非生成式局部调整；没有分割模型时用
   经典 CV 启发式，黑白照片改用暗部前景与中性黑白影调；
+* 第九阶段的参考驱动子风格工具：把参考来源整理为参考库 + 7 个子风格 ID + 操作
+  逻辑，提供影调 / 清晰度分配 / 冷暖面积 / 色相复杂度等可解释度量，在本地参考图
+  集上校准观测包络并检查候选成片；**当前只有参考与约束，没有执行配方 / 新效果**；
 * 不依赖大模型的基础图像分析与可插拔分析模型接口（AnalysisProvider）；
 * 内容守卫与只追加审计：默认允许已登记的非生成式调整 / 效果，拒绝结构性 /
   生成式操作，并记录每次操作的类型、参数、作用区域、允许状态；
@@ -156,6 +159,50 @@ from .looks import (
     list_looks,
     look_names,
 )
+from .substyles import (
+    ACCOUNT_TYPES,
+    ACCOUNT_TYPE_LABELS,
+    CALIBRATION_SCHEMA_VERSION,
+    DEFAULT_MAX_SIDE,
+    IMPLEMENTATION_STATUSES,
+    MASK_ROLES,
+    METRIC_INFO,
+    OPERATION_DIMENSIONS,
+    OPERATION_LABELS,
+    CalibrationError,
+    ClarityProfile,
+    ColorProfile,
+    ConstraintResult,
+    MetricCalibration,
+    MetricInfo,
+    OperationLogic,
+    ReferenceEntry,
+    StyleProfile,
+    StyleProfileAnalyzer,
+    StyleProfileError,
+    SubstyleCalibration,
+    SubstyleCheck,
+    SubstyleError,
+    SubstyleSpec,
+    ToneProfile,
+    analyze_style_profile,
+    calibrate_substyle,
+    calibrate_substyle_directory,
+    check_substyle,
+    collect_image_paths,
+    get_reference,
+    get_substyle,
+    list_references,
+    list_substyles,
+    load_calibration,
+    metric_info,
+    metric_names,
+    reference_names,
+    reference_substyles,
+    resolve_mask_paths,
+    save_calibration,
+    substyle_names,
+)
 from .storage import (
     ExportRecord,
     ProjectDataError,
@@ -189,7 +236,7 @@ from .agent import (
     validate_schema_definition,
 )
 
-__version__ = "0.8.0"
+__version__ = "0.9.0"
 
 __all__ = [
     "Adjustment",
@@ -293,6 +340,48 @@ __all__ = [
     "VibranceAdjustment",
     "VisualEffect",
     "WhiteBalanceAdjustment",
+    "ACCOUNT_TYPES",
+    "ACCOUNT_TYPE_LABELS",
+    "CALIBRATION_SCHEMA_VERSION",
+    "DEFAULT_MAX_SIDE",
+    "IMPLEMENTATION_STATUSES",
+    "MASK_ROLES",
+    "METRIC_INFO",
+    "OPERATION_DIMENSIONS",
+    "OPERATION_LABELS",
+    "CalibrationError",
+    "ClarityProfile",
+    "ColorProfile",
+    "ConstraintResult",
+    "MetricCalibration",
+    "MetricInfo",
+    "OperationLogic",
+    "ReferenceEntry",
+    "StyleProfile",
+    "StyleProfileAnalyzer",
+    "StyleProfileError",
+    "SubstyleCalibration",
+    "SubstyleCheck",
+    "SubstyleError",
+    "SubstyleSpec",
+    "ToneProfile",
+    "analyze_style_profile",
+    "calibrate_substyle",
+    "calibrate_substyle_directory",
+    "check_substyle",
+    "collect_image_paths",
+    "get_reference",
+    "get_substyle",
+    "list_references",
+    "list_substyles",
+    "load_calibration",
+    "metric_info",
+    "metric_names",
+    "reference_names",
+    "reference_substyles",
+    "resolve_mask_paths",
+    "save_calibration",
+    "substyle_names",
     "__version__",
     "adjustment_from_dict",
     "analyze_image",

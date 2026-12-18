@@ -59,7 +59,7 @@
 - **`stage-<n>-<topic>` / `feat/<topic>`**：阶段或较大功能的开发分支；从 `main` 切出，完成后跑全部测试、更新 README / CLAUDE、提交并推送到 `origin`，经检查后合入 `main`；`main` 的阶段记录仍保留提交信息。
 - **`experiment/<topic>`**：算法 / 风格 / 内容编辑 / 模型接入等**实验分支**；可大胆尝试当前 `main` 尚未采纳的方案，但默认不合并到 `main`，必须在实验分支或说明文档中明确标注实验性质；合并或带入 `main` 前需用户明确同意、补齐测试与真实感 / 原则评估。实验分支也要推送到 `origin` 作为备份。
 - **原则边界**：涉及"真正替换天空 / 凭空添加太阳实体 / 生成式内容编辑 / 放宽核心原则"的实验，**只能**放在单独的 `experiment/*` 分支，采用显式 opt-in（不能悄悄改默认 `ContentGuard` / `main` 原则）；在用户明确批准前不得合并到 `main`。在现行原则内的大胆风格 / 参数 / 光照实验可以直接在 `experiment/bolder-style` 等分支进行。
-- **当前分支 / 实验分支**：`feat/stage-8-auto-masks`（第八阶段自动蒙版与局部规划，已 fast-forward 合入 `main` 并推送；按用户要求**一次提交**，含实现 / 测试 / 文档 / 交接与进度文件）；`feat/stage-7-perceptual-soft`（第七阶段，已合入 `main`，保留历史）；`experiment/bolder-style`（第六阶段后更狠风格 / 参数 / 光照候选；其偏硬候选在用户反馈后被第七阶段柔和写实方案取代，分支仅保留实验记录，不合并 `main`）；`experiment/content-edits`（仅设计 / 原型，涉及放宽内容原则，等待用户明确确认；不合并 `main`）。
+- **当前分支 / 实验分支**：`feat/stage-9-substyles`（第九阶段参考驱动的子风格、度量与校准，已合入 `main` 并推送；保留分支作为记录）；`feat/stage-8-auto-masks`（第八阶段自动蒙版与局部规划，已 fast-forward 合入 `main` 并推送；按用户要求**一次提交**，含实现 / 测试 / 文档 / 交接与进度文件）；`feat/stage-7-perceptual-soft`（第七阶段，已合入 `main`，保留历史）；`experiment/bolder-style`（第六阶段后更狠风格 / 参数 / 光照候选；其偏硬候选在用户反馈后被第七阶段柔和写实方案取代，分支仅保留实验记录，不合并 `main`）；`experiment/content-edits`（仅设计 / 原型，涉及放宽内容原则，等待用户明确确认；不合并 `main`）。
 - **交接 / 进度文档（第八阶段起）**：`HANDOFF.md` 与 `PROGRESS.md` 位于仓库根目录，供用户交给 Codex / Grok Bot 或后续代理；每次阶段完成或重要用户反馈后必须同步更新（保持事实与推断分离、写真实验证 / 失败案例 / 待确认事项）；用户照片、临时脚本与 `build/` 产物不得写入或提交。
 - 任何分支都不要提交 `__pycache__`、临时产物、密钥、个人照片或与实验无关的凭据；实验脚本与说明应可复现；实验分支若引入新代码，应保持主包导入 / 全部测试的基线不被破坏，或明确说明只用于实验、不合并。
 
@@ -75,7 +75,8 @@
 | 第六阶段 | 大胆但写实的风格系统：7 个风格预设 + 6 维用户偏好 + 力度；`SunlightEffect`（程序化阳光光晕）、`SkyToneEffect`（天空调色，需蒙版）、`FoliageEffect`（植被增强）；`looks/`、`apply_look`、`list_looks`、CLI `looks` / `style`、18 个基础 Agent 工具；训练样本自动记录新节点；`MaskProvider` → 新效果的测试链路（不训练模型） | 已完成并提交 | 提交 `27710f3`（`feat(stage-6): add bold realistic looks, sunlight, sky tone, and foliage effects`） |
 | 第七阶段 | 感知友好的柔和写实重构（响应用户“不够柔和 / 太多死黑 / 过于油腻”的反馈）：`FilmicToneEffect`（抬黑位 / 托阴影 / 高光肩部 / 高光降彩度，逐像素无光晕）、`VibranceAdjustment`（OKLab 自然饱和度 / 暖色保护）、`core/oklab.py`；旧 7 个预设重构 + 新增 `filmic` 胶片柔调（共 8 个），偏好映射改为自然饱和度 / 胶片柔调；调研文档 `docs/research/perceptual-soft-looks.md`、合成对照图与 269 个测试 | 已完成并提交（`feat/stage-7-perceptual-soft`，合入 `main`） | 实现提交 `8e40258`；文档提交 `c5be8e1`；合并提交 `083a025`（`merge(stage-7): perceptual soft-realistic looks, filmic tone, and OKLab vibrance`）；记录见下方“第七阶段记录” |
 | **第八阶段** | 自动蒙版与局部规划（用户问“能不能根据照片，自主使用蒙版”，选“两者都做”）：`HeuristicMaskProvider`（无模型：天空 / 植被 / 前景暗部；黑白只用暗部前景）、`DirectoryMaskProvider`（外部模型 / 手工蒙版）、`AutoMaskPlanner` / `AutoEditPlan` / `apply_auto_plan`；黑白中性基底 + 前景局部托举（+ 模型建筑保护）；`main.py auto`、`examples/auto_mask_workflow.py`；23 个新测试（总 292）；`docs/auto-masks.md`、`HANDOFF.md`、`PROGRESS.md`；真实黑白建筑 / 花照 / 合成风景验证；**没有内置语义分割模型、正式交互窗口、Agent 自动蒙版工具或 `mono` 预设** | 已完成并提交（`feat/stage-8-auto-masks`，fast-forward 合入 `main`） | 用户要求“做好提交一次”：实现 + 测试 + 文档 + 交接 / 进度在同一提交（`feat(stage-8): add auto masks, local planning, and handoff docs`，哈希见 `git log -1`）；已推送 `origin/main` 与 `origin/feat/stage-8-auto-masks`；记录见下方“第八阶段记录” |
-| 后续阶段 | 正式交互窗口（浏览器 / 桌面；当前只有未入库的本地命令行交互台）；用户确认 `mono` 预设 / 黑白方案默认值；自动蒙版接入 Agent 工具；Jetson 上训练天空 / 植被 / 建筑 / 前景分割并接回 `MaskProvider` / `--provider-dir`；更多真实场景（人像 / 夜景 / 霓虹 / 雪景）评估；用户明确要求后再做 LLM 实际接入与自动 Agent 编排；个人审美学习（**按用户安排靠后**）；可选更高级光照 / 内容编辑（只有用户明确同意放宽核心原则后才考虑）；像素级结构检测、授权区域 / 多用户权限、防篡改审计与工程同步 | 未开始 / 待确认 | 见 README 路线图与 `PROGRESS.md` |
+| **第九阶段** | 参考驱动的子风格与训练约束（用户提供 Rui Palha / Dimpy Bhalotia / Saul Leiter / Dario Bonetto / Todd Hido / Lasse Erkola / Alex Webb 等参考，强调“视觉参考库，不是参数标签源”）：9 个参考来源、7 个子风格 ID（`mono_quiet` / `mono_light_street` / `color_reflective_layers` / `clarity_asymmetry` / `night_cold_warm` / `night_cyan_orange` / `complex_color_layers`）、四类操作逻辑、`StyleProfile` 52 个可解释度量、本地参考集校准 `substyle-calibration/1`、候选检查（pass / fail / partial / unknown）、`main.py substyle`、`examples/substyle_workflow.py`、15 个新测试（总 307）、`docs/substyles.md`；**只有参考 + 度量 + 校准约束，没有执行配方 / clarity / split-tone / 预设**；不下载参考作品；未在真实参考集上校准 | 已完成并提交（`feat/stage-9-substyles`，合入 `main`；哈希见 `git log`） | 详见下方“第九阶段记录”；`HANDOFF.md` / `PROGRESS.md` 同步 |
+| 后续阶段 | 正式交互窗口（浏览器 / 桌面；当前只有未入库的本地命令行交互台）；用户确认 `mono` 预设 / 黑白方案默认值；**本地参考集校准子风格；实现 clarity / 局部微对比与 split-tone / 冷暖分区等非生成式原语，再在已校准约束下设计子风格配方**；自动蒙版接入 Agent 工具；Jetson 上训练天空 / 植被 / 建筑 / 前景分割并接回 `MaskProvider` / `--provider-dir`；更多真实场景（人像 / 夜景 / 霓虹 / 雪景）评估；用户明确要求后再做 LLM 实际接入与自动 Agent 编排；个人审美学习（**按用户安排靠后**）；可选更高级光照 / 内容编辑（只有用户明确同意放宽核心原则后才考虑）；像素级结构检测、授权区域 / 多用户权限、防篡改审计与工程同步 | 未开始 / 待确认 | 见 README 路线图与 `PROGRESS.md` |
 
 > **用户约定（第四阶段确认，第五阶段延续）**：后续模型训练由用户自行实施；本仓库只负责预留训练数据格式、模型接口、工程 → 训练样本导出桥与必要的文档，不实现训练脚本、训练循环或模型权重。除非用户明确要求，不要把训练流程加入本仓库。
 >
@@ -88,6 +89,8 @@
 > **第七阶段范围（用户反馈，2026-12-17）**：用户反馈第六阶段大胆版“感觉不够柔和，有太多死黑，画面过于油腻”，要求“让算法理解怎样让人类大脑接受”，并明确允许上网查论文、参考世界各地艺术家 / 摄影师的做法。该反馈属于**现行非生成式原则内的影调 / 色彩 / 风格算法**问题（不涉及替换天空、凭空加太阳或生成式重绘），因此按 `feat/stage-7-perceptual-soft` 开发、经测试后合入 `main`，不放入 `experiment/*`。实现以调研为依据（Ansel Adams 分区系统、Hable / Houdini filmic toe-shoulder、自然感与记忆色研究、OKLab、vibrance、胶片调色与摄影师实践、局部 tone mapping 光晕），但**不是**训练出来的审美模型，也不声称完全模拟人类大脑；详见 `docs/research/perceptual-soft-looks.md`。`experiment/bolder-style` 的偏硬候选不进入 `main`；`experiment/content-edits` 仍等待用户明确批准。
 
 > **第八阶段范围（用户确认，2026-12-18）**：用户先发来黑白建筑照试用柔化算法、追问“有没有交互窗口”，随后明确问“能不能根据照片，自主使用蒙版”，并在“启发式 / 接模型 / 两者都做”中选“**两者都做**”，要求“**做好提交一次**”并写交接文件与进度文件（可能交给 Codex / Grok Bot）。该能力只决定已有非生成式效果作用在哪些已有像素上（蒙版仅为权重），属于现行原则内的自动局部规划，因此走 `feat/stage-8-auto-masks` 并合入 `main`，不放进 `experiment/*`；**不包含**生成式重绘、天空替换、物体增删、内置训练好的分割模型、LLM 接入、审美学习或模型训练。正式交互窗口（浏览器 / 桌面）仍未实现；本地 `build/console/cli_studio.py` 只是未入库的临时命令行交互台。按用户“提交一次”要求，第八阶段实现、测试、README / CLAUDE、`docs/auto-masks.md`、`HANDOFF.md`、`PROGRESS.md` 同一次提交，并 fast-forward 合入 `main`；后续是否恢复分步提交以用户最新指示为准。
+
+> **第九阶段范围（用户参考，2026-12-18）**：用户提供 Rui Palha、Dimpy Bhalotia / Pure Street Photography、Saul Leiter（纪念页 + 官方基金会）、Dario Bonetto、Todd Hido、Lasse Erkola、Alex Webb / Rebecca Norris Webb 的账号与页面，并强调这是“**视觉参考库**”而不是“**参数标签源**”；真正需要的是从作品中提取操作逻辑（暗部过渡策略、清晰度分配方式、冷暖面积比例），判断效果在不同场景下是否稳定出现，再决定是否纳入某个子风格 ID 的训练约束。第九阶段据此只做**参考库 + 子风格 ID + 操作逻辑 + 可解释度量 + 本地参考集校准 / 候选检查**：不把摄影师名字变成预设、不下载 / 转载作品、不训练模型、不改 `TrainingSample` schema、不新增生成式或内容编辑；`clarity_asymmetry` 等当前仅有度量与约束，**没有** clarity / split-tone 效果或执行配方；真实参考集校准结果需用户自行收集本地参考图后产生。该工作属于现行原则内的风格 / 训练前约束准备，走 `feat/stage-9-substyles` 并合入 `main`，不放进 `experiment/*`；若未来实现子风格配方 / clarity / 冷暖分区效果，需单独阶段、真实照片与失败案例验证，不得生成反射 / 雨雾 / 光源 / 遮挡，也不得按摄影师名字命名或复制具体作品。参考图版权归原作者；仅使用本地个人研究副本，不入库 / 不转载；详细边界见 `docs/substyles.md`。
 
 > 阶段完成后请更新本表（状态与提交信息/哈希）。阶段划分以 `README.md` 路线图为准。
 
@@ -121,6 +124,19 @@
 - **保留边界**：没有生成式重绘 / 天空替换 / 物体增删 / 内置训练模型 / LLM / 审美学习；`experiment/content-edits` 仍未合并；未新增运行依赖。
 - **后续建议**：正式交互窗口（浏览器 / 桌面）优先级最高；用户确认黑白方案 / `mono` 预设；自动蒙版接入 Agent 工具；真实分割模型与更多场景评估；详见 `PROGRESS.md` 与 `HANDOFF.md`。
 
+### 第九阶段记录（2026-12-18，参考驱动的子风格与训练约束）
+
+- **分支与提交**：`feat/stage-9-substyles`；第九阶段实现 + 测试 + 文档 + `HANDOFF.md` / `PROGRESS.md` 更新，合入 `main` 并推送（具体提交与哈希见 `git log --oneline -3`；不把哈希写死，避免后续文档提交再次过期）。
+- **用户来源**：用户提供可直接关注的摄影师 / 平台参考，强调是“视觉参考库”而非“参数标签源”，真正需要的是操作逻辑（暗部过渡、清晰度分配、冷暖面积），以及把效果在不同场景下的稳定性决定为子风格 ID 的训练约束。据此判断为风格 / 训练前约束准备，不涉及生成式内容编辑或模型训练。
+- **参考库**：9 个 `ReferenceEntry`（Dimpy Bhalotia、Pure Street Photography、Rui Palha、Saul Leiter 纪念页、Saul Leiter Foundation、Dario Bonetto、Todd Hido、Lasse Erkola、Alex Webb / Rebecca Norris Webb）；明确 `account_type`（personal / joint / memorial / foundation / platform）、`focus`、`use_for`、`cautions`、公开 context 链接；**不下载 / 转载作品**；Instagram 未登录核验；纪念页与官方基金会分开。
+- **子风格**：7 个 `SubstyleSpec`（`mono_quiet`、`mono_light_street`、`color_reflective_layers`、`clarity_asymmetry`、`night_cold_warm`、`night_cyan_orange`、`complex_color_layers`）；每个必须有四类 `OperationLogic`（暗部过渡 / 清晰度分配 / 冷暖面积 / 色彩层次 / 硬边 / 反射）与 `key_metrics`；`clarity_asymmetry.required_masks = ("defined_region",)`；当前全部 `constraints_only`，**没有**执行配方 / 新效果 / 预设；ID 不包含摄影师名字。
+- **度量**：`StyleProfile` + `ToneProfile`（19）/ `ClarityProfile`（15）/ `ColorProfile`（18）= 52 个 `METRIC_INFO`；`max_side=1024` 缩放；sRGB luma、OKLab 色度 / 色相；暖色 `[330,360) ∪ [0,110)`、冷色 `[170,290)`、`C>=0.03`；清晰度 = 亮度高通残差（σ=1.2 / 6.0）+ 明度带占比 + 中央 / 外围 + 蒙版内外比；`ColorProfile.monochrome` 复用启发式单色判定；全部是代理量，不构成审美评分。
+- **校准 / 检查**：`substyle-calibration/1`；本地参考图目录按名字排序、同名主干解析蒙版；描述统计 min / max / mean / std（ddof=0）/ p25 / median / p75；布尔一致值；缺蒙版、小样本（<8）、布尔不一致、部分缺失有 warnings；`coverage` complete / partial；保存原子写入、加载严格校验、不含图片 / 路径 / 哈希；`check_substyle` 要求相同 `max_side`；结果 `pass` / `fail` / `partial` / `unknown`；退出码 0 / 2 / 3 / 1；缺蒙版不伪装通过。
+- **入口 / 测试**：`main.py substyle`（list / profile / calibrate / check）；`examples/substyle_workflow.py`（与 CLI 共用 run 函数，也可独立运行）；`ai_photography/tests/test_substyles_stage9.py` 15 个测试（总 307）；`docs/substyles.md` 记录参考链接 / 操作逻辑 / 度量 / 稳定性 / 训练衔接 / 局限；未新增依赖；未改 `TrainingSample` schema / `Editor` / `ContentGuard` / `looks/` / `auto/`。
+- **本地验证**：黑白建筑原图 / 自动方案 / 旧全局方案用 `StyleProfile` 分析（长边 1024）：P05 0.0084 → 0.0783 → 0.0431；死黑 0.3427 → 0 → 0；暗部细节占比 0.402 → 0.352 → 0.284；均 `monochrome=true`；证明度量能反映已有方案变化，**不是** `mono_quiet` 校准结果。详细数值见 `docs/substyles.md` §6。
+- **保留边界**：没有生成式重绘 / 天空替换 / 物体增删 / 参考作品下载 / 内置分割模型 / LLM / 训练 / 审美学习；没有子风格配方；没有 clarity 效果 / split-tone / 冷暖分区；没有 Agent / UI 接入；`constraints_only` 与“未在真实参考集校准”必须保持明示。
+- **后续建议**：用户本地收集 8–20 张 / 子风格的参考图 → 校准并看 p25/p75、std、布尔一致性、失败案例 → 决定哪些指标进入训练约束；下一阶段实现 clarity / split-tone 等非生成式原语并做真实照片验证；在已校准约束下设计子风格配方；考虑把校准 / 标签接入训练与 UI；详见 `PROGRESS.md` 与 `docs/substyles.md`。
+
 ## 技术约束
 
 - Python 3.13.3 已验证；面向普通 CPU 环境，不依赖 CUDA、Jetson 或专业 GPU。
@@ -139,7 +155,7 @@
 # 安装依赖
 python -m pip install -r requirements.txt
 
-# 运行全部测试（第八阶段完成后共 292 个）
+# 运行全部测试（第九阶段完成后共 307 个）
 python -m unittest discover -s ai_photography/tests -t . -v
 
 # 运行合成演示（含基础调整、扩展调整、天空蒙版局部 HSL、四种氛围效果；合成图不是 AI 生成，也不是真实照片）
@@ -184,13 +200,21 @@ python main.py auto 输入照片 成片.jpg --provider-dir build/model_masks --d
 python -m examples.auto_mask_workflow 输入照片 成片.jpg --mask-dir build/auto_masks
 # 本地临时命令行交互台（未入库；Windows Terminal）：python build\console\cli_studio.py
 
+# 第九阶段：参考库 / 子风格 / 风格度量 / 本地参考集校准 / 检查（不训练、不改图；当前无执行配方）
+python main.py substyle list
+python main.py substyle list --json
+python main.py substyle profile 输入照片 [--mask 应更清晰区域.png] [--json]
+python main.py substyle calibrate mono_quiet build/references/mono_quiet --output build/calibrations/mono_quiet.json
+python main.py substyle check mono_quiet build/calibrations/mono_quiet.json 候选成片.jpg
+python -m examples.substyle_workflow list
+
 # 查看 Git 状态与远程
 git status
 git remote -v
 git log --oneline --decorate -5
 ```
 
-## 当前代码地图（第八阶段完成时，版本 0.8.0）
+## 当前代码地图（第九阶段完成时，版本 0.9.0）
 
 ```text
 ai_photography/
@@ -226,6 +250,12 @@ ai_photography/
   looks/presets.py         # StylePreference、LookPreset、8 个预设（含 filmic 胶片柔调）与偏好校验
   looks/applier.py         # build_look_adjustments、apply_look（守卫预检 + 普通节点应用）
   looks/__init__.py
+  substyles/references.py  # 第九阶段：参考库（9 个来源；账号类型 / 看什么 / 注意什么；不下载作品）
+  substyles/catalog.py     # 第九阶段：7 个子风格 ID、四类操作逻辑、关键度量；全部 constraints_only
+  substyles/profile.py     # 第九阶段：StyleProfile / Tone / Clarity / Color 度量（52 项，METRIC_INFO）
+  substyles/calibration.py # 第九阶段：参考集校准 JSON、候选检查、pass/fail/partial/unknown、原子保存与校验
+  substyles/errors.py      # SubstyleError / StyleProfileError / CalibrationError
+  substyles/__init__.py
   training/schema.py       # TrainingSample / TrainingNode / Feedback 等统一数据格式（schema 1.0）
   training/dataset.py      # TrainingDataset：JSONL + originals / results / masks 产物
   training/interfaces.py   # AdjustmentRecommender 协议与 AdjustmentProposal（预留，无内置实现）
@@ -241,7 +271,7 @@ ai_photography/
   agent/editor_tools.py        # 绑定 Editor / ImageAnalyzer 的 18 个工具（风格 / 分析 / 编辑 / 历史 / 导出）
   agent/project_tools.py       # 6 个工程工具 + 1 个训练样本记录工具
   agent/toolbox.py             # AgentToolbox：openai_tools / execute / handle_tool_calls
-  tests/                   # unittest 测试（292 个，含 test_perceptual_stage7.py / test_auto_masks_stage8.py）
+  tests/                   # unittest 测试（307 个，含 test_perceptual_stage7.py / test_auto_masks_stage8.py / test_substyles_stage9.py）
 examples/
   basic_adjustments.py     # 第一阶段示例
   local_adjustments.py     # 第二阶段蒙版与扩展调整示例
@@ -250,21 +280,23 @@ examples/
   agent_tool_workflow.py   # 第五阶段：模拟 LLM 工具调用（不接 LLM）+ 工程 / 训练样本工具
   style_workflow.py        # 第六 / 七阶段：风格预设 + 偏好 + 柔化 + 天空调色 + 可选训练样本记录
   auto_mask_workflow.py    # 第八阶段：自动蒙版规划 + 导出 / dry-run / 外部蒙版 / 训练样本
-  generate_sample.py       # 程序绘制的合成演示图生成器
+  substyle_workflow.py     # 第九阶段：参考库 / 风格度量 / 本地参考集校准 / 候选检查
+  generate_sample.py       # 程序绘制的合成风景演示图生成器
 docs/
   research/perceptual-soft-looks.md  # 第七阶段调研、算法、指标、局限与参考文献
   auto-masks.md                      # 第八阶段：启发式 / 模型蒙版 / 自动规划 / 验证 / 局限
+  substyles.md                       # 第九阶段：参考库、子风格、52 度量、校准与稳定性、训练衔接、局限
   images/demo_old_vs_new.jpg         # 合成风景旧版 / 新版对照
   images/auto_masks_demo.jpg         # 合成风景自动蒙版对照
   images/auto_masks_bw_demo.jpg      # 合成黑白建筑自动蒙版对照
-main.py                    # CLI：edit / demo / analyze / tools / looks / style / auto（edit/demo/analyze 无状态；tools 只读列出工具）
+main.py                    # CLI：edit / demo / analyze / tools / looks / style / auto / substyle（edit/demo/analyze 无状态；tools 只读列出工具）
 HANDOFF.md                 # 交接文档（给 Codex / Grok Bot / 后续代理；与 PROGRESS.md 同步维护）
 PROGRESS.md                # 进度文档（阶段、用户反馈、待办、已知问题）
 README.md                  # 项目说明、指标定义、性能记录、限制、路线图
 CLAUDE.md                  # 本文件：长期规则与阶段状态
 ```
 
-`agent/` 已在第五阶段真实实现 AI 工具调用接口（不包含 LLM 客户端、网络请求、自动编排、审美学习或训练）；`looks/` 在第六 / 七阶段真实实现确定性风格预设与偏好；`core/oklab.py`、`effects/filmic.py`、`adjustments/vibrance.py` 在第七阶段真实实现感知友好的影调 / 色彩算法；`masks/heuristic.py`、`masks/directory.py`、`auto/planner.py` 在第八阶段真实实现启发式自动蒙版、外部模型蒙版桥接与自动局部规划（`examples/auto_mask_workflow.py` / `main.py auto` / 本地 `build/console/cli_studio.py` 展示）；`protection/`、`storage/`、`analysis/`、`effects/`、`training/` 均已真实实现。后续若加入 LLM 接入、自动 Agent 编排、审美学习、正式交互窗口、真实语义分割模型或真正的内容替换能力，必须先取得用户明确要求，并真实实现、测试、文档化后再创建对应公开 API；训练脚本 / 模型权重不在本仓库规划内（由用户在 Jetson 等设备上自行实施）。`examples/style_workflow.py` 与 `main.py style` 展示第六 / 七阶段风格系统；`examples/auto_mask_workflow.py` 与 `main.py auto` 展示第八阶段自动蒙版；`examples/agent_tool_workflow.py` 仍展示不接 LLM 的工具调用模拟（Agent 尚未新增自动蒙版工具）。
+`agent/` 已在第五阶段真实实现 AI 工具调用接口（不包含 LLM 客户端、网络请求、自动编排、审美学习或训练）；`looks/` 在第六 / 七阶段真实实现确定性风格预设与偏好；`core/oklab.py`、`effects/filmic.py`、`adjustments/vibrance.py` 在第七阶段真实实现感知友好的影调 / 色彩算法；`masks/heuristic.py`、`masks/directory.py`、`auto/planner.py` 在第八阶段真实实现启发式自动蒙版、外部模型蒙版桥接与自动局部规划（`examples/auto_mask_workflow.py` / `main.py auto` / 本地 `build/console/cli_studio.py` 展示）；`protection/`、`storage/`、`analysis/`、`effects/`、`training/` 均已真实实现。后续若加入 LLM 接入、自动 Agent 编排、审美学习、正式交互窗口、真实语义分割模型或真正的内容替换能力，必须先取得用户明确要求，并真实实现、测试、文档化后再创建对应公开 API；训练脚本 / 模型权重不在本仓库规划内（由用户在 Jetson 等设备上自行实施）。`examples/style_workflow.py` 与 `main.py style` 展示第六 / 七阶段风格系统；`examples/auto_mask_workflow.py` 与 `main.py auto` 展示第八阶段自动蒙版；`examples/agent_tool_workflow.py` 仍展示不接 LLM 的工具调用模拟（Agent 尚未新增自动蒙版工具）。`examples/substyle_workflow.py` 与 `main.py substyle` 展示第九阶段参考库 / 度量 / 校准 / 检查（没有执行配方）；`substyles/` 已真实实现参考库、7 个子风格定义、52 个度量、校准 JSON 与候选检查；参考作品不下载 / 不入库；`constraints_only` 与“未在真实参考集校准”必须保持明示。
 
 ## 已确立的架构约定（后续阶段必须保持）
 
@@ -281,5 +313,6 @@ CLAUDE.md                  # 本文件：长期规则与阶段状态
 - **算法优化约定**：直方图用 `np.bincount`；HSL 用 OpenCV HLS；曲线使用缓存 LUT；大半径高斯辉光先降采样；薄雾噪声源按宽高比 / seed 缓存。优化不得改变公开 API 与视觉语义，测试中不做易波动的时间断言，性能数据记录在 README。
 - **Agent 工具调用（第五阶段确立）**：`agent/` 只做工具定义 / JSON Schema 校验 / `tool_calls` 解析 / 执行 / 结构化错误 / 确认门控 / 结果回填，**不调用 LLM、不发网络请求、不做自动工具选择 / 多步编排 / 审美学习 / 训练**。工具清单与 OpenAI-compatible `tools` 由 `AgentToolbox.openai_tools()` 导出；`parse_tool_calls()` 解析 OpenAI / DeepSeek `tool_calls` 与简化载荷；工具错误以 `ToolResult(ok=False, error=ToolErrorInfo)` 返回，不抛给 LLM 循环（载荷损坏在解析阶段抛 `ToolCallError`）；工具参数 / 结果必须可严格 JSON 序列化。`export_image`、`export_project`、`delete_project` 必须 `confirmed=True`（默认拒绝且不产生副作用）；`confirmed` 表示宿主已取得用户许可，工具层不做审批 UI。编辑工具必须调用 `Editor` 公开 API，因此内容守卫、审计、撤销 / 重做照常生效；`agent/` 不直接改像素、不绕过守卫。`catalog.py` 必须覆盖全部已登记操作（测试保证）；新增操作需同步补充参数 schema。工具层不是安全沙箱或防篡改边界；自定义 handler 由调用方负责；工具参数 / 错误可能含本地路径，接入远程模型前需评估。工具调用为单进程、非线程安全。`AgentToolbox` 绑定构造时的 `Editor`，加载其他工程后需用新 Editor 重建工具箱。
 - **风格与真实感（第六阶段确立，第七阶段修订）**：`looks/` 提供 8 个确定性风格预设（`natural` / `vivid` / `rich` / `golden` / `cinematic` / `airy` / `dramatic` / `filmic`）与 6 维偏好 `StylePreference`（`saturation` / `contrast` / `warmth` / `glow` / `foliage` / `sunlight`，各 [-0.5,0.5]）；`strength` [0,1.5]；`value = clamp(base × strength + bias)`，接近 0 的节点省略。第七阶段起，预设的影调基底是 `FilmicToneEffect`（抬黑位 / 托阴影 / 高光肩部 / 柔和对比 / 高光降彩度，**逐像素、无空间模糊 / 无光晕**），色彩基底是 `VibranceAdjustment`（OKLab 自然饱和度、低彩多提、高彩克制、暖色 / 肤色保护）；`saturation` 偏好映射到自然饱和度，`contrast` 偏好映射到胶片柔调中段对比；预设**不再**使用硬对比、负阴影、全局饱和度来制造冲击。**风格必须"大胆但写实、柔和不油腻"**：保留色彩与中段层次，避免死黑 / 硬截断 / 荧光橙 / 光晕 / 过强暖光叠加；不得改变物体身份 / 结构 / 纹理，不得生成式重绘，不得凭空添加太阳实体或替换天空云层；预设本身仍是全局配方，不自动生成局部蒙版；自动局部蒙版由第八阶段 `AutoMaskPlanner` 另行提供（见“自动蒙版与局部规划”），预设不会自动选 look / 调偏好 / 评估审美。真正的天空替换 / 凭空加太阳 / 生成式内容编辑必须先取得用户明确同意并修改核心原则、守卫、审计与真实感验证；不得把它伪装成普通效果 / 预设。`build_look_adjustments` 只构造普通已登记节点；`apply_look` 必须先对全部操作做 `editor.guard.evaluate` 预检，任一被拒则整体抛 `ContentPolicyError` 且不留下部分节点 / 审计；通过后逐个 `Editor.add_adjustment`，保证历史、审计、撤销重做、工程与训练样本完整；工具 `apply_look` 走同一逻辑。“感知友好”是研究驱动的工程先验（见 `docs/research/perceptual-soft-looks.md`），不是训练出的审美模型，也不声称完整模拟人类视觉；审美学习 / 自动选 look / 自动偏好仍未实现，训练由使用者自行实施。修改预设 / 影调 / 色彩算法时，**不能靠整体加灰、去饱和或压平来伪装柔和**：需同时跟踪死黑 / 高光裁切 / 平均彩度 / 中段对比，并保留新旧对照与测试（`test_perceptual_stage7.py` 已断言无全黑 / 极暗像素、低彩多提、暖色保护、无光晕等）。
-- **版本**：`ai_photography.__version__ == "0.8.0"`；后续阶段完成后应升级版本号并同步 README / 本文件 / 测试数量。
-- **测试**：仍使用标准库 `unittest`，不新增测试框架依赖；当前 **292 个测试**全部通过（含第八阶段 `test_auto_masks_stage8.py` 23 个）。新增运行依赖必须有明确理由，目前仍只有 `numpy` + `opencv-python-headless`（SQLite 用标准库 `sqlite3`；工具层 JSON Schema 校验为自研，无 `jsonschema` / LLM SDK 依赖）。
+- **参考驱动的子风格与校准（第九阶段确立）**：`substyles/` 只做参考库、子风格定义、度量、参考集校准与检查；不修改图像、不调用模型 / 网络、不生成内容、不改 `Editor` / `ContentGuard` / `TrainingSample` schema；当前所有子风格为 `constraints_only`，**没有执行配方 / 预设 / clarity / split-tone 效果**。`ReferenceEntry` 必须区分 `account_type`（personal / joint / memorial / foundation / platform）、提供 `cautions`、保留来源链接；不得保存 / 下载 / 转载作品图像。`SubstyleSpec` 必须包含四类操作逻辑（`shadow_transition` / `clarity_allocation` / `warm_cool_area` / `color_layering`）、有效 `key_metrics` 与参考 ID；ID 不以摄影师名字命名；`clarity_asymmetry` 需 `defined_region` 蒙版。`StyleProfile` 的 52 个度量是**代理量**，不是审美评分；`max_side=1024` 归一化；暖 / 冷 / other / neutral 与清晰度定义是工程近似；任何新度量需同步 `METRIC_INFO`、`to_metrics`、`test_substyles_stage9.py`、`docs/substyles.md`。校准是描述统计（观测包络），不是训练 / 分类器：`substyle-calibration/1` 不记录图片 / 路径 / 哈希；保存原子写入、读取严格校验；`check_substyle` 要求相同 `max_side`；结果必须区分 `pass` / `fail` / `partial` / `unknown`，缺蒙版 / 未校准不得伪装通过；`pass` 不等于审美正确或“像某位摄影师”。参考图由用户本地收集（个人研究 / 训练准备），不入库；`TrainingSample` 标签可暂用 `Feedback.tags` 的 `substyle:<id>` 或外部 manifest；要成为一等字段须单独升级 schema 并保持兼容。下一步实现 clarity / split-tone 等原语与子风格配方时，必须独立阶段、真实照片 / 失败案例验证、不得生成反射 / 雨雾 / 光源 / 遮挡、不得复制具体作品；不要用现有全局预设冒充 `clarity_asymmetry` / `night_*` 配方。修改参考 / 子风格 / 校准逻辑时同步 `docs/substyles.md`、`HANDOFF.md`、`PROGRESS.md` 与测试。
+- **版本**：`ai_photography.__version__ == "0.9.0"`；后续阶段完成后应升级版本号并同步 README / 本文件 / 测试数量。
+- **测试**：仍使用标准库 `unittest`，不新增测试框架依赖；当前 **307 个测试**全部通过（含第八阶段 `test_auto_masks_stage8.py` 23 个、第九阶段 `test_substyles_stage9.py` 15 个）。新增运行依赖必须有明确理由，目前仍只有 `numpy` + `opencv-python-headless`（SQLite 用标准库 `sqlite3`；工具层 JSON Schema 校验为自研，无 `jsonschema` / LLM SDK 依赖）。

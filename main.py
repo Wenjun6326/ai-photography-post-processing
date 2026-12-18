@@ -9,6 +9,10 @@
     python main.py looks [--format text|json]
     python main.py style 输入照片 输出照片 --look golden [--strength 1.0] [偏好选项]
     python main.py auto 输入照片 [输出照片] [--dry-run] [--mask-dir DIR] [--provider-dir DIR]
+    python main.py substyle list [--json]
+    python main.py substyle profile 输入照片 [--mask 蒙版] [--json]
+    python main.py substyle calibrate 子风格 参考图目录 [--mask-dir DIR] [--output 校准.json]
+    python main.py substyle check 子风格 校准.json 候选成片 [--mask 蒙版] [--json]
 
 ``edit`` 读取照片、添加可选的非破坏性调整 / 效果并导出新文件。默认包含曝光、
 对比度、饱和度三个基础调整；其他选项仅在传入非中性值时添加：
@@ -34,6 +38,10 @@ saturation 驱动自然饱和度、contrast 驱动柔和对比；可用 --look f
 只对相应区域做非生成式局部调整（黑白图像改用暗部前景、保持中性黑白）；可选
 ``--provider-dir`` 接入训练好的分割模型 / 外部蒙版，``--dry-run`` 预览计划，
 ``--mask-dir`` 保存检测到的蒙版，``--dataset-dir`` 记录含蒙版的训练样本。
+``substyle`` 是第九阶段的参考驱动子风格工具：列出参考库 / 子风格 ID（当前只有参考、
+度量与校准约束，无执行配方 / 新效果），计算风格度量，用本地参考图集校准子风格
+观测包络，并检查候选成片；不训练模型、不抓取参考作品、不做审美评分。
+``check`` 的退出码：0 通过，2 未通过，3 部分评估 / 无法判断；其他错误为 1。
 """
 
 from __future__ import annotations
@@ -66,6 +74,7 @@ from ai_photography import (
     MistEffect,
     SaturationAdjustment,
     SoftGlowEffect,
+    SubstyleError,
     WhiteBalanceAdjustment,
     list_looks,
     load_image,
@@ -75,6 +84,12 @@ from ai_photography import (
 from examples.auto_mask_workflow import run_auto_workflow
 from examples.generate_sample import generate_sample_image
 from examples.style_workflow import run_style_workflow
+from examples.substyle_workflow import (
+    run_calibrate as run_substyle_calibrate,
+    run_check as run_substyle_check,
+    run_list as run_substyle_list,
+    run_profile as run_substyle_profile,
+)
 
 
 def _add_adjustment_arguments(parser: argparse.ArgumentParser) -> None:
@@ -417,6 +432,39 @@ def _command_auto(args: argparse.Namespace) -> int:
     return 0
 
 
+def _command_substyle(args: argparse.Namespace) -> int:
+    """参考库 / 风格度量 / 参考集校准 / 候选检查（不训练、不修改图像）。"""
+    action = args.substyle_command
+    if action == "list":
+        return run_substyle_list(as_json=args.json)
+    if action == "profile":
+        return run_substyle_profile(
+            args.image,
+            mask=args.mask,
+            max_side=args.max_side,
+            as_json=args.json,
+        )
+    if action == "calibrate":
+        return run_substyle_calibrate(
+            args.substyle,
+            args.image_directory,
+            mask_directory=args.mask_dir,
+            max_side=args.max_side,
+            output=args.output,
+            source_note=args.source_note,
+            as_json=args.json,
+        )
+    if action == "check":
+        return run_substyle_check(
+            args.substyle,
+            args.calibration,
+            args.image,
+            mask=args.mask,
+            as_json=args.json,
+        )
+    raise ValueError(f"未知的 substyle 子命令：{action!r}")  # pragma: no cover
+
+
 def _command_demo(args: argparse.Namespace) -> int:
     output_dir = Path(args.output_dir)
     source_path = output_dir / "demo_synthetic_source.jpg"
@@ -593,6 +641,71 @@ def build_parser() -> argparse.ArgumentParser:
         help="可选：训练样本划分，默认 unspecified",
     )
     auto_parser.set_defaults(handler=_command_auto)
+
+    substyle_parser = subparsers.add_parser(
+        "substyle",
+        help="参考库 / 风格度量 / 参考集校准 / 候选检查（不训练、不改图；当前无执行配方）",
+    )
+    substyle_subparsers = substyle_parser.add_subparsers(
+        dest="substyle_command", required=True
+    )
+
+    substyle_list_parser = substyle_subparsers.add_parser(
+        "list", help="列出视觉参考库与子风格 ID（当前均为 constraints_only）"
+    )
+    substyle_list_parser.add_argument("--json", action="store_true", help="输出 JSON")
+    substyle_list_parser.set_defaults(handler=_command_substyle)
+
+    substyle_profile_parser = substyle_subparsers.add_parser(
+        "profile", help="计算一张图的风格度量（不改图、不做审美评分）"
+    )
+    substyle_profile_parser.add_argument("image", help="输入照片路径")
+    substyle_profile_parser.add_argument(
+        "--mask", default=None, help="可选：应更清晰区域的蒙版（用于 clarity.mask_* 指标）"
+    )
+    substyle_profile_parser.add_argument(
+        "--max-side", type=int, default=1024, help="分析长边上限（64-8192），默认 1024"
+    )
+    substyle_profile_parser.add_argument("--json", action="store_true", help="输出 JSON")
+    substyle_profile_parser.set_defaults(handler=_command_substyle)
+
+    substyle_calibrate_parser = substyle_subparsers.add_parser(
+        "calibrate", help="用本地参考图目录校准子风格（只做描述统计 / 观测包络，不训练）"
+    )
+    substyle_calibrate_parser.add_argument("substyle", help="子风格 ID（见 substyle list）")
+    substyle_calibrate_parser.add_argument(
+        "image_directory", help="本地参考图目录（不递归；建议 8-20 张、多场景）"
+    )
+    substyle_calibrate_parser.add_argument(
+        "--mask-dir",
+        default=None,
+        help="可选：蒙版目录；按 image_dir 中图片的同名主干找 .png/.tif/.tiff",
+    )
+    substyle_calibrate_parser.add_argument(
+        "--max-side", type=int, default=1024, help="分析长边上限（64-8192），默认 1024"
+    )
+    substyle_calibrate_parser.add_argument(
+        "--output", default=None, help="可选：保存校准 JSON 的路径（检查时使用）"
+    )
+    substyle_calibrate_parser.add_argument(
+        "--source-note", default="", help="可选：来源 / 分组备注（不要写敏感路径）"
+    )
+    substyle_calibrate_parser.add_argument("--json", action="store_true", help="输出 JSON")
+    substyle_calibrate_parser.set_defaults(handler=_command_substyle)
+
+    substyle_check_parser = substyle_subparsers.add_parser(
+        "check", help="检查候选成片是否落在子风格参考观测包络内"
+    )
+    substyle_check_parser.add_argument("substyle", help="子风格 ID")
+    substyle_check_parser.add_argument("calibration", help="校准 JSON 路径")
+    substyle_check_parser.add_argument("image", help="候选成片路径")
+    substyle_check_parser.add_argument(
+        "--mask", default=None, help="可选：应更清晰区域的蒙版（clarity_asymmetry 需要）"
+    )
+    substyle_check_parser.add_argument("--json", action="store_true", help="输出 JSON")
+    substyle_check_parser.set_defaults(handler=_command_substyle)
+    substyle_parser.set_defaults(handler=_command_substyle)
+
     return parser
 
 
@@ -608,6 +721,7 @@ def main(argv: list[str] | None = None) -> int:
         ContentPolicyError,
         EditorError,
         MaskError,
+        SubstyleError,
         OSError,
         ValueError,
     ) as exc:
