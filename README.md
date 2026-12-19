@@ -4,7 +4,7 @@
 
 一个面向真实照片的非生成式、非破坏性 AI 摄影后期系统。它不是 AI 图片生成器：不做生成式重绘、不增删物体、不改变结构；原始图片始终只读，所有修改都是可撤销、可关闭、可重排的独立节点，并可通过蒙版限制作用范围。内容守卫在编辑入口拒绝结构性 / 生成式操作，审计日志记录每次操作的类型、参数与作用区域；工程可持久化到 SQLite 并完整恢复历史、蒙版、审计与导出记录；第五阶段提供**不接入 LLM 的 AI 工具调用接口**；第六阶段加入**大胆但仍写实的风格系统**：程序化阳光光晕、天空色调（配合天空蒙版）、植被增强，以及可调力度与个人偏好的风格预设；第七阶段根据用户反馈（“不够柔和、死黑太多、过于油腻”）与摄影 / 色彩感知调研，重做为**感知友好的柔和写实算法**：胶片柔调（抬黑位、托阴影、高光肩部、高光降彩度）+ OKLab 自然饱和度（低彩多提、高彩克制、保护暖色记忆色）+ 8 个重写预设（含新增的“胶片柔调”）；第八阶段回答“能不能根据照片自主使用蒙版”：实现**自动蒙版与局部规划**——无模型启发式（天空 / 植被 / 前景暗部）+ 可插拔模型 / 外部蒙版（`MaskProvider` / `DirectoryMaskProvider`）+ `AutoMaskPlanner` / `AutoEditPlan`，只对检测到的区域做非生成式局部调整，黑白照片保持中性黑白并只托举前景暗部；第九阶段按用户提供的摄影师 / 平台参考（Rui Palha、Dimpy Bhalotia、Saul Leiter、Dario Bonetto、Todd Hido、Lasse Erkola、Alex Webb / Rebecca Norris Webb）建立**参考驱动的子风格与训练约束层**：参考库 + 7 个操作逻辑子风格 ID + 影调 / 清晰度分配 / 冷暖面积 / 色相复杂度等 52 个可解释度量 + 本地参考集校准与候选检查；**当前只有参考、度量与约束，没有子风格执行配方 / 新效果 / 预设**，不下载或转载参考作品，也不训练模型。
 
-当前版本：`0.9.0`（**第九阶段已完成**：`ai_photography/substyles/`、`main.py substyle`、`examples/substyle_workflow.py`、15 个新测试；总测试 **307 个**；`docs/substyles.md`；`HANDOFF.md` / `PROGRESS.md` / `NEXT_STEPS.md` 同步；**后续执行计划见 [NEXT_STEPS.md](NEXT_STEPS.md)**）。**仍不做生成式重绘、不凭空添加太阳实体或替换天空云层、不接入 LLM、不做审美学习 / 模型训练；没有内置语义分割模型、正式浏览器 / 桌面交互窗口、子风格预设或 clarity / 冷暖分区效果**；参考图只在本地由使用者收集，训练由使用者在 Jetson 等设备上自行实施）。
+当前版本：`0.10.0`（**第十阶段已完成**：修复 `FilmicToneEffect` 高光余量提前截断；新增 16 位 PNG/TIFF 无损导出、内嵌 ICC Profile（Display P3 / Adobe RGB → sRGB）自动转换与 `rawpy` 相机 RAW 直读；新增三大非生成式原语——`BlackAndWhiteMixAdjustment` 黑白通道混合器、`ClarityEffect` 仅正向保边局部微对比、`SplitToneEffect` OKLab 冷暖分离色彩分级（含高彩度保护）；新增第 9 个风格预设 `mono`（黑白柔调）并支持 `AutoMaskPlanner(monochrome=True)` 将彩色原片转为黑白局部方案；19 种已登记操作全部接入 `AgentToolbox`；新增 12 个第十阶段测试，总测试 **319 个**；`HANDOFF.md` / `PROGRESS.md` / `NEXT_STEPS.md` 同步；**后续执行计划见 [NEXT_STEPS.md](NEXT_STEPS.md)**）。**仍不做生成式重绘、不凭空添加太阳实体或替换天空云层、不接入 LLM、不做审美学习 / 模型训练；没有内置语义分割模型、正式浏览器 / 桌面交互窗口或子风格一键配方**；参考图只在本地由使用者收集，训练由使用者在 Jetson 等设备上自行实施）。
 
 ---
 
@@ -12,20 +12,21 @@
 
 | 能力 | 状态 | 说明 |
 | --- | --- | --- |
-| 图片读取 | 已实现 | 8 位 / 16 位 JPG、JPEG、PNG、TIFF、BMP、WebP；支持非 ASCII 路径；灰度扩展为 RGB；透明通道保留 |
-| 图片保存 / 格式转换 | 已实现 | 8 位成片输出；格式由输出后缀决定；JPEG / WebP 质量参数；自动建父目录；临时文件 + 原子替换 |
-| 基础调整 | 已实现 | 曝光、对比度、高光与阴影、白平衡（色温 / 色调）、饱和度、**自然饱和度（OKLab，低彩多提 / 保护暖色）**、RGB + 通道曲线、HSL（全部颜色或 8 个色相范围） |
+| 图片读取 | 已实现 | 8 位 / 16 位 JPG、JPEG、PNG、TIFF、BMP、WebP，以及相机 RAW（`.dng` / `.arw` / `.cr2` / `.cr3` / `.nef` / `.raf` / `.orf` / `.rw2`，通过 `rawpy` 16 位解码）；自动识别内嵌 Display P3 / Adobe RGB ICC Profile 并转换至 sRGB；支持非 ASCII 路径；灰度扩展为 RGB；透明通道保留 |
+| 图片保存 / 格式转换 | 已实现 | 8 位或 **16 位无损成片输出**（`bit_depth=16` 支持 PNG / TIFF，消除深暗部 8 位色带）；格式由输出后缀决定；JPEG / WebP 质量参数；自动建父目录；临时文件 + 原子替换 |
+| 基础调整 | 已实现 | 曝光、对比度、高光与阴影、白平衡（色温 / 色调）、饱和度、**自然饱和度（OKLab，低彩多提 / 保护暖色）**、**黑白通道混合器（6 色相通道权重 + 红/橙/黄/绿滤镜预设 + 银盐微调）**、RGB + 通道曲线、HSL（全部颜色或 8 个色相范围） |
 | 蒙版系统 | 已实现 | 矩形、线性渐变、径向渐变、多边形、画笔；高斯羽化；16 位 PNG / TIFF 保存；8 / 16 位图片加载 |
 | 局部调整 | 已实现 | 调整或效果节点携带蒙版，逐像素按 `原值 × (1 - w) + 结果 × w` 混合；蒙版随节点保存、撤销、重做 |
 | 图像分析（无大模型） | 已实现 | 亮度 / RGB 直方图、曝光分布、百分位、动态范围、通道裁切、亮度熵、RGB / 饱和度 / 冷暖 / 主色相、Laplacian 锐度、MAD 噪声估计 |
 | 可插拔分析模型接口 | 预留接口 | `AnalysisProvider` 协议 + `ImageAnalyzer(providers=[...])` 适配；**不内置任何模型** |
-| 氛围与光照效果 | 已实现 | 空气透视、薄雾、柔光辉光（可局部化）、黄金时刻、程序化阳光光晕、天空色调、植被增强、**胶片柔调（FilmicToneEffect）**；全部传统非生成式运算，支持蒙版 |
-| 胶片柔调（第七阶段） | 已实现 | `FilmicToneEffect`：逐像素的高光肩部 + 温和中段对比 + 阴影托举 + 黑位抬升 + 高光降彩度 + 柔和色域压缩；无空间模糊 / 无局部 tone mapping，不产生光晕；用来替代旧版硬对比 / 负阴影，消除死黑与生硬高光 |
+| 氛围与光照效果 | 已实现 | 空气透视、薄雾、柔光辉光（可局部化）、黄金时刻、程序化阳光光晕、天空色调、植被增强、**胶片柔调（FilmicToneEffect，保留 >1.0 超白高光余量）**、**清晰度（ClarityEffect，仅正向保边局部微对比 + 暗部抑噪）**、**冷暖分离（SplitToneEffect，OKLab 色彩分级 + 高彩度保护）**；全部传统非生成式运算，支持蒙版 |
+| 胶片柔调（第七 / 十阶段） | 已实现 | `FilmicToneEffect`：逐像素的高光肩部 + 温和中段对比 + 阴影托举 + 黑位抬升 + 高光降彩度 + 柔和色域压缩；第十阶段起平滑保留 `>1.0` 超白高光余量供下游局部高光回收使用；无空间模糊 / 无局部 tone mapping，不产生光晕 |
 | 自然饱和度（第七阶段） | 已实现 | `VibranceAdjustment`：在 OKLab 感知空间调整彩度；低 / 中彩度提升多、高彩度克制；保护暖色 / 肤色记忆色；保持感知亮度与色相；越界只收彩度、柔和压缩；用来替代旧版全局饱和度 |
+| 黑白通道混合与微对比 / 冷暖分离（第十阶段） | 已实现 | `BlackAndWhiteMixAdjustment`（6 色相通道权重 + 光学滤镜预设，中性灰恒等）、`ClarityEffect`（严格仅正向 `0..1`，双边保边滤波 + 软膝抗白边光晕 + 暗部抑噪门限 `shadow_protection`）、`SplitToneEffect`（OKLab 阴影/高光色调注入 + `balance` + `chroma_protection` 固有高彩度保护） |
 | 程序化阳光光晕 | 已实现 | `SunlightEffect`：指定方位叠加暖色核心亮区 + 大范围光晕 + 可选光束；只是光照叠加，不绘制太阳圆盘 / 纹理、不添加实体；强度最高 1.0，可大胆但保留画面结构 |
 | 天空色调 | 已实现（需蒙版） | `SkyToneEffect`：压深天空、将蓝 / 青推向深蓝并增饱和、地平线暖色辉光；**不替换云层、不生成天空**；建议配合天空蒙版（线性渐变、多边形，或未来训练好的 `MaskProvider` 天空分割模型） |
 | 植被增强 | 已实现 | `FoliageEffect`：只对已有像素中的黄绿 / 绿色区域向饱满绿色牵引、增饱和、可选压深；橙 / 红 / 蓝 / 灰基本不受影响，不新增或替换植物 |
-| 风格预设与个人偏好 | 已实现 | 8 个预设（自然 / 鲜明 / 浓郁 / 暖阳 / 电影 / 通透 / 戏剧 / **胶片柔调**）× 力度 [0,1.5] × 6 维偏好（饱和度 / 对比度 / 暖度 / 光晕 / 植被 / 阳光，各 [-0.5,0.5]）；偏好映射到自然饱和度 / 胶片柔调 / 白平衡 / 效果强度；全部展开为普通可撤销节点，不绕过守卫与审计 |
+| 风格预设与个人偏好 | 已实现 | **9 个预设**（自然 / 鲜明 / 浓郁 / 暖阳 / 电影 / 通透 / 戏剧 / 胶片柔调 / **黑白柔调 `mono`**）× 力度 [0,1.5] × 6 维偏好（饱和度 / 对比度 / 暖度 / 光晕 / 植被 / 阳光，各 [-0.5,0.5]）；偏好映射到自然饱和度 / 胶片柔调 / 白平衡 / 效果强度；全部展开为普通可撤销节点，不绕过守卫与审计 |
 | 非破坏性流水线 | 已实现 | 原图只读；每次渲染从原图重算；节点可启停、修改参数、删除、重排；效果与蒙版一起进入历史 |
 | 撤销 / 重做 / 恢复原图 | 已实现 | 不可变节点快照时间线（含蒙版）；撤销后新编辑丢弃重做分支 |
 | 导出保护 | 已实现 | 禁止覆盖原始图片路径（`SourceOverwriteError`）；允许覆盖自己之前的导出 |
@@ -37,14 +38,14 @@
 | SQLite 工程持久化 | 已实现 | `ProjectManager` + `ProjectDatabase`：项目创建 / 保存 / 加载 / 列表 / 删除；完整撤销重做历史、审计、原图副本、16 位蒙版文件、导出记录；加载时校验原图摘要、蒙版摘要、历史与审计结构 |
 | 工程 → 训练数据桥 | 已实现（只记录） | `ProjectManager.export_training_sample` 从工程加载编辑器并写入 `TrainingDataset`；训练本身不实现 |
 | AI 工具调用接口（不接 LLM） | 已实现 | `AgentToolbox` + `ToolRegistry`：18 个编辑器 / 风格 / 分析 / 历史 / 导出工具；配置可选 `ProjectManager` / `TrainingDataset` 后增加 6 个工程工具与 1 个训练样本记录工具（共 25 个）；不调用任何 LLM 或网络 |
-| 工具参数校验与目录 | 已实现 | 自研无依赖 JSON Schema 子集校验器（object / array / string / number / integer / boolean / null、范围、枚举、必填、额外字段）；16 种操作的参数 schema / 范围 / 默认值目录、8 个风格预设目录与 5 种蒙版 JSON 描述 |
+| 工具参数校验与目录 | 已实现 | 自研无依赖 JSON Schema 子集校验器（object / array / string / number / integer / boolean / null、范围、枚举、必填、额外字段）；19 种操作的参数 schema / 范围 / 默认值目录、9 个风格预设目录与 5 种蒙版 JSON 描述 |
 | LLM 工具协议适配 | 已实现（接口层） | `openai_tools()` 输出 OpenAI / DeepSeek 兼容 `tools`；`parse_tool_calls()` 解析 `tool_calls` 载荷；`ToolResult.to_openai_tool_message()` 回填 `role="tool"` 消息；支持单个调用 / 消息字典 / 空列表 |
 | 工具错误与确认门控 | 已实现 | 结构化错误码（`tool_not_found` / `invalid_arguments` / `confirmation_required` / `content_policy_denied` / `execution_error` 等）；导出成片、导出工程、删除工程必须显式 `confirmed=True`；编辑仍经过 `ContentGuard` 与只追加审计 |
 | 工具发现命令 | 已实现 | `python main.py tools 输入照片`（文本摘要）/ `--format json`（中立 schema）/ `--format openai`（OpenAI-compatible tools JSON）；只读，不调用 LLM |
 | 未来模型训练预留 | 数据与接口已就绪，**不做训练** | 统一 `TrainingSample` 格式、`TrainingDataset` JSONL 记录器（原图 / 成片 / 节点（含新效果）/ 蒙版 / 分析快照 / 反馈）；`AnalysisProvider`、`MaskProvider`、`AdjustmentRecommender` 三类模型接口；训练好的天空 / 植被 / 建筑 / 前景分割模型实现 `MaskProvider` 或输出外部蒙版后，`AutoMaskPlanner` 会优先使用并自动规划局部效果；`DirectoryMaskProvider` 可零代码接入 |
 | CLI / 示例 | 已实现 | `python main.py edit` / `demo` / `analyze` / `tools` / `looks` / `style` / `auto` / `substyle`；八阶段示例脚本（含自动蒙版、参考库 / 风格度量 / 校准检查、工具调用模拟、风格预设与偏好、工程持久化与训练样本导出）；调研与前后对照见 `docs/research/perceptual-soft-looks.md`、`docs/auto-masks.md`、`docs/substyles.md`；合成演示图由程序绘制，并非 AI 生成或真实照片 |
-| 自动化测试 | 已实现 | **307 个** `unittest` 测试（含 23 个第八阶段测试、15 个第九阶段测试）；无 pytest / 网络 / GPU 依赖 |
-| 运行依赖 | 保持精简 | 仍只有 NumPy + `opencv-python-headless`；SQLite 使用 Python 标准库 `sqlite3`，未新增运行依赖 |
+| 自动化测试 | 已实现 | **319 个** `unittest` 测试（含 23 个第八阶段测试、15 个第九阶段测试、12 个第十阶段测试）；无 pytest / 网络 / GPU 依赖 |
+| 运行依赖 | 保持精简 | `numpy`、`opencv-python-headless`、`rawpy`（用于相机 RAW 直读）；SQLite 使用 Python 标准库 `sqlite3` |
 
 ### 尚未实现（规划中，**没有**用空函数或假接口冒充）
 
@@ -1641,10 +1642,8 @@ SQLite 表：
 | 第七阶段 | ✅ 已完成 | 感知友好的柔和写实重构：`FilmicToneEffect`（抬黑位 / 托阴影 / 高光肩部 / 高光降彩度，无光晕）、`VibranceAdjustment`（OKLab 自然饱和度 + 暖色保护）、`core/oklab.py`；8 个预设（旧 7 个重构 + 新增 `filmic` 胶片柔调），偏好映射改为自然饱和度 / 胶片柔调；调研文档 `docs/research/perceptual-soft-looks.md` 与新旧指标；269 个测试 |
 | 第八阶段 | ✅ 已完成 | 自动蒙版与局部规划：`HeuristicMaskProvider`（无模型：天空 / 植被 / 前景暗部）、`DirectoryMaskProvider`（外部模型 / 手工蒙版）、`AutoMaskPlanner` / `AutoEditPlan` / `apply_auto_plan`；黑白保持中性、只托举前景；`main.py auto`、`examples/auto_mask_workflow.py`；23 个新测试（总 292）；`docs/auto-masks.md`、`HANDOFF.md`、`PROGRESS.md`；真实黑白建筑 / 花照 / 合成风景验证；仍无内置分割模型、正式交互窗口、Agent 自动蒙版工具或 `mono` 预设 |
 | 第九阶段 | ✅ 已完成 | 参考驱动的子风格与约束：9 个参考来源（账号类型区分）、7 个子风格 ID + 四类操作逻辑、`StyleProfile` 52 个可解释度量、本地参考集校准 `substyle-calibration/1`、候选检查（pass / fail / partial / unknown）、`main.py substyle`、`examples/substyle_workflow.py`、15 个新测试（总 307）、`docs/substyles.md`；**只有参考 + 度量 + 约束，没有执行配方 / clarity / split-tone / 预设**；不下载参考作品；未在真实参考集上校准；`HANDOFF` / `PROGRESS` / `NEXT_STEPS` 同步 |
-| 第十阶段（建议下一阶段） | 计划中（默认先做） | **非生成式原语**：`ClarityEffect`（局部微对比 / 清晰度分配，支持蒙版；严控光晕 / 裁切 / 噪点）与 `SplitToneEffect`（高光暖 / 阴影冷；OKLab 保亮度；不生成光源 / 内容）；注册 + Agent catalog + 测试 + 真实照片 sanity；**不做子风格配方 / 预设 / 训练**；详见 `NEXT_STEPS.md` §4 |
-| 第十一阶段（待参考集） | 计划中（依赖第十阶段 + 本地参考集） | 用用户本地参考集校准并判断稳定性；在已校准约束下实现子风格配方 / `apply_substyle`；先做 `clarity_asymmetry` / `night_*` 等，只有完成检查 + 真实照片 / 反例验证的子风格才 `recipe_available`；其余保持 `constraints_only`；参考集未到不伪造校准；详见 `NEXT_STEPS.md` §5 |
-| 第十二阶段（可并行 / 待确认） | 计划中 | **正式交互窗口**（推荐本地浏览器调色台；标准库 + 原生前端，无新依赖；选图 / 预设 / 自动蒙版 / 子风格 profile·校准·check / 蒙版叠加 / 前后对比 / 导出，不覆盖原图）；Agent 工具（自动蒙版 / 子风格，不接 LLM）；`mono` 预设（待用户确认）；详见 `NEXT_STEPS.md` §6 |
-| 后续 / 长期 | 计划中 | 用户 Jetson 分割模型接入（`MaskProvider` / `--provider-dir`）；更多真实场景（人像肤色 / 夜景 / 霓虹 / 雪景 / 建筑细边缘）；性能 / 缓存 / Jetson 基准；训练衔接（校准 JSON / `substyle:<id>`；schema 变更需确认）；LLM 实际接入 / 自动 Agent 编排（用户明确要求后）；个人审美学习（按用户安排靠后）；更高级光照 / 内容编辑（**只有用户明确同意放宽核心原则后才考虑，且必须单独设计、验证与审计**）；像素级结构检测、授权区域 / 多用户权限、防篡改审计与工程同步 |
+| **第十阶段** | ✅ 已完成 | 高光余量与色彩 / RAW / 16-bit 底座 + 三大非生成式新原语 + `mono` 预设：修复 `FilmicToneEffect` 高光余量提前截断；`save_image` 16-bit PNG/TIFF 无损导出；`load_image` 内嵌 ICC Profile（Display P3 / Adobe RGB → sRGB）自动转换与 `rawpy` 相机 RAW 直读；`BlackAndWhiteMixAdjustment`（6 色相通道权重 + 光学滤镜预设）、`ClarityEffect`（仅正向保边微对比 + 暗部抑噪）、`SplitToneEffect`（OKLab 冷暖分离 + 高彩度保护）；第 9 预设 `mono`；`AutoMaskPlanner(monochrome=True)`；19 种操作与 9 预设同步至 Agent 目录与 CLI；12 个新测试（总 **319**） |
+| 后续阶段（Stage 11–12） | 计划中 | **第十一阶段**：抗 IG 8×8 块伪影的 `StyleProfile` 中频清晰度、场景准入 vs 后期可调双层 IQR 软校准、子风格主导自动蒙版配方（替换基底不重复堆叠）、`TrainingSample 1.1`（`substyle_id` / `style_profile` / `comparison_group_id` / 蒙版角色与来源）及 `AgentToolbox` 补齐；**第十二阶段**：归一化 `[0, 1]` 蒙版坐标、1024px 实时预览代理管线 + 节点缓存、本地零构建 Web 调色台（Before/After 滑块、蒙版涂抹、多方案 A/B 打分导出）；详见 [NEXT_STEPS.md](NEXT_STEPS.md) |
 
 > 第六阶段完成的是**确定性的风格与光照 / 色彩能力**；第七阶段是在此基础上依据摄影 / 调色与视觉感知调研重做的**确定性柔和写实算法与预设**；第八阶段完成的是**确定性的自动蒙版与局部规划**（启发式 + 外部模型蒙版桥接），不是 LLM 自主 Agent、不是语义分割模型、不包含训练代码或权重；第九阶段完成的是**参考驱动的子风格定义、风格度量、本地校准与检查**，不是子风格执行配方、不是 clarity / 冷暖分区效果、不是训练或审美评分。不包含 LLM 客户端、自动 Agent 编排、审美学习、模型训练或真正的天空替换 / 生成式内容编辑。训练数据、工程与训练样本桥接已经可用；**模型训练本身由使用者在 Jetson 等设备上自行实施**。正式交互窗口（浏览器 / 桌面）尚未实现；本地 `build/console/cli_studio.py` 只是未入库的临时命令行交互台。
 >

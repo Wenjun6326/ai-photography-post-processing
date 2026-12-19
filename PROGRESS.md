@@ -3,19 +3,13 @@
 > 活文档：记录项目进度、用户反馈、验收结果、待办与已知问题。接手前请同时读
 > [`HANDOFF.md`](HANDOFF.md)、[`CLAUDE.md`](CLAUDE.md)、[`README.md`](README.md)。
 >
-> 最近更新：2026-12-19（Asia/Shanghai，交接文档与后续执行计划更新）。
-> 当前版本：`0.9.0`；测试：**307 个全部通过**；当前阶段：**第九阶段（参考驱动的子风格与训练约束）已完成**。
+> 最近更新：2026-12-19（Asia/Shanghai，第十阶段完成时）。
+> 当前版本：`0.10.0`；测试：**319 个全部通过**；当前阶段：**第十阶段（高光余量与色彩 / RAW / 16-bit 底座 + 三大非生成式新原语 + `mono` 预设）已完成**。
 > 下一步执行计划见 [`NEXT_STEPS.md`](NEXT_STEPS.md)；交接优先读 [`HANDOFF.md`](HANDOFF.md) §0.1 与 §8。
 
 ## 1. 一句话状态
 
-在第八阶段“自动蒙版 + 局部规划”的基础上，第九阶段按用户提供的摄影师 / 平台参考
-建立了**参考驱动的子风格与训练约束层**：9 个参考来源（区分个人 / 联合 / 纪念页 /
-官方基金会 / 平台）、7 个操作逻辑子风格 ID、52 个可解释风格度量、本地参考集校准
-（观测包络 JSON）与候选检查（pass / fail / partial / unknown）。当前所有子风格为
-`constraints_only`：**没有执行配方、子风格预设、clarity 效果、split-tone 效果或真实
-参考集校准结果**；不下载 / 转载参考作品，不训练模型；正式交互窗口仍未做；第八阶段
-自动蒙版、第七阶段柔和写实、8 个预设与 18 + 7 个 Agent 工具保持可用。
+在第九阶段“参考驱动的子风格与训练约束”之后，经工程与摄影后期深度复盘及用户拍板确认，**第十阶段（`0.10.0`）**完成了色彩与高光底座升级及三大非生成式核心原语：修复 `FilmicToneEffect` 对 `>1.0` 超白高光余量的提前截断，支持 **16 位 PNG/TIFF 无损导出**、**内嵌 Display P3 / Adobe RGB ICC 自动转 sRGB** 与 **`rawpy` 相机 RAW 直读**；实现 **`BlackAndWhiteMixAdjustment`（黑白通道混合器 + 光学滤镜预设）**、**`ClarityEffect`（严格仅正向保边微对比 + 暗部抑噪）** 与 **`SplitToneEffect`（OKLab 冷暖分离 + 高彩度保护）**；新增第 9 个风格预设 **`mono`（黑白柔调）**，支持彩色原片通过 `AutoMaskPlanner(monochrome=True)` 进入黑白局部规划；全部 19 种操作与 9 个预设已同步至 Agent 工具目录与 CLI。下一阶段（Stage 11）将推进双层 IQR 软校准、子风格主导配方总控与 `TrainingSample 1.1`。
 
 ## 2. 阶段进度
 
@@ -29,8 +23,10 @@
 | 第六阶段 | ✅ | 大胆但写实：阳光 / 天空调色 / 植被、预设 + 偏好 | `27710f3`（文档 `56b28f4`） |
 | 第七阶段 | ✅ | 感知柔化：`FilmicToneEffect`、OKLab `VibranceAdjustment`、8 预设、调研 | `8e40258` + 文档 `c5be8e1` + 合并 `083a025` + 记录 `36b9a6f`；已推送 |
 | 第八阶段 | ✅ | 自动蒙版 + 局部规划（启发式 + 模型 / 外部蒙版）+ CLI + 示例 + 23 测试 + 交接 / 进度 | 一次提交 `ccce900`（`feat(stage-8): add auto masks, local planning, and handoff docs`）；已推送 `main` 与 `feat/stage-8-auto-masks` |
-| **第九阶段** | ✅ **本次** | **参考库 + 7 个子风格 ID + 四类操作逻辑 + 52 度量 + 本地参考集校准 / 候选检查 + CLI + 示例 + 15 测试 + 文档** | 提交标题 `feat(stage-9): ...`（哈希见 `git log --oneline -4`）；已合入 `main` 并推送；`docs/substyles.md`、`HANDOFF.md`、`PROGRESS.md` 同步 |
-| 下一阶段 | ⏳ 待确认 | 用户本地参考集校准；clarity / 局部微对比 + split-tone / 冷暖分区原语；已校准约束下的子风格配方；正式交互窗口；`mono` 预设；更多真实场景验证 | 见第 5 节 |
+| 第九阶段 | ✅ | 参考库 + 7 个子风格 ID + 四类操作逻辑 + 52 度量 + 本地参考集校准 / 候选检查 + CLI + 示例 + 15 测试 + 文档 | 提交 `974177e`（`feat(stage-9): add reference-driven substyles, style profiles, and calibration`）；已合入 `main` |
+| **第十阶段** | ✅ **本次** | **高光余量保留 + 16-bit PNG/TIFF 导出 + Display P3/AdobeRGB ICC 转 sRGB + `rawpy` RAW 直读 + `BlackAndWhiteMixAdjustment` + 正向 `ClarityEffect` + OKLab `SplitToneEffect` + 第 9 预设 `mono` + `AutoMaskPlanner(monochrome=True)` + 12 新测试（共 319）** | 分支 `feat/stage-10-primitives-and-color-io`；版本 `0.10.0` |
+| 第十一阶段 | ⏳ 下一阶段 | 抗 IG 8×8 块伪影清晰度、场景准入 vs 后期可调双层 IQR 软校准、子风格主导自动蒙版配方（替换基底不堆叠）、`TrainingSample 1.1`、Agent 工具补齐 | 见第 5 节 |
+| 第十二阶段 | ⏳ 规划中 | 归一化 `[0, 1]` 蒙版坐标、1024px 实时预览代理管线 + 节点缓存、本地零构建 Web 交互调色台（含多方案 A/B 对比打分导出） | 见第 5 节 |
 
 ## 3. 第九阶段（参考驱动的子风格与训练约束）验收
 

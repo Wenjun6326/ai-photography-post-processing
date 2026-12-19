@@ -53,10 +53,13 @@ from pathlib import Path
 from typing import Callable
 
 from ai_photography import (
+    ALLOWED_BW_PRESETS,
     AerialPerspectiveEffect,
     AdjustmentError,
     AgentToolbox,
     AnalysisError,
+    BlackAndWhiteMixAdjustment,
+    ClarityEffect,
     ContentPolicyError,
     ContrastAdjustment,
     CurvesAdjustment,
@@ -74,6 +77,7 @@ from ai_photography import (
     MistEffect,
     SaturationAdjustment,
     SoftGlowEffect,
+    SplitToneEffect,
     SubstyleError,
     WhiteBalanceAdjustment,
     list_looks,
@@ -140,6 +144,48 @@ def _add_adjustment_arguments(parser: argparse.ArgumentParser) -> None:
         default=0.0,
         help="柔光辉光强度 [0, 1]（阈值 0.6、半径 0.03），默认 0（不添加）",
     )
+    parser.add_argument(
+        "--bw-preset",
+        choices=ALLOWED_BW_PRESETS,
+        default=None,
+        help="可选：使用黑白通道混合器转为黑白（neutral / red_filter / orange_filter / yellow_filter / green_filter）",
+    )
+    parser.add_argument(
+        "--clarity",
+        type=float,
+        default=0.0,
+        help="清晰度（保边局部微对比，仅正向 [0, 1]），默认 0（不添加）",
+    )
+    parser.add_argument(
+        "--split-shadow-strength",
+        type=float,
+        default=0.0,
+        help="OKLab 冷暖分离：阴影染色强度 [0, 1]，默认 0",
+    )
+    parser.add_argument(
+        "--split-shadow-hue",
+        type=float,
+        default=225.0,
+        help="OKLab 冷暖分离：阴影色相角 [0, 360]，默认 225（冷青蓝）",
+    )
+    parser.add_argument(
+        "--split-highlight-strength",
+        type=float,
+        default=0.0,
+        help="OKLab 冷暖分离：高光染色强度 [0, 1]，默认 0",
+    )
+    parser.add_argument(
+        "--split-highlight-hue",
+        type=float,
+        default=55.0,
+        help="OKLab 冷暖分离：高光色相角 [0, 360]，默认 55（暖琥珀橙）",
+    )
+    parser.add_argument(
+        "--split-balance",
+        type=float,
+        default=0.0,
+        help="OKLab 冷暖分离：阴影与高光平衡 [-1, 1]，默认 0",
+    )
 
 
 def _parse_curve_points(value: str) -> tuple[tuple[float, float], ...]:
@@ -199,6 +245,23 @@ def _add_configured_adjustments(editor: Editor, args: argparse.Namespace) -> Non
         editor.add_adjustment(GoldenHourEffect(strength=args.golden_hour))
     if args.glow != 0.0:
         editor.add_adjustment(SoftGlowEffect(strength=args.glow))
+    if getattr(args, "bw_preset", None) is not None:
+        editor.add_adjustment(BlackAndWhiteMixAdjustment(preset=args.bw_preset))
+    if getattr(args, "clarity", 0.0) != 0.0:
+        editor.add_adjustment(ClarityEffect(amount=args.clarity))
+    if (
+        getattr(args, "split_shadow_strength", 0.0) != 0.0
+        or getattr(args, "split_highlight_strength", 0.0) != 0.0
+    ):
+        editor.add_adjustment(
+            SplitToneEffect(
+                shadow_hue_deg=args.split_shadow_hue,
+                shadow_strength=args.split_shadow_strength,
+                highlight_hue_deg=args.split_highlight_hue,
+                highlight_strength=args.split_highlight_strength,
+                balance=args.split_balance,
+            )
+        )
 
 
 def _add_demo_stage2_adjustments(editor: Editor, width: int, height: int) -> None:
@@ -234,20 +297,21 @@ def _run_edit(
     output_path: Path,
     *,
     quality: int,
+    bit_depth: int = 8,
     add_adjustments: Callable[[Editor], None],
 ) -> Path:
     """读取、编辑并导出；所有调整构建完成后才渲染与写盘。"""
     photo = load_image(input_path)
     editor = Editor(photo)
     add_adjustments(editor)
-    written = editor.export(output_path, quality=quality)
+    written = editor.export(output_path, quality=quality, bit_depth=bit_depth)
 
     print(f"输入：{input_path}（{photo.width} x {photo.height}，{photo.source_format} / {photo.source_dtype}）")
     print("调整节点：" + "，".join(node.adjustment.display_name for node in editor.nodes))
     for node in editor.nodes:
         if node.mask is not None:
             print(f"  局部调整：{node.adjustment.display_name} 使用蒙版「{node.mask.name or '未命名'}」")
-    print(f"输出：{written}（{editor.original.width} x {editor.original.height}，8 位）")
+    print(f"输出：{written}（{editor.original.width} x {editor.original.height}，{bit_depth} 位）")
     print("操作历史：")
     for index, entry in enumerate(editor.history_entries):
         marker = "→" if index == editor.history_index else " "
@@ -260,6 +324,7 @@ def _command_edit(args: argparse.Namespace) -> int:
         Path(args.input),
         Path(args.output),
         quality=args.quality,
+        bit_depth=args.bit_depth,
         add_adjustments=lambda editor: _add_configured_adjustments(editor, args),
     )
     return 0
@@ -402,6 +467,7 @@ def _command_style(args: argparse.Namespace) -> int:
         sky_tone=args.sky_tone,
         sky_horizon=args.sky_horizon,
         quality=args.quality,
+        bit_depth=args.bit_depth,
         dataset_dir=args.dataset_dir,
         rating=args.rating,
         tags=tags,
@@ -418,11 +484,14 @@ def _command_auto(args: argparse.Namespace) -> int:
         args.input,
         args.output,
         strength=args.strength,
+        monochrome=True if args.monochrome else None,
+        bw_filter=args.bw_filter,
         provider_dir=args.provider_dir,
         fallback_to_heuristic=not args.no_heuristic_fallback,
         mask_dir=args.mask_dir,
         dry_run=args.dry_run,
         quality=args.quality,
+        bit_depth=args.bit_depth,
         dataset_dir=args.dataset_dir,
         rating=args.rating,
         tags=tags,
@@ -501,6 +570,7 @@ def build_parser() -> argparse.ArgumentParser:
     edit_parser.add_argument("output", help="输出照片路径（不能与输入相同）")
     _add_adjustment_arguments(edit_parser)
     edit_parser.add_argument("--quality", type=int, default=95, help="JPEG/WebP 质量 1-100，默认 95")
+    edit_parser.add_argument("--bit-depth", type=int, choices=(8, 16), default=8, help="导出位深：8（默认）或 16（仅限 PNG/TIFF 无损格式）")
     edit_parser.set_defaults(handler=_command_edit)
 
     demo_parser = subparsers.add_parser(
@@ -585,6 +655,9 @@ def build_parser() -> argparse.ArgumentParser:
     style_parser.add_argument(
         "--quality", type=int, default=95, help="JPEG / WebP 质量 1-100，默认 95"
     )
+    style_parser.add_argument(
+        "--bit-depth", type=int, choices=(8, 16), default=8, help="导出位深：8（默认）或 16（仅限 PNG/TIFF 无损格式）"
+    )
     style_parser.add_argument("--dataset-dir", default=None, help="可选：训练数据集目录")
     style_parser.add_argument("--rating", type=int, default=None, help="可选：1-5 星评分")
     style_parser.add_argument("--tags", default="", help="可选：逗号分隔的反馈标签")
@@ -610,6 +683,17 @@ def build_parser() -> argparse.ArgumentParser:
     )
     auto_parser.add_argument("--strength", type=float, default=1.0, help="整体力度 [0, 1.5]，默认 1.0")
     auto_parser.add_argument(
+        "--monochrome",
+        action="store_true",
+        help="强制将照片按黑白局部方案处理（使用黑白通道混合器 + 暗部前景局部托举）",
+    )
+    auto_parser.add_argument(
+        "--bw-filter",
+        choices=ALLOWED_BW_PRESETS,
+        default="neutral",
+        help="黑白通道混合滤镜预设（neutral / red_filter / orange_filter / yellow_filter / green_filter），默认 neutral",
+    )
+    auto_parser.add_argument(
         "--provider-dir",
         default=None,
         help="可选：外部模型 / 手工蒙版目录（sky.png / plant.png / foreground.png / building.png 等）",
@@ -630,6 +714,9 @@ def build_parser() -> argparse.ArgumentParser:
         help="只打印自动计划 / 保存蒙版，不写成品、不应用节点",
     )
     auto_parser.add_argument("--quality", type=int, default=95, help="JPEG / WebP 质量 1-100，默认 95")
+    auto_parser.add_argument(
+        "--bit-depth", type=int, choices=(8, 16), default=8, help="导出位深：8（默认）或 16（仅限 PNG/TIFF 无损格式）"
+    )
     auto_parser.add_argument("--dataset-dir", default=None, help="可选：训练数据集目录（只记录，不训练）")
     auto_parser.add_argument("--rating", type=int, default=None, help="可选：1-5 星评分")
     auto_parser.add_argument("--tags", default="", help="可选：逗号分隔的反馈标签")

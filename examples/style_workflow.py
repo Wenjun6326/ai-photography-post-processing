@@ -69,6 +69,7 @@ def run_style_workflow(
     sky_tone: float = 0.0,
     sky_horizon: float = 0.57,
     quality: int = 95,
+    bit_depth: int = 8,
     dataset_dir: str | Path | None = None,
     rating: int | None = None,
     tags: tuple[str, ...] = (),
@@ -105,7 +106,7 @@ def run_style_workflow(
         node_ids = node_ids + (
             editor.add_adjustment(SkyToneEffect(strength=sky_tone, horizon=sky_horizon), mask=sky_mask),
         )
-    written = Path(editor.export(output_path, quality=quality)).resolve()
+    written = Path(editor.export(output_path, quality=quality, bit_depth=bit_depth)).resolve()
     after = analyzer.analyze(editor.render(), include_histograms=False)
     preset = get_look(look)
 
@@ -118,7 +119,7 @@ def run_style_workflow(
         + ("（无）" if all(value == 0.0 for value in preference.to_dict().values()) else "")
     )
     print("应用节点：" + " → ".join(node.adjustment.display_name for node in editor.nodes))
-    print(f"成片：{written}（{photo.width} x {photo.height}，质量 {quality}）")
+    print(f"成片：{written}（{photo.width} x {photo.height}，{bit_depth} 位，质量 {quality}）")
     print(
         f"分析对比：平均亮度 {before.tone.mean_luminance:.3f} → {after.tone.mean_luminance:.3f}；"
         f"平均饱和度 {before.color.mean_saturation:.3f} → {after.color.mean_saturation:.3f}；"
@@ -184,6 +185,7 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--sky-horizon", type=float, default=0.57, help="天空渐变地平线位置 [0,1]，默认 0.57")
     parser.add_argument("--quality", type=int, default=95, help="JPEG / WebP 质量 1-100，默认 95")
+    parser.add_argument("--bit-depth", type=int, choices=(8, 16), default=8, help="导出位深：8（默认）或 16（仅限 PNG/TIFF）")
     parser.add_argument("--dataset-dir", default=None, help="可选：训练数据集目录")
     parser.add_argument("--rating", type=int, default=None, help="可选：1-5 星评分")
     parser.add_argument("--tags", default="", help="可选：逗号分隔的反馈标签")
@@ -215,6 +217,7 @@ def main(argv: list[str] | None = None) -> int:
             sky_tone=args.sky_tone,
             sky_horizon=args.sky_horizon,
             quality=args.quality,
+            bit_depth=args.bit_depth,
             dataset_dir=args.dataset_dir,
             rating=args.rating,
             tags=tags,

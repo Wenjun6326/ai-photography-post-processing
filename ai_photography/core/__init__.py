@@ -11,6 +11,7 @@ from .oklab import (
     rgb_to_oklab,
 )
 from .image import (
+    RAW_READ_SUFFIXES,
     ImageData,
     ImageIOError,
     ImageLoadError,
@@ -35,6 +36,7 @@ __all__ = [
     "NodeNotFoundError",
     "Pipeline",
     "PipelineError",
+    "RAW_READ_SUFFIXES",
     "SourceOverwriteError",
     "UnsupportedImageFormatError",
     "compress_linear_rgb_to_srgb_gamut",

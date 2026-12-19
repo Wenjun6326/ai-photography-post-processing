@@ -702,22 +702,23 @@ def register_editor_tools(
     # ------------------------------------------------------------------
     # 导出（写文件，需显式确认）
     # ------------------------------------------------------------------
-    def export_image(output_path: str, quality: int = 95) -> dict[str, Any]:
-        written = editor.export(output_path, quality=quality)
+    def export_image(output_path: str, quality: int = 95, bit_depth: int = 8) -> dict[str, Any]:
+        written = editor.export(output_path, quality=quality, bit_depth=bit_depth)
         absolute = Path(written).resolve()
         return {
             "output_path": str(absolute),
             "width": editor.original.width,
             "height": editor.original.height,
             "quality": quality,
+            "bit_depth": bit_depth,
             "sha256": _sha256_file(absolute),
             "history_index": editor.history_index,
         }
 
     registry.register_tool(
         "export_image",
-        "把当前编辑渲染结果导出为新成片文件（格式由后缀决定；不能覆盖原图）。"
-        "有外部写文件副作用，必须由宿主显式 confirmed=True 才执行；返回绝对路径、尺寸、质量与 SHA-256。",
+        "把当前编辑渲染结果导出为新成片文件（格式由后缀决定；不能覆盖原图；PNG/TIFF 可选 bit_depth=16 无损导出）。"
+        "有外部写文件副作用，必须由宿主显式 confirmed=True 才执行；返回绝对路径、尺寸、质量、位深与 SHA-256。",
         {
             "type": "object",
             "properties": {
@@ -732,6 +733,12 @@ def register_editor_tools(
                     "maximum": 100,
                     "default": 95,
                     "description": "JPEG / WebP 质量 1-100，默认 95",
+                },
+                "bit_depth": {
+                    "type": "integer",
+                    "enum": [8, 16],
+                    "default": 8,
+                    "description": "导出位深：8（默认）或 16（仅限 PNG/TIF/TIFF 无损格式）",
                 },
             },
             "required": ["output_path"],

@@ -5,11 +5,9 @@
 > [`docs/substyles.md`](docs/substyles.md) 同步维护；冲突时以用户最新指示为准。
 >
 > 最近更新：2026-12-19（Asia/Shanghai）。
-> 当前基线：**第九阶段已完成**，第九阶段提交 = `974177e`；后续 docs 提交会更新
-> `main`，具体以 `git log` 为准；版本 `0.9.0`，测试 **307 个全部通过**。
-> 当前形态：参考库 + 7 个子风格 ID + 52 个风格度量 + 本地参考集校准 / 检查；
-> 全部子风格 `constraints_only`；**没有参考集校准结果、没有子风格配方、没有 clarity /
-> split-tone 效果、没有正式交互窗口、没有训练**。
+> 当前基线：**第十阶段已完成**（版本 `0.10.0`，测试 **319 个全部通过**）：包含高光余量保留、16-bit PNG/TIFF 无损导出、内嵌 Display P3 / Adobe RGB ICC 自动转 sRGB、`rawpy` 相机 RAW 直读，以及 `BlackAndWhiteMixAdjustment`、`ClarityEffect`（仅正向）、`SplitToneEffect`（OKLab 高彩保护）三大非生成式原语与第 9 个预设 `mono`。
+> 当前形态：参考库 + 7 个子风格 ID + 52 个风格度量 + 本地参考集校准 / 检查 + 第十阶段三大原语；
+> 全部子风格仍保持 `constraints_only`（等待 Stage 11 双层软校准与子风格主导配方）；**正式交互窗口将在 Stage 12 实现**。
 
 ## 0. 一句话计划
 

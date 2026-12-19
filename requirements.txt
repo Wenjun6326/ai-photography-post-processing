@@ -1,4 +1,5 @@
-# AI Photography Post-Processing — 第一阶段运行依赖
+# AI Photography Post-Processing — 运行依赖（第十阶段）
 # 测试仅使用 Python 标准库 unittest，不需要额外的测试依赖。
 numpy>=2.1,<3.0
 opencv-python-headless>=4.10,<5.0
+rawpy>=0.21,<1.0

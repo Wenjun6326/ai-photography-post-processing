@@ -35,7 +35,10 @@ from dataclasses import dataclass
 from typing import Any
 
 from ..adjustments import (
+    ALLOWED_BW_PRESETS,
     Adjustment,
+    AdjustmentError,
+    BlackAndWhiteMixAdjustment,
     HighlightsShadowsAdjustment,
     SaturationAdjustment,
 )
@@ -309,9 +312,17 @@ class AutoMaskPlanner:
         return self._provider_name
 
     def _detect_regions(
-        self, image: ImageData
+        self,
+        image: ImageData,
+        *,
+        monochrome_override: bool | None = None,
     ) -> tuple[tuple[AutoMaskRegion, ...], tuple[str, ...], bool]:
-        monochrome = is_monochrome_image(image)
+        if monochrome_override is not None and not isinstance(monochrome_override, bool):
+            raise TypeError("monochrome 必须是 bool 或 None。")
+        detected_monochrome = is_monochrome_image(image)
+        monochrome = (
+            detected_monochrome if monochrome_override is None else monochrome_override
+        )
         custom = self.provider is not None
         specs = (
             ("sky", "天空", MaskSubject.SKY, True, _HEURISTIC_SKY_METHOD, True),
@@ -333,7 +344,9 @@ class AutoMaskPlanner:
             minimum, maximum = self._bounds[key]
             if color_only and monochrome:
                 skipped.append(
-                    f"{display_name}：黑白图像保持黑白，不做彩色局部处理（未使用颜色启发式）"
+                    f"{display_name}：黑白方案保持黑白，不做彩色局部处理（未使用颜色启发式）"
+                    if not detected_monochrome
+                    else f"{display_name}：黑白图像保持黑白，不做彩色局部处理（未使用颜色启发式）"
                 )
                 continue
 
@@ -413,7 +426,10 @@ class AutoMaskPlanner:
         return tuple(regions), tuple(skipped), monochrome
 
     def detect(
-        self, image: ImageData
+        self,
+        image: ImageData,
+        *,
+        monochrome: bool | None = None,
     ) -> tuple[tuple[AutoMaskRegion, ...], tuple[str, ...], bool]:
         """检测可用区域，不生成编辑计划。
 
@@ -423,14 +439,27 @@ class AutoMaskPlanner:
         """
         if not isinstance(image, ImageData):
             raise TypeError("image 必须是 ImageData。")
-        return self._detect_regions(image)
+        return self._detect_regions(image, monochrome_override=monochrome)
 
-    def plan(self, image: ImageData, *, strength: float = 1.0) -> AutoEditPlan:
+    def plan(
+        self,
+        image: ImageData,
+        *,
+        strength: float = 1.0,
+        monochrome: bool | None = None,
+        bw_filter: str = "neutral",
+    ) -> AutoEditPlan:
         """根据照片生成自动蒙版与局部编辑计划（不修改 Editor）。
 
         Args:
             image: 只读输入图像。
             strength: 整体强度，范围 [0, 1.5]；0 表示检测但不添加任何节点。
+            monochrome: 可选布尔覆盖：``None``（默认）按图像彩度自动判定是否黑白；
+                ``True`` 强制按黑白局部方案处理（彩色原图用 ``BlackAndWhiteMixAdjustment``
+                结合 ``bw_filter`` 转为黑白）；``False`` 强制按彩色方案处理。
+            bw_filter: 强制黑白或选用黑白滤镜时的通道混合预设（``"neutral"`` /
+                ``"red_filter"`` / ``"orange_filter"`` / ``"yellow_filter"`` /
+                ``"green_filter"``），默认 ``"neutral"``。
 
         Returns:
             :class:`AutoEditPlan`；可先 ``describe_lines()`` / ``to_dict()`` 预览，
@@ -438,13 +467,23 @@ class AutoMaskPlanner:
 
         Raises:
             TypeError: 输入类型错误。
-            AdjustmentError: ``strength`` 非法。
+            AdjustmentError: ``strength`` 或 ``bw_filter`` 非法。
         """
         if not isinstance(image, ImageData):
             raise TypeError("image 必须是 ImageData。")
+        if monochrome is not None and not isinstance(monochrome, bool):
+            raise TypeError("monochrome 必须是 bool 或 None。")
+        if not isinstance(bw_filter, str) or bw_filter.strip().lower() not in ALLOWED_BW_PRESETS:
+            raise AdjustmentError(
+                f"不支持的 bw_filter {bw_filter!r}；可用：{', '.join(ALLOWED_BW_PRESETS)}。"
+            )
+        normalized_bw_filter = bw_filter.strip().lower()
         scale = validate_parameter("strength", strength, minimum=0.0, maximum=1.5)
-        regions, skipped, monochrome = self._detect_regions(image)
-        base = "monochrome" if monochrome else "natural"
+        detected_monochrome = is_monochrome_image(image)
+        regions, skipped, effective_monochrome = self._detect_regions(
+            image, monochrome_override=monochrome
+        )
+        base = "monochrome" if effective_monochrome else "natural"
         steps: list[AutoPlanStep] = []
         skipped_list = list(skipped)
 
@@ -453,7 +492,7 @@ class AutoMaskPlanner:
             return AutoEditPlan(
                 width=image.width,
                 height=image.height,
-                monochrome=monochrome,
+                monochrome=effective_monochrome,
                 provider_name=self._provider_name,
                 base=base,
                 regions=regions,
@@ -462,16 +501,32 @@ class AutoMaskPlanner:
             )
 
         # 1) 全局柔和基底：先让画面没有死黑 / 硬高光，再由局部蒙版做"只改该改的地方"。
-        if monochrome:
-            steps.append(
-                AutoPlanStep(
-                    key="base:neutralize",
-                    display_name="黑白中和",
-                    operation=SaturationAdjustment(amount=-1.0),
-                    mask=None,
-                    reason="黑白图像：先中和轻微色偏，保持纯黑白",
+        if effective_monochrome:
+            # 原图本身已是黑白且未指定滤镜时保持 SaturationAdjustment(-1.0) 中和轻微色偏；
+            # 若原图是彩色被强制转为黑白，或显式指定了有色黑白滤镜，则使用 BlackAndWhiteMixAdjustment。
+            if (not detected_monochrome) or normalized_bw_filter != "neutral":
+                steps.append(
+                    AutoPlanStep(
+                        key="base:bw_mix",
+                        display_name="黑白通道混合",
+                        operation=BlackAndWhiteMixAdjustment(preset=normalized_bw_filter),
+                        mask=None,
+                        reason=(
+                            f"黑白转换（滤镜：{normalized_bw_filter}）：按色相通道权重将画面转为"
+                            "有层次的纯正黑白"
+                        ),
+                    )
                 )
-            )
+            else:
+                steps.append(
+                    AutoPlanStep(
+                        key="base:neutralize",
+                        display_name="黑白中和",
+                        operation=SaturationAdjustment(amount=-1.0),
+                        mask=None,
+                        reason="黑白图像：先中和轻微色偏，保持纯黑白",
+                    )
+                )
             filmic_strength = min(1.0, 0.85 * scale)
             if filmic_strength > 1e-9:
                 steps.append(
@@ -607,7 +662,7 @@ class AutoMaskPlanner:
         return AutoEditPlan(
             width=image.width,
             height=image.height,
-            monochrome=monochrome,
+            monochrome=effective_monochrome,
             provider_name=self._provider_name,
             base=base,
             regions=regions,
@@ -621,6 +676,8 @@ def auto_plan(
     *,
     provider: MaskProvider | None = None,
     strength: float = 1.0,
+    monochrome: bool | None = None,
+    bw_filter: str = "neutral",
     **planner_options: Any,
 ) -> AutoEditPlan:
     """便捷函数：用默认 :class:`AutoMaskPlanner` 生成自动蒙版编辑计划。
@@ -629,6 +686,8 @@ def auto_plan(
         image: 只读输入图像。
         provider: 可选模型 / 外部蒙版提供器；省略时使用启发式。
         strength: 整体强度 [0, 1.5]。
+        monochrome: 可选布尔覆盖：None 自动判定；True 强制黑白局部方案；False 强制彩色。
+        bw_filter: 黑白通道混合滤镜预设，默认 ``"neutral"``。
         **planner_options: 传给 :class:`AutoMaskPlanner` 的其他选项（如
             ``fallback_to_heuristic`` / ``max_side`` / 覆盖率阈值）。
 
@@ -636,7 +695,12 @@ def auto_plan(
         :class:`AutoEditPlan`；不修改图像，不自动写入 Editor。
     """
     planner = AutoMaskPlanner(provider=provider, **planner_options)
-    return planner.plan(image, strength=strength)
+    return planner.plan(
+        image,
+        strength=strength,
+        monochrome=monochrome,
+        bw_filter=bw_filter,
+    )
 
 
 def apply_auto_plan(editor: "Editor", plan: AutoEditPlan) -> tuple[str, ...]:  # noqa: F821

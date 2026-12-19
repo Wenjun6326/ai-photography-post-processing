@@ -284,8 +284,9 @@ class VibranceTests(unittest.TestCase):
 
 class SoftPresetTests(unittest.TestCase):
     def test_all_presets_use_filmic_and_vibrance_without_dead_black(self) -> None:
-        self.assertEqual(len(look_names()), 8)
+        self.assertEqual(len(look_names()), 9)
         self.assertIn("filmic", look_names())
+        self.assertIn("mono", look_names())
         for name in look_names():
             with self.subTest(preset=name):
                 editor = Editor(make_image())
@@ -293,7 +294,11 @@ class SoftPresetTests(unittest.TestCase):
                 self.assertGreater(len(ids), 0)
                 types = [node.adjustment.type_name for node in editor.nodes]
                 self.assertIn("filmic_tone", types)
-                self.assertIn("vibrance", types)
+                if name == "mono":
+                    self.assertIn("bw_mix", types)
+                    self.assertNotIn("vibrance", types)
+                else:
+                    self.assertIn("vibrance", types)
                 self.assertNotIn("contrast", types)
                 self.assertNotIn("highlights_shadows", types)
                 self.assertNotIn("saturation", types)
@@ -315,7 +320,8 @@ class SoftPresetTests(unittest.TestCase):
                 self.assertGreater(float(filmic.black_lift), 0.0)
                 self.assertGreater(float(filmic.shadow_lift), 0.0)
                 self.assertGreater(float(filmic.highlight_rolloff), 0.0)
-                self.assertGreater(float(filmic.highlight_desaturation), 0.0)
+                if name != "mono":
+                    self.assertGreater(float(filmic.highlight_desaturation), 0.0)
 
     def test_filmic_preset_is_softer_and_lifts_blacks_more_than_dramatic(self) -> None:
         filmic = {op.type_name: op.to_dict()["params"] for op in build_look_adjustments("filmic")}
@@ -349,7 +355,7 @@ class AgentPerceptualToolTests(unittest.TestCase):
         types = {item["type"] for item in listed.result["operations"]}
         self.assertIn("filmic_tone", types)
         self.assertIn("vibrance", types)
-        self.assertEqual(len(types), 16)
+        self.assertEqual(len(types), 19)
 
         filmic = toolbox.execute(
             "add_adjustment",

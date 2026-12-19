@@ -42,6 +42,7 @@ if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from ai_photography import (  # noqa: E402
+    ALLOWED_BW_PRESETS,
     AdjustmentError,
     AutoMaskPlanner,
     ContentPolicyError,
@@ -77,11 +78,14 @@ def run_auto_workflow(
     output_path: str | Path | None = None,
     *,
     strength: float = 1.0,
+    monochrome: bool | None = None,
+    bw_filter: str = "neutral",
     provider_dir: str | Path | None = None,
     fallback_to_heuristic: bool = True,
     mask_dir: str | Path | None = None,
     dry_run: bool = False,
     quality: int = 95,
+    bit_depth: int = 8,
     dataset_dir: str | Path | None = None,
     rating: int | None = None,
     tags: tuple[str, ...] = (),
@@ -94,11 +98,16 @@ def run_auto_workflow(
         input_path: 输入照片路径（只读）。
         output_path: 成片输出路径；``dry_run=True`` 时可为 None。
         strength: 整体强度 [0, 1.5]，默认 1.0。
+        monochrome: 可选布尔覆盖：None 按图像彩度自动判定；True 强制走黑白局部方案；
+            False 强制走彩色方案。
+        bw_filter: 黑白通道混合滤镜预设（``neutral`` / ``red_filter`` / ``orange_filter`` /
+            ``yellow_filter`` / ``green_filter``），默认 ``neutral``。
         provider_dir: 可选外部蒙版目录；提供时优先使用目录中的蒙版。
         fallback_to_heuristic: 外部 / 模型提供器缺类别或失败时是否回退启发式。
         mask_dir: 可选：把检测到的区域蒙版保存到该目录（16 位 PNG）。
         dry_run: 只检测并打印计划 / 保存蒙版，不写成品、不应用节点。
         quality: JPEG / WebP 质量 1–100。
+        bit_depth: 导出位深 8（默认）或 16（仅限 PNG/TIFF）。
         dataset_dir: 可选：训练数据集目录（只记录，不训练）。
         rating / tags / notes / split: 训练样本反馈字段。
 
@@ -125,7 +134,12 @@ def run_auto_workflow(
     planner = AutoMaskPlanner(
         provider=provider, fallback_to_heuristic=fallback_to_heuristic
     )
-    plan = planner.plan(photo, strength=strength)
+    plan = planner.plan(
+        photo,
+        strength=strength,
+        monochrome=monochrome,
+        bw_filter=bw_filter,
+    )
 
     print(f"照片：{Path(input_path).resolve()}（{photo.width} × {photo.height}）")
     for line in plan.describe_lines():
@@ -155,7 +169,9 @@ def run_auto_workflow(
     before = analyzer.analyze(photo, include_histograms=False)
     editor = Editor(photo)
     node_ids = apply_auto_plan(editor, plan)
-    written = Path(editor.export(output_path, quality=quality)).resolve()
+    written = Path(
+        editor.export(output_path, quality=quality, bit_depth=bit_depth)
+    ).resolve()
     after = analyzer.analyze(editor.render(), include_histograms=False)
 
     print("应用节点：" + " → ".join(node.adjustment.display_name for node in editor.nodes))
@@ -163,7 +179,7 @@ def run_auto_workflow(
         f"其中带蒙版节点：{sum(1 for node in editor.nodes if node.mask is not None)} / "
         f"{len(editor.nodes)}；原图未修改。"
     )
-    print(f"成片：{written}（{photo.width} × {photo.height}，质量 {quality}）")
+    print(f"成片：{written}（{photo.width} × {photo.height}，{bit_depth} 位，质量 {quality}）")
     print(
         f"分析对比：平均亮度 {before.tone.mean_luminance:.3f} → {after.tone.mean_luminance:.3f}；"
         f"暗部裁切 {before.tone.dark_clipped_fraction:.2%} → {after.tone.dark_clipped_fraction:.2%}；"
@@ -211,6 +227,17 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--strength", type=float, default=1.0, help="整体力度 [0, 1.5]，默认 1.0")
     parser.add_argument(
+        "--monochrome",
+        action="store_true",
+        help="强制将照片按黑白局部方案处理（使用黑白通道混合器 + 暗部前景局部托举）",
+    )
+    parser.add_argument(
+        "--bw-filter",
+        choices=ALLOWED_BW_PRESETS,
+        default="neutral",
+        help="黑白通道混合滤镜预设（neutral / red_filter / orange_filter / yellow_filter / green_filter），默认 neutral",
+    )
+    parser.add_argument(
         "--provider-dir",
         default=None,
         help="可选：外部模型 / 手工蒙版目录（sky.png / plant.png / foreground.png / building.png 等）",
@@ -231,6 +258,7 @@ def _build_parser() -> argparse.ArgumentParser:
         help="只检测并打印自动计划 / 保存蒙版，不写成品、不应用节点",
     )
     parser.add_argument("--quality", type=int, default=95, help="JPEG / WebP 质量 1-100，默认 95")
+    parser.add_argument("--bit-depth", type=int, choices=(8, 16), default=8, help="导出位深：8（默认）或 16（仅限 PNG/TIFF）")
     parser.add_argument("--dataset-dir", default=None, help="可选：训练数据集目录（只记录，不训练）")
     parser.add_argument("--rating", type=int, default=None, help="可选：1-5 星评分")
     parser.add_argument("--tags", default="", help="可选：逗号分隔的反馈标签")
@@ -252,11 +280,14 @@ def main(argv: list[str] | None = None) -> int:
             args.input,
             args.output,
             strength=args.strength,
+            monochrome=True if args.monochrome else None,
+            bw_filter=args.bw_filter,
             provider_dir=args.provider_dir,
             fallback_to_heuristic=not args.no_heuristic_fallback,
             mask_dir=args.mask_dir,
             dry_run=args.dry_run,
             quality=args.quality,
+            bit_depth=args.bit_depth,
             dataset_dir=args.dataset_dir,
             rating=args.rating,
             tags=tags,

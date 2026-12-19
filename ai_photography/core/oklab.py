@@ -123,17 +123,36 @@ def compress_linear_rgb_to_srgb_gamut(linear_rgb: np.ndarray) -> np.ndarray:
     return compressed.reshape(shape).astype(np.float32, copy=False)
 
 
-def oklab_to_rgb(lab: np.ndarray) -> np.ndarray:
+def oklab_to_rgb(lab: np.ndarray, *, clip_max: bool = True) -> np.ndarray:
     """把 OKLab 转换为 sRGB 编码 RGB；超出 sRGB 色域时柔和压缩而非硬裁剪。
 
     Args:
         lab: 形状为 ``(..., 3)`` 的 OKLab 数组。
+        clip_max: 是否将输出上限裁剪到 1.0；默认 True（保证 sRGB 显示范围），
+            为 False 时仅保证下界 >= 0.0，保留大于 1.0 的扩展高光余量。
 
     Returns:
-        ``[0, 1]`` 范围内的 sRGB float32 数组。
+        sRGB float32 数组（默认 ``[0, 1]``）。
     """
-    linear = compress_linear_rgb_to_srgb_gamut(oklab_to_linear_rgb(lab))
-    return np.clip(linear_to_srgb(linear), 0.0, 1.0).astype(np.float32, copy=False)
+    linear = oklab_to_linear_rgb(lab)
+    if clip_max:
+        linear = compress_linear_rgb_to_srgb_gamut(linear)
+        return np.clip(linear_to_srgb(linear), 0.0, 1.0).astype(np.float32, copy=False)
+    shape = linear.shape
+    flat = linear.reshape(-1, 3)
+    luminance = np.maximum(flat @ _LUMA_WEIGHTS, 0.0)
+    minimum = flat.min(axis=-1)
+    low_scale = np.where(
+        (minimum < 0.0) & (minimum < luminance),
+        luminance / np.maximum(luminance - minimum, 1e-6),
+        1.0,
+    )
+    scale = np.clip(low_scale, 0.0, 1.0)
+    luma = luminance[:, np.newaxis]
+    non_negative = np.maximum(luma + (flat - luma) * scale[:, np.newaxis], 0.0)
+    return np.maximum(linear_to_srgb(non_negative.reshape(shape)), 0.0).astype(
+        np.float32, copy=False
+    )
 
 
 def oklch_to_oklab(lightness: np.ndarray, chroma: np.ndarray, hue_radians: np.ndarray) -> np.ndarray:

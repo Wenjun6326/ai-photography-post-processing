@@ -250,6 +250,7 @@ class LookPresetTests(unittest.TestCase):
                 "airy",
                 "dramatic",
                 "filmic",
+                "mono",
             ),
         )
         self.assertEqual(tuple(preset.name for preset in presets), look_names())
@@ -533,7 +534,7 @@ class AgentStyleToolTests(unittest.TestCase):
 
         listed = toolbox.execute("list_looks")
         self.assertTrue(listed.ok)
-        self.assertEqual(len(listed.result["looks"]), 8)
+        self.assertEqual(len(listed.result["looks"]), 9)
         self.assertEqual(
             [item["name"] for item in listed.result["looks"]],
             [
@@ -545,6 +546,7 @@ class AgentStyleToolTests(unittest.TestCase):
                 "airy",
                 "dramatic",
                 "filmic",
+                "mono",
             ],
         )
         self.assertEqual(

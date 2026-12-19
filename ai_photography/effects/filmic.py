@@ -102,14 +102,17 @@ class FilmicToneEffect(VisualEffect):
         strength = float(self.strength)
         luminance = array @ _LUMA_WEIGHTS
 
-        # 1) 高光肩部
+        # 1) 高光肩部（仅对 [0, 1] 底座应用肩部压缩；>1.0 的超白高光余量按斜率平滑保留，
+        #    避免在此处硬截断到 1.0，使后续局部高光回收节点仍能找回超白细节）
+        base_luma = np.minimum(luminance, np.float32(1.0))
+        super_white = np.maximum(luminance - np.float32(1.0), np.float32(0.0))
         rolloff = np.float32(_ROLLOFF_GAIN * self.highlight_rolloff * strength)
-        above = np.maximum(luminance - np.float32(_HIGHLIGHT_PIVOT), np.float32(0.0))
+        above = np.maximum(base_luma - np.float32(_HIGHLIGHT_PIVOT), np.float32(0.0))
         mapped = np.where(
-            luminance > np.float32(_HIGHLIGHT_PIVOT),
+            base_luma > np.float32(_HIGHLIGHT_PIVOT),
             np.float32(_HIGHLIGHT_PIVOT)
             + above / (np.float32(1.0) + rolloff * above),
-            luminance,
+            base_luma,
         )
         mapped = np.clip(mapped, np.float32(0.0), np.float32(1.0))
 
@@ -127,9 +130,12 @@ class FilmicToneEffect(VisualEffect):
         gamma = np.float32(1.0 - _SHADOW_GAIN * self.shadow_lift * strength)
         mapped = np.power(mapped, gamma).astype(np.float32, copy=False)
 
-        # 4) 黑位抬升：纯黑不再落到 0
+        # 4) 黑位抬升：纯黑不再落到 0；>1.0 的超白高光余量平滑延续在肩部端点之上
         floor = np.float32(self.black_lift * strength)
-        mapped_luminance = floor + (np.float32(1.0) - floor) * mapped
+        headroom_gain = np.float32(1.0) / (np.float32(1.0) + np.float32(0.35) * rolloff)
+        mapped_luminance = (
+            floor + (np.float32(1.0) - floor) * mapped + super_white * headroom_gain
+        )
 
         # 5) 保持色相 / 彩度比例映射回 RGB；纯黑区域输出抬升后的中性黑位
         ratio = np.where(
@@ -158,12 +164,13 @@ class FilmicToneEffect(VisualEffect):
             luma = mapped_luminance[:, :, np.newaxis]
             result = luma + (result - luma) * chroma_scale[:, :, np.newaxis]
 
-        # 7) 色域柔和压缩（保持亮度 / 色相，只收彩度）
+        # 7) 色域柔和压缩（对 <=1.0 的常规亮度保持 [0, 1] 色域；对 >1.0 的超白高光保留其余量上限）
+        ceiling = np.maximum(np.float32(1.0), mapped_luminance)
         maximum = result.max(axis=-1)
         minimum = result.min(axis=-1)
         high_scale = np.where(
-            (maximum > 1.0) & (maximum > mapped_luminance),
-            (1.0 - mapped_luminance) / np.maximum(maximum - mapped_luminance, 1e-6),
+            (maximum > ceiling) & (maximum > mapped_luminance),
+            (ceiling - mapped_luminance) / np.maximum(maximum - mapped_luminance, 1e-6),
             1.0,
         )
         low_scale = np.where(
@@ -174,4 +181,4 @@ class FilmicToneEffect(VisualEffect):
         gamut_scale = np.clip(np.minimum(high_scale, low_scale), 0.0, 1.0)
         luma = mapped_luminance[:, :, np.newaxis]
         result = luma + (result - luma) * gamut_scale[:, :, np.newaxis]
-        return np.clip(result, 0.0, 1.0).astype(np.float32, copy=False)
+        return np.clip(result, 0.0, ceiling[:, :, np.newaxis]).astype(np.float32, copy=False)
