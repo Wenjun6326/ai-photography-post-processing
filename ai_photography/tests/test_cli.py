@@ -473,18 +473,20 @@ class CliTests(unittest.TestCase):
                 "airy",
                 "dramatic",
                 "filmic",
+                "mono",
             ],
         )
-        self.assertEqual(len(looks["looks"]), 8)
+        self.assertEqual(len(looks["looks"]), 9)
         self.assertEqual(
             looks["preference"]["fields"],
             ["saturation", "contrast", "warmth", "glow", "foliage", "sunlight"],
         )
         code, stdout, stderr = self._run(["looks"])
         self.assertEqual(code, 0, msg=stderr)
-        self.assertIn("可用风格预设（8 个", stdout)
+        self.assertIn("可用风格预设（9 个", stdout)
         self.assertIn("golden（暖阳）", stdout)
         self.assertIn("filmic（胶片柔调）", stdout)
+        self.assertIn("mono（黑白柔调）", stdout)
 
         output = self.root / "style_out.jpg"
         dataset_dir = self.root / "style_training"

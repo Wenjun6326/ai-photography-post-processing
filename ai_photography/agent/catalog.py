@@ -451,6 +451,135 @@ _OPERATION_DEFINITIONS: dict[str, dict[str, Any]] = {
             }
         ),
     },
+    "bw_mix": {
+        "summary": "黑白通道混合器（非生成式）：按红 / 黄 / 绿 / 青 / 蓝 / 洋红 6 个色相通道权重与经典黑白光学滤镜预设（neutral / red_filter / orange_filter / yellow_filter / green_filter）将图像转换为黑白；中性灰亮度恒等，可选极轻微银盐冷暖色调 tint_warmth。",
+        "params_schema": _params_schema(
+            {
+                "preset": {
+                    "type": "string",
+                    "description": "黑白光学滤镜预设",
+                    "enum": [
+                        "neutral",
+                        "red_filter",
+                        "orange_filter",
+                        "yellow_filter",
+                        "green_filter",
+                    ],
+                    "default": "neutral",
+                },
+                "red": _number(
+                    "红色通道明度权重增量，范围 [-1, 1]，默认 0.0",
+                    default=0.0,
+                    minimum=-1.0,
+                    maximum=1.0,
+                ),
+                "yellow": _number(
+                    "黄色通道明度权重增量，范围 [-1, 1]，默认 0.0",
+                    default=0.0,
+                    minimum=-1.0,
+                    maximum=1.0,
+                ),
+                "green": _number(
+                    "绿色通道明度权重增量，范围 [-1, 1]，默认 0.0",
+                    default=0.0,
+                    minimum=-1.0,
+                    maximum=1.0,
+                ),
+                "cyan": _number(
+                    "青色通道明度权重增量，范围 [-1, 1]，默认 0.0",
+                    default=0.0,
+                    minimum=-1.0,
+                    maximum=1.0,
+                ),
+                "blue": _number(
+                    "蓝色通道明度权重增量，范围 [-1, 1]，默认 0.0",
+                    default=0.0,
+                    minimum=-1.0,
+                    maximum=1.0,
+                ),
+                "magenta": _number(
+                    "洋红通道明度权重增量，范围 [-1, 1]，默认 0.0",
+                    default=0.0,
+                    minimum=-1.0,
+                    maximum=1.0,
+                ),
+                "tint_warmth": _number(
+                    "银盐冷暖微偏，范围 [-0.3, 0.3]，0.0 为纯正中性黑白，默认 0.0",
+                    default=0.0,
+                    minimum=-0.3,
+                    maximum=0.3,
+                ),
+            }
+        ),
+    },
+    "clarity": {
+        "summary": "清晰度 / 保边局部微对比（非生成式，严格仅正向增强）：基于保边双边滤波与软膝边缘保护提升局部中频微对比，支持暗部抑噪门限 shadow_protection 防止夜景/高 ISO 噪点放大；配合蒙版可实现清晰度不对称分配（clarity_asymmetry）。",
+        "params_schema": _params_schema(
+            {
+                "amount": _number(
+                    "清晰度正向增强强度，严格限制在 [0, 1]（0 不变，拒绝负数），默认 0.0",
+                    default=0.0,
+                    minimum=0.0,
+                    maximum=1.0,
+                ),
+                "radius": _number(
+                    "局部对比空间半径（较短边比例），范围 [0.002, 0.15]，默认 0.015",
+                    default=0.015,
+                    minimum=0.002,
+                    maximum=0.15,
+                ),
+                "shadow_protection": _number(
+                    "暗部抑噪门限，范围 [0, 1]，默认 0.60；越高深暗部噪点越不被放大",
+                    default=0.60,
+                    minimum=0.0,
+                    maximum=1.0,
+                ),
+            }
+        ),
+    },
+    "split_tone": {
+        "summary": "OKLab 冷暖分离 / 色彩分级（非生成式）：按亮度分区向阴影与高光注入指定色相与强度，内置高彩度保护 chroma_protection 避免把深阴影或高光中原本高饱和的纯色块染浑。",
+        "params_schema": _params_schema(
+            {
+                "shadow_hue_deg": _number(
+                    "阴影染色色相角（OKLab 度，[0, 360]），默认 225.0（冷青蓝）",
+                    default=225.0,
+                    minimum=0.0,
+                    maximum=360.0,
+                ),
+                "shadow_strength": _number(
+                    "阴影染色强度，范围 [0, 1]，默认 0.0",
+                    default=0.0,
+                    minimum=0.0,
+                    maximum=1.0,
+                ),
+                "highlight_hue_deg": _number(
+                    "高光染色色相角（OKLab 度，[0, 360]），默认 55.0（暖琥珀橙）",
+                    default=55.0,
+                    minimum=0.0,
+                    maximum=360.0,
+                ),
+                "highlight_strength": _number(
+                    "高光染色强度，范围 [0, 1]，默认 0.0",
+                    default=0.0,
+                    minimum=0.0,
+                    maximum=1.0,
+                ),
+                "balance": _number(
+                    "阴影与高光分界平衡，范围 [-1, 1]，默认 0.0（正值偏向高光色调，负值偏向阴影色调）",
+                    default=0.0,
+                    minimum=-1.0,
+                    maximum=1.0,
+                ),
+                "chroma_protection": _number(
+                    "固有高彩度保护强度，范围 [0, 1]，默认 0.70；保护已有饱和色块不被染浑",
+                    default=0.70,
+                    minimum=0.0,
+                    maximum=1.0,
+                ),
+            }
+        ),
+    },
 }
 
 

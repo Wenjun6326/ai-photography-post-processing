@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING
 from ..adjustments import (
     Adjustment,
     AdjustmentError,
+    BlackAndWhiteMixAdjustment,
     ExposureAdjustment,
     VibranceAdjustment,
     WhiteBalanceAdjustment,
@@ -88,6 +89,9 @@ def build_look_adjustments(
     if not isinstance(preference, StylePreference):
         raise AdjustmentError("preference 必须是 StylePreference 或 None。")
 
+    if scale <= 0.0:
+        return ()
+
     exposure_ev = _clamp(preset.exposure_ev * scale, -10.0, 10.0)
     temperature = _clamp(preset.temperature * scale + preference.warmth, -1.0, 1.0)
     filmic_strength = _clamp(preset.filmic_strength * scale, 0.0, 1.0)
@@ -103,6 +107,33 @@ def build_look_adjustments(
     operations: list[Adjustment] = []
     if abs(exposure_ev) > 1e-9:
         operations.append(ExposureAdjustment(exposure_ev))
+    if preset.monochrome:
+        tint_warmth = _clamp(preference.warmth * 0.4, -0.3, 0.3)
+        operations.append(
+            BlackAndWhiteMixAdjustment(
+                preset=preset.bw_preset,
+                tint_warmth=tint_warmth,
+            )
+        )
+        if filmic_strength > 1e-9:
+            operations.append(
+                FilmicToneEffect(
+                    strength=filmic_strength,
+                    black_lift=preset.filmic_black_lift,
+                    shadow_lift=preset.filmic_shadow_lift,
+                    highlight_rolloff=preset.filmic_highlight_rolloff,
+                    contrast=filmic_contrast,
+                    highlight_desaturation=preset.filmic_highlight_desaturation,
+                )
+            )
+        if glow > 1e-9:
+            operations.append(
+                SoftGlowEffect(
+                    strength=glow, threshold=_GLOW_THRESHOLD, radius=_GLOW_RADIUS
+                )
+            )
+        return tuple(operations)
+
     if abs(temperature) > 1e-9:
         operations.append(WhiteBalanceAdjustment(temperature=temperature, tint=0.0))
     if filmic_strength > 1e-9:

@@ -27,6 +27,8 @@ class AdjustmentContractTests(unittest.TestCase):
             available_adjustments(),
             (
                 "aerial_perspective",
+                "bw_mix",
+                "clarity",
                 "contrast",
                 "curves",
                 "exposure",
@@ -39,6 +41,7 @@ class AdjustmentContractTests(unittest.TestCase):
                 "saturation",
                 "sky_tone",
                 "soft_glow",
+                "split_tone",
                 "sunlight",
                 "vibrance",
                 "white_balance",

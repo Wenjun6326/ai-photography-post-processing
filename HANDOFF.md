@@ -4,7 +4,7 @@
 > [`CLAUDE.md`](CLAUDE.md)、[`README.md`](README.md)、[`PROGRESS.md`](PROGRESS.md)、
 > [`docs/auto-masks.md`](docs/auto-masks.md) 与 [`docs/substyles.md`](docs/substyles.md)。
 >
-> 交接时间：2026-12-18（Asia/Shanghai）。当前阶段：**第九阶段（参考驱动的子风格与训练约束）已完成**。
+> 交接时间：2026-12-19（Asia/Shanghai）。当前阶段：**第十阶段（高光余量与色彩 / RAW / 16-bit 底座 + 三大非生成式新原语 + `mono` 预设）已完成**。
 > 仓库：<https://github.com/Wenjun6326/ai-photography-post-processing>（公开）；默认分支 `main`。
 
 ## 0. 接手先做这三件事
@@ -15,15 +15,12 @@ cd D:\WriteCould
 git status --short --branch
 git log --oneline --decorate -8
 
-# 跑全套测试（当前应为 307 个通过，约 6 秒）
+# 跑全套测试（当前应为 319 个通过）
 python -m unittest discover -s ai_photography/tests -t . -v
 ```
 
-- 当前预期：`main` 工作区干净，测试 **307 个全过**，版本 `0.9.0`。
-- 第九阶段已完成并合入 `main`；提交标题形如 `feat(stage-9): ...`，具体哈希用
-  `git log -3 --oneline` 查看（不要把哈希写死在文档里，避免 docs 提交后过期）。
-- 第八阶段曾按用户“做好提交一次”要求只做一次提交（`ccce900`）；第九阶段恢复为
-  实现 + 测试 + 文档同一次阶段提交，后续是否拆分以用户最新指示为准。
+- 当前预期：测试 **319 个全过**，版本 `0.10.0`。
+- 第十阶段已完成：包含 `BlackAndWhiteMixAdjustment`、`ClarityEffect`（仅正向）、`SplitToneEffect`（OKLab 高彩保护）、第 9 预设 `mono`、`FilmicToneEffect` 超白高光余量保留、16-bit PNG/TIFF 导出、内嵌 ICC（Display P3 / Adobe RGB → sRGB）转换与 `rawpy` 相机 RAW 直读。
 - 开始改动前先确认 `git status` 干净；不要 force push `main`。
 
 ## 1. 用户要什么 / 不要什么

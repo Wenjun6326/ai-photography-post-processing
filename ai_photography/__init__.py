@@ -35,8 +35,11 @@
 """
 
 from .adjustments import (
+    ALLOWED_BW_PRESETS,
     Adjustment,
     AdjustmentError,
+    BW_FILTER_PRESETS,
+    BlackAndWhiteMixAdjustment,
     ContrastAdjustment,
     CurvesAdjustment,
     ExposureAdjustment,
@@ -52,6 +55,7 @@ from .adjustments import (
     register_adjustment,
 )
 from .core import (
+    RAW_READ_SUFFIXES,
     AdjustmentNode,
     Editor,
     EditorError,
@@ -118,12 +122,14 @@ from .analysis import (
 )
 from .effects import (
     AerialPerspectiveEffect,
+    ClarityEffect,
     FilmicToneEffect,
     FoliageEffect,
     GoldenHourEffect,
     MistEffect,
     SkyToneEffect,
     SoftGlowEffect,
+    SplitToneEffect,
     SunlightEffect,
     VisualEffect,
 )
@@ -236,9 +242,10 @@ from .agent import (
     validate_schema_definition,
 )
 
-__version__ = "0.9.0"
+__version__ = "0.10.0"
 
 __all__ = [
+    "ALLOWED_BW_PRESETS",
     "Adjustment",
     "AdjustmentError",
     "AdjustmentNode",
@@ -256,8 +263,11 @@ __all__ = [
     "AutoMaskPlanner",
     "AutoMaskRegion",
     "AutoPlanStep",
+    "BW_FILTER_PRESETS",
     "BasicStats",
+    "BlackAndWhiteMixAdjustment",
     "BrushStroke",
+    "ClarityEffect",
     "ColorStats",
     "ContentGuard",
     "ContentPolicyError",
@@ -308,6 +318,7 @@ __all__ = [
     "ProjectNotFoundError",
     "ProviderResult",
     "QualityStats",
+    "RAW_READ_SUFFIXES",
     "SaturationAdjustment",
     "SCHEMA_VERSION",
     "STRENGTH_MAX",
@@ -315,6 +326,7 @@ __all__ = [
     "SkyToneEffect",
     "SoftGlowEffect",
     "SourceOverwriteError",
+    "SplitToneEffect",
     "StorageError",
     "StylePreference",
     "SunlightEffect",

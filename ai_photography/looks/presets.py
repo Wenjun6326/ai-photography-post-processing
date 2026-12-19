@@ -30,6 +30,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from ..adjustments.base import AdjustmentError, validate_parameter
+from ..adjustments.bw_mix import ALLOWED_BW_PRESETS
 
 PREFERENCE_FIELDS: tuple[str, ...] = (
     "saturation",
@@ -116,6 +117,10 @@ class LookPreset:
         golden_hour: 黄金时刻强度，范围 [0, 1]。
         sunlight: 程序化阳光强度，范围 [0, 1]。
         glow: 柔光辉光强度，范围 [0, 1]。
+        monochrome: 是否为黑白风格预设（True 时优先使用 ``BlackAndWhiteMixAdjustment``
+            做色相通道混合黑白转换，不再添加彩色自然饱和度或植被节点）。
+        bw_preset: 黑白预设使用的光学滤镜模式（默认 ``"neutral"``，可选
+            ``"orange_filter"``、``"red_filter"`` 等）。
     """
 
     name: str
@@ -134,6 +139,8 @@ class LookPreset:
     golden_hour: float = 0.0
     sunlight: float = 0.0
     glow: float = 0.0
+    monochrome: bool = False
+    bw_preset: str = "neutral"
 
     def __post_init__(self) -> None:
         if (
@@ -149,6 +156,13 @@ class LookPreset:
             raise AdjustmentError("LookPreset.display_name 必须是非空字符串。")
         if not isinstance(self.description, str) or not self.description.strip():
             raise AdjustmentError("LookPreset.description 必须是非空字符串。")
+        if not isinstance(self.monochrome, bool):
+            raise AdjustmentError("LookPreset.monochrome 必须是 bool。")
+        if not isinstance(self.bw_preset, str) or self.bw_preset.strip().lower() not in ALLOWED_BW_PRESETS:
+            raise AdjustmentError(
+                f"LookPreset.bw_preset 必须是 {ALLOWED_BW_PRESETS!r} 之一，实际得到 {self.bw_preset!r}。"
+            )
+        object.__setattr__(self, "bw_preset", self.bw_preset.strip().lower())
         ranges = {
             "exposure_ev": (-2.0, 10.0),
             "temperature": (-1.0, 1.0),
@@ -189,6 +203,8 @@ class LookPreset:
             "golden_hour": self.golden_hour,
             "sunlight": self.sunlight,
             "glow": self.glow,
+            "monochrome": self.monochrome,
+            "bw_preset": self.bw_preset,
         }
 
 
@@ -323,6 +339,20 @@ _LOOKS: tuple[LookPreset, ...] = (
         foliage=0.14,
         golden_hour=0.06,
         glow=0.08,
+    ),
+    LookPreset(
+        name="mono",
+        display_name="黑白柔调",
+        description="经典黑白街头与建筑柔调：通过黑白通道混合（默认中性 / 支持暖度微偏）转为灰阶，配胶片柔调轻抬黑位、托阴影与柔和高光肩部，通透有层次而不死黑。",
+        filmic_strength=0.88,
+        filmic_black_lift=0.020,
+        filmic_shadow_lift=0.22,
+        filmic_highlight_rolloff=0.46,
+        filmic_contrast=0.12,
+        filmic_highlight_desaturation=0.0,
+        glow=0.035,
+        monochrome=True,
+        bw_preset="neutral",
     ),
 )
 

@@ -433,7 +433,13 @@ class Editor:
         """从原图重新渲染当前节点，返回新的只读图像。"""
         return Pipeline(self.nodes).render(self._original)
 
-    def export(self, path: str | os.PathLike[str], *, quality: int = 95) -> Path:
+    def export(
+        self,
+        path: str | os.PathLike[str],
+        *,
+        quality: int = 95,
+        bit_depth: int = 8,
+    ) -> Path:
         """渲染当前效果并导出为新文件。
 
         导出路径不能与原图相同；允许覆盖此前生成的导出文件。
@@ -441,6 +447,7 @@ class Editor:
         Args:
             path: 目标文件路径，后缀决定格式。
             quality: JPEG / WebP 质量（1-100）。
+            bit_depth: 导出位深，支持 8（默认）或 16（仅限 PNG / TIFF 无损导出）。
 
         Returns:
             实际写入的目标路径。
@@ -448,10 +455,10 @@ class Editor:
         Raises:
             SourceOverwriteError: 目标路径与原图相同。
             UnsupportedImageFormatError: 导出格式不受支持。
-            ImageSaveError: 写入或编码失败。
+            ImageSaveError: 写入或编码失败，或目标格式不支持 16 位导出。
         """
         rendered = self.render()
-        return save_image(rendered, path, quality=quality)
+        return save_image(rendered, path, quality=quality, bit_depth=bit_depth)
 
     def describe(self) -> dict[str, Any]:
         """返回当前编辑状态的摘要，便于 CLI、日志或后续 AI 工具读取。"""
