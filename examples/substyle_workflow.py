@@ -27,19 +27,24 @@ import json
 import sys
 
 from ai_photography import (
+    ALLOWED_BW_PRESETS,
     DEFAULT_MAX_SIDE,
     METRIC_INFO,
+    DirectoryMaskProvider,
+    Editor,
     ImageIOError,
     MaskError,
     MaskManager,
     StyleProfile,
     SubstyleError,
     analyze_style_profile,
+    apply_substyle,
     calibrate_substyle_directory,
     check_substyle,
     list_references,
     list_substyles,
     load_calibration,
+    load_image,
 )
 from ai_photography.substyles import ACCOUNT_TYPE_LABELS
 
@@ -89,8 +94,9 @@ def run_list(*, as_json: bool = False) -> int:
             "references": [entry.to_dict() for entry in list_references()],
             "substyles": [spec.to_dict() for spec in list_substyles()],
             "note": (
-                "参考库是视觉参考，不是参数标签；子风格当前只有参考 / 度量 / 校准约束，"
-                "没有执行配方或新效果；不训练模型、不抓取 / 转载作品。"
+                "参考库是视觉参考，不是参数标签；7 个子风格已提供确定性非生成式启发式配方（recipe_available），"
+                "真实参考集校准 JSON 仍需用户在本地参考图目录上运行 substyle calibrate 生成；"
+                "不训练模型、不抓取 / 转载作品。"
             ),
         }
         print(json.dumps(payload, ensure_ascii=False, allow_nan=False, indent=2))
@@ -103,13 +109,14 @@ def run_list(*, as_json: bool = False) -> int:
         for website in entry.website_urls:
             print(f"      Website: {website}")
     print("")
-    print("子风格 ID（当前状态均为 constraints_only：只有参考 + 度量 + 校准约束，无执行配方）：")
+    print("子风格 ID（已支持确定性非生成式配方 recipe_available；真实参考集校准需用户本地生成）：")
     for spec in list_substyles():
         refs = "、".join(spec.reference_ids)
         print(f"  - {spec.id}（{spec.display_name}）｜参考：{refs}｜{spec.implementation_status}")
     print("")
     print("下一步：")
     print("  python main.py substyle profile 图片.jpg [--mask 蒙版.png] [--json]")
+    print("  python main.py substyle apply mono_quiet 输入.jpg 输出.png [--mask 蒙版.png] [--bit-depth 16]")
     print("  python main.py substyle calibrate mono_quiet 本地参考图目录 --output 校准.json")
     print("  python main.py substyle check mono_quiet 校准.json 候选成片.jpg")
     print("注意：不训练模型；不抓取 / 不转载参考作品；参考图只从本地目录读取。")
@@ -190,6 +197,68 @@ def run_check(
     return 3
 
 
+def run_apply(
+    substyle_id: str,
+    image: str,
+    output: str,
+    *,
+    strength: float = 1.0,
+    monochrome: bool | None = None,
+    bw_filter: str | None = None,
+    mask: str | None = None,
+    provider_dir: str | None = None,
+    fallback_to_heuristic: bool = True,
+    replace_existing_style: bool = True,
+    calibration_path: str | None = None,
+    quality: int = 95,
+    bit_depth: int = 8,
+    as_json: bool = False,
+) -> int:
+    """用子风格驱动自动蒙版并应用非生成式配方，导出成片并可选执行校准检查。"""
+    source_image = load_image(image)
+    defined_mask = MaskManager.load(mask) if mask is not None else None
+    provider = DirectoryMaskProvider(provider_dir) if provider_dir is not None else None
+    editor = Editor(source_image)
+    plan, node_ids = apply_substyle(
+        editor,
+        substyle_id,
+        strength=strength,
+        provider=provider,
+        defined_region_mask=defined_mask,
+        monochrome=monochrome,
+        bw_filter=bw_filter,
+        fallback_to_heuristic=fallback_to_heuristic,
+        replace_existing_style=replace_existing_style,
+    )
+    written = editor.export(output, quality=quality, bit_depth=bit_depth)
+    check_payload: dict[str, object] | None = None
+    if calibration_path is not None:
+        calibration = load_calibration(calibration_path)
+        check_result = check_substyle(
+            substyle_id, calibration, editor.render(), defined_mask
+        )
+        check_payload = check_result.to_dict()
+
+    if as_json:
+        payload = {
+            "output": str(written),
+            "bit_depth": bit_depth,
+            "node_ids": list(node_ids),
+            "plan": plan.to_dict(),
+            "check": check_payload,
+        }
+        print(json.dumps(payload, ensure_ascii=False, allow_nan=False, indent=2))
+        return 0
+
+    print("\n".join(plan.describe_lines()))
+    print(f"已导出：{written}（{bit_depth} 位，{len(node_ids)} 个节点）")
+    if check_payload is not None:
+        print(
+            f"校准检查：{check_payload['status']}（偏离度 {check_payload['deviation_score']}）"
+        )
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     """构建本示例独立运行的参数解析器。"""
     parser = argparse.ArgumentParser(
@@ -221,6 +290,27 @@ def build_parser() -> argparse.ArgumentParser:
     check_parser.add_argument("image", help="候选成片路径")
     check_parser.add_argument("--mask", default=None, help="可选：应更清晰区域的蒙版")
     check_parser.add_argument("--json", action="store_true", help="输出 JSON")
+
+    apply_parser = subparsers.add_parser("apply", help="以子风格驱动自动蒙版并应用非生成式配方")
+    apply_parser.add_argument("substyle", help="子风格 ID")
+    apply_parser.add_argument("input", help="输入照片路径")
+    apply_parser.add_argument("output", help="输出成片路径")
+    apply_parser.add_argument("--strength", type=float, default=1.0, help="整体力度 [0, 1.5]，默认 1.0")
+    apply_parser.add_argument("--monochrome", action="store_true", help="强制黑白模式")
+    apply_parser.add_argument("--bw-filter", choices=ALLOWED_BW_PRESETS, default=None, help="可选黑白滤镜")
+    apply_parser.add_argument("--mask", default=None, help="可选：defined_region 蒙版")
+    apply_parser.add_argument("--provider-dir", default=None, help="可选：外部蒙版目录")
+    apply_parser.add_argument("--no-heuristic-fallback", action="store_true", help="禁用启发式回退")
+    apply_parser.add_argument(
+        "--replace-style",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="替换已有 style:* 风格基底节点（默认开启）",
+    )
+    apply_parser.add_argument("--calibration", default=None, help="可选：导出后检查的校准 JSON")
+    apply_parser.add_argument("--quality", type=int, default=95, help="JPEG / WebP 质量")
+    apply_parser.add_argument("--bit-depth", type=int, choices=(8, 16), default=8, help="导出位深")
+    apply_parser.add_argument("--json", action="store_true", help="输出 JSON")
     return parser
 
 
@@ -254,6 +344,23 @@ def main(argv: list[str] | None = None) -> int:
                 args.calibration,
                 args.image,
                 mask=args.mask,
+                as_json=args.json,
+            )
+        if args.command == "apply":
+            return run_apply(
+                args.substyle,
+                args.input,
+                args.output,
+                strength=args.strength,
+                monochrome=True if args.monochrome else None,
+                bw_filter=args.bw_filter,
+                mask=args.mask,
+                provider_dir=args.provider_dir,
+                fallback_to_heuristic=not args.no_heuristic_fallback,
+                replace_existing_style=args.replace_style,
+                calibration_path=args.calibration,
+                quality=args.quality,
+                bit_depth=args.bit_depth,
                 as_json=args.json,
             )
     except (SubstyleError, ImageIOError, MaskError, OSError, ValueError, TypeError) as exc:

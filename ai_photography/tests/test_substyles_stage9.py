@@ -179,7 +179,7 @@ class ReferenceLibraryTests(unittest.TestCase):
         )
         used_references = set()
         for spec in substyles.values():
-            self.assertEqual(spec.implementation_status, "constraints_only")
+            self.assertEqual(spec.implementation_status, "recipe_available")
             self.assertNotIn("rui", spec.id)
             self.assertNotIn("palha", spec.id)
             self.assertNotIn("leiter", spec.id)
@@ -193,7 +193,7 @@ class ReferenceLibraryTests(unittest.TestCase):
             for metric in spec.key_metrics:
                 self.assertIn(metric, METRIC_INFO)
             payload = spec.to_dict()
-            self.assertEqual(payload["implementation_status"], "constraints_only")
+            self.assertEqual(payload["implementation_status"], "recipe_available")
             self.assertEqual(len(payload["operation_logic"]), 4)
             json.dumps(payload, ensure_ascii=False, allow_nan=False)
         self.assertEqual(used_references, set(references))
@@ -744,7 +744,7 @@ class SubstyleCliTests(unittest.TestCase):
         self.assertEqual(code, 0, stderr)
         self.assertIn("mono_quiet", stdout)
         self.assertIn("saul_leiter_instagram", stdout)
-        self.assertIn("constraints_only", stdout)
+        self.assertIn("recipe_available", stdout)
         self.assertIn("https://www.instagram.com/rui_palha/", stdout)
 
         code, stdout, stderr = _run_cli(

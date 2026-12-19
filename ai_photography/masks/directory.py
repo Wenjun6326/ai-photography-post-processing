@@ -46,6 +46,7 @@ _DEFAULT_BASE_NAMES: dict[MaskSubject, str] = {
     MaskSubject.PERSON: "person",
     MaskSubject.BACKGROUND: "background",
     MaskSubject.SUBJECT: "subject",
+    MaskSubject.DEFINED_REGION: "defined_region",
 }
 _SUPPORTED_SUFFIXES: tuple[str, ...] = (
     ".png",

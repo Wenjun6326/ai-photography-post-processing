@@ -3,13 +3,13 @@
 > 活文档：记录项目进度、用户反馈、验收结果、待办与已知问题。接手前请同时读
 > [`HANDOFF.md`](HANDOFF.md)、[`CLAUDE.md`](CLAUDE.md)、[`README.md`](README.md)。
 >
-> 最近更新：2026-12-19（Asia/Shanghai，第十阶段完成时）。
-> 当前版本：`0.10.0`；测试：**319 个全部通过**；当前阶段：**第十阶段（高光余量与色彩 / RAW / 16-bit 底座 + 三大非生成式新原语 + `mono` 预设）已完成**。
+> 最近更新：2026-12-19（Asia/Shanghai，第十一阶段完成时）。
+> 当前版本：`0.11.0`；测试：**330 个全部通过**；当前阶段：**第十一阶段（抗压缩块清晰度 + 双层软 IQR 校准 + 子风格主导配方总控 + `TrainingSample 1.1` + Agent 闭环）已完成**。
 > 下一步执行计划见 [`NEXT_STEPS.md`](NEXT_STEPS.md)；交接优先读 [`HANDOFF.md`](HANDOFF.md) §0.1 与 §8。
 
 ## 1. 一句话状态
 
-在第九阶段“参考驱动的子风格与训练约束”之后，经工程与摄影后期深度复盘及用户拍板确认，**第十阶段（`0.10.0`）**完成了色彩与高光底座升级及三大非生成式核心原语：修复 `FilmicToneEffect` 对 `>1.0` 超白高光余量的提前截断，支持 **16 位 PNG/TIFF 无损导出**、**内嵌 Display P3 / Adobe RGB ICC 自动转 sRGB** 与 **`rawpy` 相机 RAW 直读**；实现 **`BlackAndWhiteMixAdjustment`（黑白通道混合器 + 光学滤镜预设）**、**`ClarityEffect`（严格仅正向保边微对比 + 暗部抑噪）** 与 **`SplitToneEffect`（OKLab 冷暖分离 + 高彩度保护）**；新增第 9 个风格预设 **`mono`（黑白柔调）**，支持彩色原片通过 `AutoMaskPlanner(monochrome=True)` 进入黑白局部规划；全部 19 种操作与 9 个预设已同步至 Agent 工具目录与 CLI。下一阶段（Stage 11）将推进双层 IQR 软校准、子风格主导配方总控与 `TrainingSample 1.1`。
+在第十阶段打好色彩 / RAW / 16-bit 与三大非生成式原语底座后，**第十一阶段（`0.11.0`）**完成了子风格主导工作流与训练数据 Schema 闭环：`StyleProfileAnalyzer` 升级为抗 8×8 JPEG 块伪影的中频带通清晰度；7 个子风格全部划分 `scene_admission_metrics`（场景准入）与 `adjustable_metrics`（后期可调目标），`substyle-calibration/1.1`（向后兼容 `1`）新增 `p10`/`p90`、双层 `TierSummary` 与连续 `deviation_score`；拆分 `AutoMaskPlanner.detect_regions` 并新增 `substyles/applier.py` 实现 7 个确定性非生成式子风格配方（通过 `AdjustmentNode.group` 与 `replace_existing_style=True` 替换旧基底防重复堆叠）；`TrainingSample` 升级至向后兼容 Schema `1.1`（`substyle_id`、`style_profile`、`comparison_group_id`、`candidate_rank`、蒙版角色与来源）并支持成对偏好对比组导出；`AgentToolbox` 补齐 5 个 Stage 8–11 工具（23 基础 + 7 可选），CLI 新增 `main.py substyle apply`。下一阶段（Stage 12）将推进归一化 `[0, 1]` 蒙版坐标、1024px 实时预览代理管线与本地零构建 Web 交互调色台。
 
 ## 2. 阶段进度
 
@@ -24,9 +24,9 @@
 | 第七阶段 | ✅ | 感知柔化：`FilmicToneEffect`、OKLab `VibranceAdjustment`、8 预设、调研 | `8e40258` + 文档 `c5be8e1` + 合并 `083a025` + 记录 `36b9a6f`；已推送 |
 | 第八阶段 | ✅ | 自动蒙版 + 局部规划（启发式 + 模型 / 外部蒙版）+ CLI + 示例 + 23 测试 + 交接 / 进度 | 一次提交 `ccce900`（`feat(stage-8): add auto masks, local planning, and handoff docs`）；已推送 `main` 与 `feat/stage-8-auto-masks` |
 | 第九阶段 | ✅ | 参考库 + 7 个子风格 ID + 四类操作逻辑 + 52 度量 + 本地参考集校准 / 候选检查 + CLI + 示例 + 15 测试 + 文档 | 提交 `974177e`（`feat(stage-9): add reference-driven substyles, style profiles, and calibration`）；已合入 `main` |
-| **第十阶段** | ✅ **本次** | **高光余量保留 + 16-bit PNG/TIFF 导出 + Display P3/AdobeRGB ICC 转 sRGB + `rawpy` RAW 直读 + `BlackAndWhiteMixAdjustment` + 正向 `ClarityEffect` + OKLab `SplitToneEffect` + 第 9 预设 `mono` + `AutoMaskPlanner(monochrome=True)` + 12 新测试（共 319）** | 分支 `feat/stage-10-primitives-and-color-io`；版本 `0.10.0` |
-| 第十一阶段 | ⏳ 下一阶段 | 抗 IG 8×8 块伪影清晰度、场景准入 vs 后期可调双层 IQR 软校准、子风格主导自动蒙版配方（替换基底不堆叠）、`TrainingSample 1.1`、Agent 工具补齐 | 见第 5 节 |
-| 第十二阶段 | ⏳ 规划中 | 归一化 `[0, 1]` 蒙版坐标、1024px 实时预览代理管线 + 节点缓存、本地零构建 Web 交互调色台（含多方案 A/B 对比打分导出） | 见第 5 节 |
+| 第十阶段 | ✅ | 高光余量保留 + 16-bit PNG/TIFF 导出 + Display P3/AdobeRGB ICC 转 sRGB + `rawpy` RAW 直读 + `BlackAndWhiteMixAdjustment` + 正向 `ClarityEffect` + OKLab `SplitToneEffect` + 第 9 预设 `mono` + `AutoMaskPlanner(monochrome=True)` + 12 新测试（共 319） | 分支 `feat/stage-10-primitives-and-color-io`；版本 `0.10.0` |
+| **第十一阶段** | ✅ **本次** | **抗 8×8 块伪影清晰度 + 场景准入/后期可调双层软 IQR 校准（`substyle-calibration/1.1` + `deviation_score`）+ `AutoMaskPlanner.detect_regions` + 7 个子风格主导非生成式配方（替换基底不堆叠）+ `TrainingSample 1.1` 成对偏好导出 + `AgentToolbox` 5 新工具 + `main.py substyle apply` + 11 新测试（共 330）** | 分支 `feat/stage-11-substyle-driver-and-schema`；版本 `0.11.0` |
+| 第十二阶段 | ⏳ 下一阶段 | 归一化 `[0, 1]` 蒙版坐标、1024px 实时预览代理管线 + 节点缓存、本地零构建 Web 交互调色台（含多方案 A/B 对比打分导出） | 见第 5 节 |
 
 ## 3. 第九阶段（参考驱动的子风格与训练约束）验收
 

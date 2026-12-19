@@ -4,7 +4,7 @@
 
 一个面向真实照片的非生成式、非破坏性 AI 摄影后期系统。它不是 AI 图片生成器：不做生成式重绘、不增删物体、不改变结构；原始图片始终只读，所有修改都是可撤销、可关闭、可重排的独立节点，并可通过蒙版限制作用范围。内容守卫在编辑入口拒绝结构性 / 生成式操作，审计日志记录每次操作的类型、参数与作用区域；工程可持久化到 SQLite 并完整恢复历史、蒙版、审计与导出记录；第五阶段提供**不接入 LLM 的 AI 工具调用接口**；第六阶段加入**大胆但仍写实的风格系统**：程序化阳光光晕、天空色调（配合天空蒙版）、植被增强，以及可调力度与个人偏好的风格预设；第七阶段根据用户反馈（“不够柔和、死黑太多、过于油腻”）与摄影 / 色彩感知调研，重做为**感知友好的柔和写实算法**：胶片柔调（抬黑位、托阴影、高光肩部、高光降彩度）+ OKLab 自然饱和度（低彩多提、高彩克制、保护暖色记忆色）+ 8 个重写预设（含新增的“胶片柔调”）；第八阶段回答“能不能根据照片自主使用蒙版”：实现**自动蒙版与局部规划**——无模型启发式（天空 / 植被 / 前景暗部）+ 可插拔模型 / 外部蒙版（`MaskProvider` / `DirectoryMaskProvider`）+ `AutoMaskPlanner` / `AutoEditPlan`，只对检测到的区域做非生成式局部调整，黑白照片保持中性黑白并只托举前景暗部；第九阶段按用户提供的摄影师 / 平台参考（Rui Palha、Dimpy Bhalotia、Saul Leiter、Dario Bonetto、Todd Hido、Lasse Erkola、Alex Webb / Rebecca Norris Webb）建立**参考驱动的子风格与训练约束层**：参考库 + 7 个操作逻辑子风格 ID + 影调 / 清晰度分配 / 冷暖面积 / 色相复杂度等 52 个可解释度量 + 本地参考集校准与候选检查；**当前只有参考、度量与约束，没有子风格执行配方 / 新效果 / 预设**，不下载或转载参考作品，也不训练模型。
 
-当前版本：`0.10.0`（**第十阶段已完成**：修复 `FilmicToneEffect` 高光余量提前截断；新增 16 位 PNG/TIFF 无损导出、内嵌 ICC Profile（Display P3 / Adobe RGB → sRGB）自动转换与 `rawpy` 相机 RAW 直读；新增三大非生成式原语——`BlackAndWhiteMixAdjustment` 黑白通道混合器、`ClarityEffect` 仅正向保边局部微对比、`SplitToneEffect` OKLab 冷暖分离色彩分级（含高彩度保护）；新增第 9 个风格预设 `mono`（黑白柔调）并支持 `AutoMaskPlanner(monochrome=True)` 将彩色原片转为黑白局部方案；19 种已登记操作全部接入 `AgentToolbox`；新增 12 个第十阶段测试，总测试 **319 个**；`HANDOFF.md` / `PROGRESS.md` / `NEXT_STEPS.md` 同步；**后续执行计划见 [NEXT_STEPS.md](NEXT_STEPS.md)**）。**仍不做生成式重绘、不凭空添加太阳实体或替换天空云层、不接入 LLM、不做审美学习 / 模型训练；没有内置语义分割模型、正式浏览器 / 桌面交互窗口或子风格一键配方**；参考图只在本地由使用者收集，训练由使用者在 Jetson 等设备上自行实施）。
+当前版本：`0.11.0`（**第十一阶段已完成**：升级 `StyleProfileAnalyzer` 清晰度为抗 8×8 JPEG 块伪影中频带通残差与相对蒙版比 `masked_in_out_ratio`；7 个子风格划分 `scene_admission_metrics` 与 `adjustable_metrics`，校准升级至向后兼容的 `substyle-calibration/1.1` 并输出双层 `TierSummary` 与连续 `deviation_score`；拆分 `AutoMaskPlanner.detect_regions` 并新增 `substyles/applier.py` 实现全部 7 个确定性非生成式子风格配方（`recipe_available`），切换风格时按 `AdjustmentNode.group` 替换旧基底防重复堆叠；升级 `TrainingSample` 至向后兼容 Schema `1.1` 并新增成对偏好对比组导出；`AgentToolbox` 补齐 5 个 Stage 8–11 工具（23 基础 + 7 可选），CLI 新增 `main.py substyle apply`；新增 11 个测试，总测试 **330 个**；`HANDOFF.md` / `PROGRESS.md` / `docs/substyles.md` 同步）。**仍不做生成式重绘、不凭空添加太阳实体或替换天空云层、不接入 LLM、不做审美学习 / 模型训练；没有内置语义分割模型或正式浏览器 / 桌面交互窗口（Stage 12 待实施）**；真实参考集校准 JSON 仍需用户在本地参考图目录上生成，训练由使用者在 Jetson 等设备上自行实施。
 
 ---
 
@@ -32,19 +32,19 @@
 | 导出保护 | 已实现 | 禁止覆盖原始图片路径（`SourceOverwriteError`）；允许覆盖自己之前的导出 |
 | 自动蒙版与局部规划（第八阶段） | 已实现 | `HeuristicMaskProvider`（无模型：天空 / 植被 / 前景暗部；黑白只用暗部前景）；`MaskProvider` + `DirectoryMaskProvider`（外部模型 / 手工蒙版）；`AutoMaskPlanner` 自动检测区域、按覆盖率阈值过滤，生成 `AutoEditPlan`（全局柔和基底 + 只对对应区域的局部节点）；`apply_auto_plan` 预检后写入历史 / 审计；黑白保持纯黑白；不替换天空 / 不增删内容 |
 | 自动主体识别 | 启发式 + 模型接口；**无内置语义分割模型** | `MaskSubject` + `MaskProvider` 协议；`HeuristicMaskProvider` 支持天空 / 植被 / 前景；`DirectoryMaskProvider` 读取外部模型 / 手工蒙版（`sky.png` / `plant.png` / `foreground.png` / `building.png` 等）；建筑 / 人物等语义类别需用户模型；未训练模型 / 权重不在仓库 |
-| 参考驱动的子风格与训练约束（第九阶段） | 已实现（参考 + 度量 + 校准；**无执行配方**） | 9 个参考来源（7 位摄影师 / 平台，含官方基金会 / 纪念页 / 联合账号 / 平台区分）；7 个子风格 ID（`mono_quiet`、`mono_light_street`、`color_reflective_layers`、`clarity_asymmetry`、`night_cold_warm`、`night_cyan_orange`、`complex_color_layers`）；每个含暗部过渡 / 清晰度分配 / 冷暖面积 / 色彩层次四类操作逻辑；`StyleProfile` 52 个可解释度量；本地参考集校准（`substyle-calibration/1` 观测包络）+ 候选检查（pass / fail / partial / unknown）；不改图、不训练、不下载作品；**没有子风格预设、clarity 效果或冷暖分区效果** |
+| 参考驱动的子风格与双层软校准（第九 / 十一阶段） | 已实现（7 配方 + 双层校准） | 9 个参考来源 + 7 个子风格 ID（均已具备确定性非生成式启发式配方 `recipe_available`，联动第十阶段原语与 `AutoMaskPlanner.detect_regions`，支持替换旧 `style:*` 基底防重复堆叠）；抗 8×8 JPEG 块伪影中频清晰度与 52 项度量；`substyle-calibration/1.1`（兼容 `1`）提供场景准入 vs 后期可调双层 `TierSummary`、分位数软区间与连续 `deviation_score`；真实参考集校准 JSON 仍需用户本地运行 `substyle calibrate` 生成 |
 | 内容守卫 | 已实现（策略层） | `ContentGuard` 在 Editor / ProjectManager 入口检查操作：默认允许全部已登记的非生成式调整 / 效果，拒绝未登记、结构性、生成式重绘操作；基于注册表与操作元数据，**不是像素级结构检测** |
 | 只追加审计日志 | 已实现 | 每次编辑（含被拒绝尝试）记录动作、节点、类型、显示名、类别、效果类别、参数、作用区域（整图 / 蒙版摘要）、允许状态、策略与原因；随工程持久化；**不是防篡改账本** |
 | SQLite 工程持久化 | 已实现 | `ProjectManager` + `ProjectDatabase`：项目创建 / 保存 / 加载 / 列表 / 删除；完整撤销重做历史、审计、原图副本、16 位蒙版文件、导出记录；加载时校验原图摘要、蒙版摘要、历史与审计结构 |
-| 工程 → 训练数据桥 | 已实现（只记录） | `ProjectManager.export_training_sample` 从工程加载编辑器并写入 `TrainingDataset`；训练本身不实现 |
-| AI 工具调用接口（不接 LLM） | 已实现 | `AgentToolbox` + `ToolRegistry`：18 个编辑器 / 风格 / 分析 / 历史 / 导出工具；配置可选 `ProjectManager` / `TrainingDataset` 后增加 6 个工程工具与 1 个训练样本记录工具（共 25 个）；不调用任何 LLM 或网络 |
+| 工程 → 训练数据桥 | 已实现（只记录） | `ProjectManager.export_training_sample` 与 `export_comparison_group` 支持 Schema `1.1` 与多候选成对偏好导出；训练本身不实现 |
+| AI 工具调用接口（不接 LLM） | 已实现 | `AgentToolbox` + `ToolRegistry`：**23 个**编辑器 / 风格 / 自动蒙版 / 子风格 / 分析 / 历史 / 导出工具；配置可选 `ProjectManager` / `TrainingDataset` 后增加 6 个工程工具与 1 个训练样本记录工具（共 **30 个**）；不调用任何 LLM 或网络 |
 | 工具参数校验与目录 | 已实现 | 自研无依赖 JSON Schema 子集校验器（object / array / string / number / integer / boolean / null、范围、枚举、必填、额外字段）；19 种操作的参数 schema / 范围 / 默认值目录、9 个风格预设目录与 5 种蒙版 JSON 描述 |
 | LLM 工具协议适配 | 已实现（接口层） | `openai_tools()` 输出 OpenAI / DeepSeek 兼容 `tools`；`parse_tool_calls()` 解析 `tool_calls` 载荷；`ToolResult.to_openai_tool_message()` 回填 `role="tool"` 消息；支持单个调用 / 消息字典 / 空列表 |
 | 工具错误与确认门控 | 已实现 | 结构化错误码（`tool_not_found` / `invalid_arguments` / `confirmation_required` / `content_policy_denied` / `execution_error` 等）；导出成片、导出工程、删除工程必须显式 `confirmed=True`；编辑仍经过 `ContentGuard` 与只追加审计 |
 | 工具发现命令 | 已实现 | `python main.py tools 输入照片`（文本摘要）/ `--format json`（中立 schema）/ `--format openai`（OpenAI-compatible tools JSON）；只读，不调用 LLM |
-| 未来模型训练预留 | 数据与接口已就绪，**不做训练** | 统一 `TrainingSample` 格式、`TrainingDataset` JSONL 记录器（原图 / 成片 / 节点（含新效果）/ 蒙版 / 分析快照 / 反馈）；`AnalysisProvider`、`MaskProvider`、`AdjustmentRecommender` 三类模型接口；训练好的天空 / 植被 / 建筑 / 前景分割模型实现 `MaskProvider` 或输出外部蒙版后，`AutoMaskPlanner` 会优先使用并自动规划局部效果；`DirectoryMaskProvider` 可零代码接入 |
-| CLI / 示例 | 已实现 | `python main.py edit` / `demo` / `analyze` / `tools` / `looks` / `style` / `auto` / `substyle`；八阶段示例脚本（含自动蒙版、参考库 / 风格度量 / 校准检查、工具调用模拟、风格预设与偏好、工程持久化与训练样本导出）；调研与前后对照见 `docs/research/perceptual-soft-looks.md`、`docs/auto-masks.md`、`docs/substyles.md`；合成演示图由程序绘制，并非 AI 生成或真实照片 |
-| 自动化测试 | 已实现 | **319 个** `unittest` 测试（含 23 个第八阶段测试、15 个第九阶段测试、12 个第十阶段测试）；无 pytest / 网络 / GPU 依赖 |
+| 未来模型训练预留 | Schema `1.1` 已就绪，**不做训练** | 统一 `TrainingSample` Schema `1.1`（向后兼容 `1.0`；含 `substyle_id`、`style_profile`、`comparison_group_id`、`candidate_rank` 及 `MaskAsset` 角色/来源）与 `TrainingDataset.add_comparison_group` 成对导出；`AnalysisProvider`、`MaskProvider`、`AdjustmentRecommender` 三类模型接口；训练脚本由用户在 Jetson 等设备自行实施 |
+| CLI / 示例 | 已实现 | `python main.py edit` / `demo` / `analyze` / `tools` / `looks` / `style` / `auto` / `substyle`（含 `substyle apply`）；各阶段示例脚本；调研与前后对照见 `docs/research/perceptual-soft-looks.md`、`docs/auto-masks.md`、`docs/substyles.md` |
+| 自动化测试 | 已实现 | **330 个** `unittest` 测试（含 23 个第八阶段、15 个第九阶段、12 个第十阶段、11 个第十一阶段测试）；无 pytest / 网络 / GPU 依赖 |
 | 运行依赖 | 保持精简 | `numpy`、`opencv-python-headless`、`rawpy`（用于相机 RAW 直读）；SQLite 使用 Python 标准库 `sqlite3` |
 
 ### 尚未实现（规划中，**没有**用空函数或假接口冒充）

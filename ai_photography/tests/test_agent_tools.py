@@ -695,6 +695,11 @@ class AgentToolboxTests(unittest.TestCase):
             "reset_editor",
             "undo",
             "redo",
+            "preview_auto_plan",
+            "apply_auto_plan",
+            "analyze_style_profile",
+            "check_substyle",
+            "apply_substyle",
             "export_image",
         )
         self.assertEqual(self.toolbox.tool_names(), expected)
@@ -716,6 +721,9 @@ class AgentToolboxTests(unittest.TestCase):
                 "list_operations",
                 "list_looks",
                 "analyze_image",
+                "preview_auto_plan",
+                "analyze_style_profile",
+                "check_substyle",
             },
         )
         confirmation = {

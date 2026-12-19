@@ -524,17 +524,14 @@ class ProjectManager:
         analysis: "ImageAnalysis | Mapping[str, Any] | None" = None,
         split: str = "unspecified",
         sample_id: str | None = None,
+        substyle_id: str | None = None,
+        style_profile: Mapping[str, Any] | Any = None,
+        include_style_profile: bool = False,
+        comparison_group_id: str | None = None,
+        candidate_rank: int | None = None,
+        mask_metadata: Mapping[str, tuple[str | None, str | None]] | None = None,
     ) -> TrainingSample:
-        """将工程当前状态导出为一条训练数据样本（只记录数据，不训练模型）。
-
-        该方法是工程存储到 `TrainingDataset` 的预留桥接：加载工程（含完整历史与
-        原图），再调用 ``dataset.add_sample``。训练脚本、模型与训练循环由使用者
-        自行实现；本仓库不包含训练代码。
-
-        Raises:
-            TypeError: dataset 类型不正确。
-            ProjectNotFoundError / ProjectDataError / ContentPolicyError / TrainingDataError 等。
-        """
+        """将工程当前状态导出为一条训练数据样本（支持 Schema 1.1 字段，只记录数据，不训练模型）。"""
         if not isinstance(dataset, TrainingDataset):
             raise TypeError("dataset 必须是 TrainingDataset。")
         editor = self.load_editor(project_id)
@@ -544,6 +541,40 @@ class ProjectManager:
             analysis=analysis,
             split=split,
             sample_id=sample_id,
+            substyle_id=substyle_id,
+            style_profile=style_profile,
+            include_style_profile=include_style_profile,
+            comparison_group_id=comparison_group_id,
+            candidate_rank=candidate_rank,
+            mask_metadata=mask_metadata,
+        )
+
+    def export_comparison_group(
+        self,
+        project_ids: Sequence[str],
+        dataset: TrainingDataset,
+        *,
+        ranks: Sequence[int] | None = None,
+        feedbacks: Sequence[Feedback | None] | None = None,
+        substyle_ids: Sequence[str | None] | None = None,
+        substyle_id: str | None = None,
+        split: str = "unspecified",
+        comparison_group_id: str | None = None,
+        include_style_profile: bool = True,
+    ) -> tuple[TrainingSample, ...]:
+        """将同一原图的多个工程导出为一个成对 / 排序对比组训练样本。"""
+        if not isinstance(dataset, TrainingDataset):
+            raise TypeError("dataset 必须是 TrainingDataset。")
+        editors = [self.load_editor(project_id) for project_id in project_ids]
+        return dataset.add_comparison_group(
+            editors,
+            ranks=ranks,
+            feedbacks=feedbacks,
+            substyle_ids=substyle_ids,
+            substyle_id=substyle_id,
+            split=split,
+            comparison_group_id=comparison_group_id,
+            include_style_profile=include_style_profile,
         )
 
     # ------------------------------------------------------------------
@@ -738,6 +769,7 @@ class ProjectManager:
                     "enabled": node.enabled,
                     "adjustment": adjustment_payload,
                     "mask": mask_payload,
+                    "group": node.group,
                 }
             )
         return serialized
@@ -829,10 +861,17 @@ class ProjectManager:
                     mask = Mask(weights=loaded_mask.weights, name=mask_name)
                 except MaskError as exc:
                     raise ProjectDataError(f"节点 {node_id} 的蒙版无法加载：{exc}") from exc
+            raw_group = raw_node.get("group")
+            if raw_group is not None and (not isinstance(raw_group, str) or not raw_group.strip()):
+                raise ProjectDataError(f"节点 {node_id} 的 group 必须是非空字符串或 None。")
             try:
                 nodes.append(
                     AdjustmentNode(
-                        id=node_id, adjustment=adjustment, enabled=enabled, mask=mask
+                        id=node_id,
+                        adjustment=adjustment,
+                        enabled=enabled,
+                        mask=mask,
+                        group=raw_group,
                     )
                 )
             except (TypeError, ValueError, MaskError) as exc:

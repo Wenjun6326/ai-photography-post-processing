@@ -45,7 +45,7 @@ import numpy as np
 from ..core.image import ImageData, load_image
 from ..masks.base import Mask
 from ..masks.mask_manager import MaskManager
-from .catalog import SubstyleSpec, get_substyle
+from .catalog import METRIC_ROLES, SubstyleSpec, get_substyle
 from .errors import CalibrationError, SubstyleError
 from .profile import (
     DEFAULT_MAX_SIDE,
@@ -56,10 +56,16 @@ from .profile import (
     StyleProfileAnalyzer,
 )
 
-CALIBRATION_SCHEMA_VERSION = "substyle-calibration/1"
+CALIBRATION_SCHEMA_VERSION = "substyle-calibration/1.1"
+SUPPORTED_CALIBRATION_SCHEMA_VERSIONS: tuple[str, ...] = (
+    "substyle-calibration/1",
+    CALIBRATION_SCHEMA_VERSION,
+)
+SOFT_STATUSES: tuple[str, ...] = ("core_iqr", "soft_band", "outside", "unknown")
 IMAGE_SUFFIXES = frozenset({".jpg", ".jpeg", ".png", ".tif", ".tiff", ".bmp", ".webp"})
 MASK_SUFFIXES: tuple[str, ...] = (".png", ".tif", ".tiff")
 _TOLERANCE = 1e-9
+_DEVIATION_SCALE_FLOOR = 1e-3
 
 
 def _current_version() -> str:
@@ -137,9 +143,11 @@ class MetricCalibration:
     maximum: float | None = None
     mean: float | None = None
     std: float | None = None
+    p10: float | None = None
     p25: float | None = None
     median: float | None = None
     p75: float | None = None
+    p90: float | None = None
     required_value: bool | None = None
     true_fraction: float | None = None
 
@@ -167,7 +175,7 @@ class MetricCalibration:
                 )
             object.__setattr__(self, "minimum", minimum)
             object.__setattr__(self, "maximum", maximum)
-            for name in ("mean", "std", "p25", "median", "p75"):
+            for name in ("mean", "std", "p10", "p25", "median", "p75", "p90"):
                 value = getattr(self, name)
                 if value is not None:
                     object.__setattr__(
@@ -180,7 +188,7 @@ class MetricCalibration:
         else:
             if any(
                 getattr(self, name) is not None
-                for name in ("minimum", "maximum", "mean", "std", "p25", "median", "p75")
+                for name in ("minimum", "maximum", "mean", "std", "p10", "p25", "median", "p75", "p90")
             ):
                 raise CalibrationError("布尔度量不能包含数值统计字段。")
             if self.required_value is not None:
@@ -209,9 +217,11 @@ class MetricCalibration:
                 "maximum": self.maximum,
                 "mean": self.mean,
                 "std": self.std,
+                "p10": self.p10,
                 "p25": self.p25,
                 "median": self.median,
                 "p75": self.p75,
+                "p90": self.p90,
             }
         return {
             "metric": self.metric,
@@ -246,9 +256,11 @@ class MetricCalibration:
                 maximum=data.get("maximum"),
                 mean=data.get("mean"),
                 std=data.get("std"),
+                p10=data.get("p10"),
                 p25=data.get("p25"),
                 median=data.get("median"),
                 p75=data.get("p75"),
+                p90=data.get("p90"),
             )
         return cls(
             metric=metric,
@@ -288,10 +300,10 @@ class SubstyleCalibration:
 
     def __post_init__(self) -> None:
         spec = get_substyle(self.substyle_id)
-        if self.schema_version != CALIBRATION_SCHEMA_VERSION:
+        if self.schema_version not in SUPPORTED_CALIBRATION_SCHEMA_VERSIONS:
             raise CalibrationError(
                 f"不支持的校准文件 schema_version {self.schema_version!r}；"
-                f"当前支持 {CALIBRATION_SCHEMA_VERSION!r}。"
+                f"当前支持 {SUPPORTED_CALIBRATION_SCHEMA_VERSIONS!r}。"
             )
         _require_nonempty_str(self.created_at, "SubstyleCalibration.created_at")
         _require_positive_int(self.source_count, "SubstyleCalibration.source_count")
@@ -388,10 +400,10 @@ class SubstyleCalibration:
         schema_version = _require_nonempty_str(
             data.get("schema_version"), "SubstyleCalibration.schema_version"
         )
-        if schema_version != CALIBRATION_SCHEMA_VERSION:
+        if schema_version not in SUPPORTED_CALIBRATION_SCHEMA_VERSIONS:
             raise CalibrationError(
                 f"不支持的校准文件 schema_version {schema_version!r}；"
-                f"当前支持 {CALIBRATION_SCHEMA_VERSION!r}。"
+                f"当前支持 {SUPPORTED_CALIBRATION_SCHEMA_VERSIONS!r}。"
             )
         substyle_id = _require_nonempty_str(data.get("substyle_id"), "SubstyleCalibration.substyle_id")
         try:
@@ -528,16 +540,23 @@ class SubstyleCalibration:
 
 @dataclass(frozen=True)
 class ConstraintResult:
-    """单个度量的检查结果。"""
+    """单个度量的检查结果（含所属层级、分位数软区间与连续偏离度得分）。"""
 
     metric: str
     kind: str
     observed: float | bool | None
-    status: str  # pass / fail / unknown
+    status: str
     minimum: float | None = None
     maximum: float | None = None
     required_value: bool | None = None
     reason: str = ""
+    role: str = "adjustable"
+    p10: float | None = None
+    p25: float | None = None
+    p75: float | None = None
+    p90: float | None = None
+    soft_status: str = "unknown"
+    deviation_score: float | None = None
 
     def __post_init__(self) -> None:
         if self.metric not in METRIC_INFO:
@@ -546,32 +565,121 @@ class ConstraintResult:
             raise CalibrationError(f"ConstraintResult.status 不合法：{self.status!r}。")
         if self.kind not in ("numeric", "bool"):
             raise CalibrationError(f"ConstraintResult.kind 不合法：{self.kind!r}。")
+        if self.role not in METRIC_ROLES:
+            raise CalibrationError(f"ConstraintResult.role 不合法：{self.role!r}。")
+        if self.soft_status not in SOFT_STATUSES:
+            raise CalibrationError(f"ConstraintResult.soft_status 不合法：{self.soft_status!r}。")
+        if self.deviation_score is not None:
+            score = _require_finite_float(self.deviation_score, "ConstraintResult.deviation_score")
+            if score < 0.0:
+                raise CalibrationError("ConstraintResult.deviation_score 不能为负数。")
+            object.__setattr__(self, "deviation_score", score)
 
     def to_dict(self) -> dict[str, Any]:
         """转换为可严格 JSON 序列化的字典。"""
         return {
             "metric": self.metric,
+            "role": self.role,
             "kind": self.kind,
             "observed": self.observed,
             "status": self.status,
+            "soft_status": self.soft_status,
+            "deviation_score": self.deviation_score,
             "minimum": self.minimum,
             "maximum": self.maximum,
+            "p10": self.p10,
+            "p25": self.p25,
+            "p75": self.p75,
+            "p90": self.p90,
             "required_value": self.required_value,
             "reason": self.reason,
         }
 
 
 @dataclass(frozen=True)
+class TierSummary:
+    """单层级指标（场景准入或后期可调目标）的聚合评估结果。"""
+
+    role: str
+    status: str
+    passed_count: int
+    failed_count: int
+    unknown_count: int
+    total_count: int
+    core_iqr_count: int
+    soft_band_count: int
+    outside_count: int
+    mean_deviation_score: float | None
+
+    def to_dict(self) -> dict[str, Any]:
+        """转换为可严格 JSON 序列化的字典。"""
+        return {
+            "role": self.role,
+            "status": self.status,
+            "counts": {
+                "pass": self.passed_count,
+                "fail": self.failed_count,
+                "unknown": self.unknown_count,
+                "total": self.total_count,
+            },
+            "soft_counts": {
+                "core_iqr": self.core_iqr_count,
+                "soft_band": self.soft_band_count,
+                "outside": self.outside_count,
+                "unknown": self.unknown_count,
+            },
+            "mean_deviation_score": self.mean_deviation_score,
+        }
+
+
+def _aggregate_status(passed: int, failed: int, unknown: int) -> str:
+    if failed > 0:
+        return "fail"
+    if unknown == 0 and passed > 0:
+        return "pass"
+    if passed == 0:
+        return "unknown"
+    return "partial"
+
+
+def _summarize_tier(role: str, results: Sequence[ConstraintResult]) -> TierSummary:
+    subset = [item for item in results if item.role == role]
+    passed = sum(1 for item in subset if item.status == "pass")
+    failed = sum(1 for item in subset if item.status == "fail")
+    unknown = sum(1 for item in subset if item.status == "unknown")
+    core_iqr = sum(1 for item in subset if item.soft_status == "core_iqr")
+    soft_band = sum(1 for item in subset if item.soft_status == "soft_band")
+    outside = sum(1 for item in subset if item.soft_status == "outside")
+    scores = [item.deviation_score for item in subset if item.deviation_score is not None]
+    mean_score = float(sum(scores) / len(scores)) if scores else None
+    return TierSummary(
+        role=role,
+        status=_aggregate_status(passed, failed, unknown),
+        passed_count=passed,
+        failed_count=failed,
+        unknown_count=unknown,
+        total_count=len(subset),
+        core_iqr_count=core_iqr,
+        soft_band_count=soft_band,
+        outside_count=outside,
+        mean_deviation_score=mean_score,
+    )
+
+
+@dataclass(frozen=True)
 class SubstyleCheck:
-    """候选成片相对于一个已校准子风格的检查结果。"""
+    """候选成片相对于一个已校准子风格的检查结果（含双层评估与连续偏离度得分）。"""
 
     substyle_id: str
-    status: str  # pass / fail / partial / unknown
+    status: str
     results: tuple[ConstraintResult, ...]
     profile: StyleProfile
     calibration_created_at: str
     calibration_source_count: int
     calibration_coverage: str
+    scene_admission: TierSummary | None = None
+    adjustable_targets: TierSummary | None = None
+    deviation_score: float | None = None
 
     def __post_init__(self) -> None:
         get_substyle(self.substyle_id)
@@ -583,6 +691,23 @@ class SubstyleCheck:
             not isinstance(item, ConstraintResult) for item in self.results
         ):
             raise CalibrationError("SubstyleCheck.results 必须是 ConstraintResult tuple。")
+        if self.scene_admission is None:
+            object.__setattr__(
+                self, "scene_admission", _summarize_tier("scene_admission", self.results)
+            )
+        if self.adjustable_targets is None:
+            object.__setattr__(
+                self, "adjustable_targets", _summarize_tier("adjustable", self.results)
+            )
+        if self.deviation_score is None:
+            scores = [
+                item.deviation_score for item in self.results if item.deviation_score is not None
+            ]
+            object.__setattr__(
+                self,
+                "deviation_score",
+                float(sum(scores) / len(scores)) if scores else None,
+            )
 
     @property
     def passed_count(self) -> int:
@@ -601,15 +726,22 @@ class SubstyleCheck:
 
     def to_dict(self) -> dict[str, Any]:
         """转换为可严格 JSON 序列化的字典。"""
+        assert self.scene_admission is not None
+        assert self.adjustable_targets is not None
         return {
             "substyle_id": self.substyle_id,
             "display_name": get_substyle(self.substyle_id).display_name,
             "status": self.status,
+            "deviation_score": self.deviation_score,
             "counts": {
                 "pass": self.passed_count,
                 "fail": self.failed_count,
                 "unknown": self.unknown_count,
                 "total": len(self.results),
+            },
+            "tiers": {
+                "scene_admission": self.scene_admission.to_dict(),
+                "adjustable_targets": self.adjustable_targets.to_dict(),
             },
             "calibration": {
                 "created_at": self.calibration_created_at,
@@ -626,23 +758,48 @@ class SubstyleCheck:
 
     def describe_lines(self) -> list[str]:
         """生成适合 CLI 文本输出的检查结果。"""
+        assert self.scene_admission is not None
+        assert self.adjustable_targets is not None
         labels = {
             "pass": "通过（全部关键度量落在参考观测包络内）",
             "fail": "未通过（至少一项超出参考观测包络）",
             "partial": "部分评估（存在未校准或无法计算的度量）",
             "unknown": "无法判断（没有可评估的约束）",
         }
+        deviation_text = (
+            f"{self.deviation_score:.3f}" if self.deviation_score is not None else "n/a"
+        )
+        scene_dev = (
+            f"{self.scene_admission.mean_deviation_score:.3f}"
+            if self.scene_admission.mean_deviation_score is not None
+            else "n/a"
+        )
+        adj_dev = (
+            f"{self.adjustable_targets.mean_deviation_score:.3f}"
+            if self.adjustable_targets.mean_deviation_score is not None
+            else "n/a"
+        )
         lines = [
             f"子风格：{self.substyle_id}（{get_substyle(self.substyle_id).display_name}）",
-            f"结果：{self.status} — {labels[self.status]}",
+            f"结果：{self.status} — {labels[self.status]}；连续偏离度 {deviation_text}",
             f"统计：通过 {self.passed_count} / 未通过 {self.failed_count} / "
             f"未知 {self.unknown_count}（共 {len(self.results)} 项）",
+            f"分层评估：场景准入 {self.scene_admission.status}（偏离度 {scene_dev}，"
+            f"{self.scene_admission.passed_count}/{self.scene_admission.total_count}）；"
+            f"后期可调 {self.adjustable_targets.status}（偏离度 {adj_dev}，"
+            f"{self.adjustable_targets.passed_count}/{self.adjustable_targets.total_count}）",
             f"校准来源：{self.calibration_source_count} 张参考图；覆盖率 {self.calibration_coverage}；"
             f"创建于 {self.calibration_created_at}",
         ]
         for item in self.results:
             info = METRIC_INFO[item.metric]
             symbol = {"pass": "✓", "fail": "✗", "unknown": "?"}[item.status]
+            role_tag = "准入" if item.role == "scene_admission" else "可调"
+            dev_tag = (
+                f"；偏离 {item.deviation_score:.3f} [{item.soft_status}]"
+                if item.deviation_score is not None
+                else ""
+            )
             if item.kind == "bool":
                 comparison = (
                     f"参考值 {item.required_value}"
@@ -650,13 +807,13 @@ class SubstyleCheck:
                     else "参考集不一致，未形成约束"
                 )
                 lines.append(
-                    f"  {symbol} {info.description}（{item.metric}）：观测 {item.observed}；"
-                    f"{comparison}" + (f"；{item.reason}" if item.reason else "")
+                    f"  {symbol} [{role_tag}] {info.description}（{item.metric}）：观测 {item.observed}；"
+                    f"{comparison}{dev_tag}" + (f"；{item.reason}" if item.reason else "")
                 )
             else:
                 if item.observed is None:
                     lines.append(
-                        f"  {symbol} {info.description}（{item.metric}）：无法计算"
+                        f"  {symbol} [{role_tag}] {info.description}（{item.metric}）：无法计算"
                         + (f"；{item.reason}" if item.reason else "")
                     )
                 else:
@@ -666,8 +823,8 @@ class SubstyleCheck:
                         else "（未校准）"
                     )
                     lines.append(
-                        f"  {symbol} {info.description}（{item.metric}）："
-                        f"观测 {float(item.observed):.6g}；参考范围 {bounds}"
+                        f"  {symbol} [{role_tag}] {info.description}（{item.metric}）："
+                        f"观测 {float(item.observed):.6g}；参考范围 {bounds}{dev_tag}"
                         + (f"；{item.reason}" if item.reason else "")
                     )
         lines.append(
@@ -760,14 +917,19 @@ def _coerce_mask(
 
 def _numeric_stats(values: Sequence[float]) -> dict[str, float]:
     array = np.asarray(values, dtype=np.float64)
+    p10, p25, median, p75, p90 = (
+        float(val) for val in np.percentile(array, [10.0, 25.0, 50.0, 75.0, 90.0])
+    )
     return {
         "minimum": float(array.min()),
         "maximum": float(array.max()),
         "mean": float(array.mean()),
         "std": float(array.std(ddof=0)),
-        "p25": float(np.percentile(array, 25.0)),
-        "median": float(np.percentile(array, 50.0)),
-        "p75": float(np.percentile(array, 75.0)),
+        "p10": p10,
+        "p25": p25,
+        "median": median,
+        "p75": p75,
+        "p90": p90,
     }
 
 
@@ -958,13 +1120,34 @@ def calibrate_substyle_directory(
     )
 
 
+def _evaluate_numeric_soft(
+    item: MetricCalibration, number: float
+) -> tuple[str, float]:
+    assert item.minimum is not None and item.maximum is not None
+    core_low = item.p25 if item.p25 is not None else item.minimum
+    core_high = item.p75 if item.p75 is not None else item.maximum
+    soft_low = item.p10 if item.p10 is not None else item.minimum
+    soft_high = item.p90 if item.p90 is not None else item.maximum
+    if core_low - _TOLERANCE <= number <= core_high + _TOLERANCE:
+        return "core_iqr", 0.0
+    distance = (core_low - number) if number < core_low else (number - core_high)
+    iqr = max(0.0, core_high - core_low)
+    soft_span = max(0.0, soft_high - soft_low)
+    env_span = max(0.0, item.maximum - item.minimum)
+    scale = max(iqr, soft_span * 0.5, env_span * 0.25, _DEVIATION_SCALE_FLOOR)
+    deviation = float(max(0.0, distance) / scale)
+    if soft_low - _TOLERANCE <= number <= soft_high + _TOLERANCE:
+        return "soft_band", deviation
+    return "outside", deviation
+
+
 def _evaluate_constraint(
     item: MetricCalibration,
     observed: float | bool | None,
+    *,
+    role: str,
 ) -> ConstraintResult:
-    info = METRIC_INFO[item.metric]
     if observed is None:
-        reason = "当前图像缺少该度量所需输入（例如蒙版）"
         return ConstraintResult(
             metric=item.metric,
             kind=item.kind,
@@ -972,8 +1155,15 @@ def _evaluate_constraint(
             status="unknown",
             minimum=item.minimum,
             maximum=item.maximum,
+            p10=item.p10,
+            p25=item.p25,
+            p75=item.p75,
+            p90=item.p90,
             required_value=item.required_value,
-            reason=reason,
+            reason="当前图像缺少该度量所需输入（例如蒙版）",
+            role=role,
+            soft_status="unknown",
+            deviation_score=None,
         )
     if item.kind == "bool":
         required = item.required_value
@@ -985,6 +1175,9 @@ def _evaluate_constraint(
                 status="unknown",
                 required_value=None,
                 reason="参考集中该布尔度量不一致，未形成约束",
+                role=role,
+                soft_status="unknown",
+                deviation_score=None,
             )
         if not isinstance(observed, bool):
             return ConstraintResult(
@@ -994,6 +1187,9 @@ def _evaluate_constraint(
                 status="unknown",
                 required_value=required,
                 reason="观测值不是布尔值",
+                role=role,
+                soft_status="unknown",
+                deviation_score=None,
             )
         passed = observed is required
         return ConstraintResult(
@@ -1003,6 +1199,9 @@ def _evaluate_constraint(
             status="pass" if passed else "fail",
             required_value=required,
             reason="" if passed else f"与参考值 {required} 不一致",
+            role=role,
+            soft_status="core_iqr" if passed else "outside",
+            deviation_score=0.0 if passed else 1.0,
         )
     if not isinstance(observed, (int, float)) or isinstance(observed, bool):
         return ConstraintResult(
@@ -1012,19 +1211,20 @@ def _evaluate_constraint(
             status="unknown",
             minimum=item.minimum,
             maximum=item.maximum,
+            p10=item.p10,
+            p25=item.p25,
+            p75=item.p75,
+            p90=item.p90,
             reason="观测值不是数值",
+            role=role,
+            soft_status="unknown",
+            deviation_score=None,
         )
     number = float(observed)
+    assert item.minimum is not None and item.maximum is not None
     minimum = item.minimum
     maximum = item.maximum
-    if minimum is None or maximum is None:  # pragma: no cover - 构造时已校验
-        return ConstraintResult(
-            metric=item.metric,
-            kind=item.kind,
-            observed=number,
-            status="unknown",
-            reason="校准缺少边界",
-        )
+    soft_status, deviation_score = _evaluate_numeric_soft(item, number)
     if number < minimum - _TOLERANCE:
         return ConstraintResult(
             metric=item.metric,
@@ -1033,7 +1233,14 @@ def _evaluate_constraint(
             status="fail",
             minimum=minimum,
             maximum=maximum,
+            p10=item.p10,
+            p25=item.p25,
+            p75=item.p75,
+            p90=item.p90,
             reason=f"低于参考最小值 {minimum:.6g}",
+            role=role,
+            soft_status=soft_status,
+            deviation_score=deviation_score,
         )
     if number > maximum + _TOLERANCE:
         return ConstraintResult(
@@ -1043,7 +1250,14 @@ def _evaluate_constraint(
             status="fail",
             minimum=minimum,
             maximum=maximum,
+            p10=item.p10,
+            p25=item.p25,
+            p75=item.p75,
+            p90=item.p90,
             reason=f"高于参考最大值 {maximum:.6g}",
+            role=role,
+            soft_status=soft_status,
+            deviation_score=deviation_score,
         )
     return ConstraintResult(
         metric=item.metric,
@@ -1052,6 +1266,13 @@ def _evaluate_constraint(
         status="pass",
         minimum=minimum,
         maximum=maximum,
+        p10=item.p10,
+        p25=item.p25,
+        p75=item.p75,
+        p90=item.p90,
+        role=role,
+        soft_status=soft_status,
+        deviation_score=deviation_score,
     )
 
 
@@ -1108,6 +1329,7 @@ def check_substyle(
     results: list[ConstraintResult] = []
     for metric in spec.key_metrics:
         info = METRIC_INFO[metric]
+        role = spec.metric_role(metric)
         observed = metrics[metric]
         calibrated_item = calibration.metrics.get(metric)
         if calibrated_item is None:
@@ -1118,22 +1340,18 @@ def check_substyle(
                     observed=observed,
                     status="unknown",
                     reason="该度量未在参考集中校准（参考集缺少蒙版或该度量不可用）",
+                    role=role,
+                    soft_status="unknown",
+                    deviation_score=None,
                 )
             )
             continue
-        results.append(_evaluate_constraint(calibrated_item, observed))
+        results.append(_evaluate_constraint(calibrated_item, observed, role=role))
 
     failed = sum(1 for item in results if item.status == "fail")
     unknown = sum(1 for item in results if item.status == "unknown")
     passed = sum(1 for item in results if item.status == "pass")
-    if failed > 0:
-        status = "fail"
-    elif unknown == 0:
-        status = "pass"
-    elif passed == 0:
-        status = "unknown"
-    else:
-        status = "partial"
+    status = _aggregate_status(passed, failed, unknown)
     return SubstyleCheck(
         substyle_id=spec.id,
         status=status,
@@ -1159,12 +1377,15 @@ def save_calibration(calibration: SubstyleCalibration, path: str | os.PathLike[s
 
 __all__ = [
     "CALIBRATION_SCHEMA_VERSION",
-    "ConstraintResult",
     "IMAGE_SUFFIXES",
     "MASK_SUFFIXES",
+    "SOFT_STATUSES",
+    "SUPPORTED_CALIBRATION_SCHEMA_VERSIONS",
+    "ConstraintResult",
     "MetricCalibration",
     "SubstyleCalibration",
     "SubstyleCheck",
+    "TierSummary",
     "calibrate_substyle",
     "calibrate_substyle_directory",
     "check_substyle",

@@ -41,6 +41,7 @@ class AdjustmentNode:
     adjustment: Adjustment
     enabled: bool = True
     mask: Mask | None = None
+    group: str | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.id, str) or not self.id.strip():
@@ -51,6 +52,8 @@ class AdjustmentNode:
             raise TypeError("enabled 必须是 bool。")
         if self.mask is not None and not isinstance(self.mask, Mask):
             raise TypeError("mask 必须是 Mask 或 None。")
+        if self.group is not None and (not isinstance(self.group, str) or not self.group.strip()):
+            raise ValueError("节点 group 必须是非空字符串或 None。")
 
 
 class Pipeline:

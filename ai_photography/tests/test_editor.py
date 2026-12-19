@@ -336,6 +336,7 @@ class EditorStateTests(unittest.TestCase):
                     "params": {"exposure_ev": 0.35},
                     "enabled": True,
                     "mask": None,
+                    "group": None,
                 },
                 {
                     "id": contrast_id,
@@ -344,6 +345,7 @@ class EditorStateTests(unittest.TestCase):
                     "params": {"amount": 0.12},
                     "enabled": False,
                     "mask": None,
+                    "group": None,
                 },
                 {
                     "id": saturation_id,
@@ -352,6 +354,7 @@ class EditorStateTests(unittest.TestCase):
                     "params": {"amount": 0.18},
                     "enabled": True,
                     "mask": None,
+                    "group": None,
                 },
             ],
         )

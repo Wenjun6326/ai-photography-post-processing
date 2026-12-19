@@ -41,6 +41,7 @@ class MaskSubject(str, Enum):
     FOREGROUND = "foreground"
     BACKGROUND = "background"
     SUBJECT = "subject"
+    DEFINED_REGION = "defined_region"
 
 
 @runtime_checkable
