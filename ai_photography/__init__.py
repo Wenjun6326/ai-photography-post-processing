@@ -1,6 +1,6 @@
 """AI Photography Post-Processing — 真实照片，真实后期。
 
-当前版本（第九阶段）提供真实可用的基础能力：
+当前版本（第十阶段）提供真实可用的基础能力：
 
 * 图片读取、格式转换、导出与原始图片保护；
 * 曝光、对比度、高光与阴影、白平衡（色温/色调）、饱和度、自然饱和度（OKLab）、
@@ -19,6 +19,10 @@
 * 第九阶段的参考驱动子风格工具：把参考来源整理为参考库 + 7 个子风格 ID + 操作
   逻辑，提供影调 / 清晰度分配 / 冷暖面积 / 色相复杂度等可解释度量，在本地参考图
   集上校准观测包络并检查候选成片；**当前只有参考与约束，没有执行配方 / 新效果**；
+* 第十阶段的非生成式原语：清晰度 / 局部微对比（`ClarityEffect`：sRGB 亮度上的
+  大半径局部对比，带 tanh 软限幅、影调保护与色域柔和压缩）与冷暖分离
+  （`SplitToneEffect`：OKLab 中按亮度权重给阴影 / 高光叠加色度，保持感知亮度、
+  保护近黑 / 近白 / 中间调）；两者均支持局部蒙版，不生成或重绘内容；
 * 不依赖大模型的基础图像分析与可插拔分析模型接口（AnalysisProvider）；
 * 内容守卫与只追加审计：默认允许已登记的非生成式调整 / 效果，拒绝结构性 /
   生成式操作，并记录每次操作的类型、参数、作用区域、允许状态；
@@ -118,12 +122,14 @@ from .analysis import (
 )
 from .effects import (
     AerialPerspectiveEffect,
+    ClarityEffect,
     FilmicToneEffect,
     FoliageEffect,
     GoldenHourEffect,
     MistEffect,
     SkyToneEffect,
     SoftGlowEffect,
+    SplitToneEffect,
     SunlightEffect,
     VisualEffect,
 )
@@ -236,7 +242,7 @@ from .agent import (
     validate_schema_definition,
 )
 
-__version__ = "0.9.0"
+__version__ = "0.10.0"
 
 __all__ = [
     "Adjustment",
@@ -258,6 +264,7 @@ __all__ = [
     "AutoPlanStep",
     "BasicStats",
     "BrushStroke",
+    "ClarityEffect",
     "ColorStats",
     "ContentGuard",
     "ContentPolicyError",
@@ -315,6 +322,7 @@ __all__ = [
     "SkyToneEffect",
     "SoftGlowEffect",
     "SourceOverwriteError",
+    "SplitToneEffect",
     "StorageError",
     "StylePreference",
     "SunlightEffect",

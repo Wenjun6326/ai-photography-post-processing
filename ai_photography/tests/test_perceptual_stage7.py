@@ -349,7 +349,7 @@ class AgentPerceptualToolTests(unittest.TestCase):
         types = {item["type"] for item in listed.result["operations"]}
         self.assertIn("filmic_tone", types)
         self.assertIn("vibrance", types)
-        self.assertEqual(len(types), 16)
+        self.assertEqual(len(types), 18)
 
         filmic = toolbox.execute(
             "add_adjustment",

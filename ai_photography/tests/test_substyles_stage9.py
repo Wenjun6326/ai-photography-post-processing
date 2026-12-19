@@ -246,6 +246,42 @@ class ReferenceLibraryTests(unittest.TestCase):
         with self.assertRaises(SubstyleError):
             replace(entry, cautions=("",))
 
+    def test_catalog_and_references_do_not_claim_stage10_primitives_missing(self) -> None:
+        """Stage 10 原语已实现，子风格/参考文字不得再声称仓库没有 clarity / split-tone 效果。"""
+        forbidden = (
+            "没有专用 clarity",
+            "没有专用 clarity 效果",
+            "尚无专用 clarity",
+            "无专用 clarity",
+            "没有 clarity 效果",
+            "没有 split-tone 效果",
+            "没有冷暖分区",
+            "当前仓库没有专用 clarity",
+        )
+        for spec in list_substyles():
+            self.assertEqual(spec.implementation_status, "constraints_only")
+            payload = spec.to_dict()
+            text = json.dumps(payload, ensure_ascii=False)
+            for phrase in forbidden:
+                self.assertNotIn(phrase, text, msg=f"{spec.id} 仍含过时表述：{phrase}")
+            clarity_guidance = next(
+                item.guidance
+                for item in spec.operation_logic
+                if item.dimension == "clarity_allocation"
+            )
+            if spec.id == "color_reflective_layers":
+                self.assertIn("ClarityEffect", clarity_guidance)
+                self.assertIn("constraints_only", clarity_guidance)
+            if spec.id == "clarity_asymmetry":
+                self.assertIn("ClarityEffect", clarity_guidance)
+                self.assertIn("defined_region", clarity_guidance)
+        for entry in list_references():
+            cautions_text = "\n".join(entry.cautions)
+            for phrase in forbidden:
+                self.assertNotIn(phrase, cautions_text, msg=f"{entry.id} 仍含过时表述：{phrase}")
+            if entry.id == "dario_bonetto":
+                self.assertIn("ClarityEffect", cautions_text)
+
 
 class StyleProfileTests(unittest.TestCase):
     def test_tone_transition_and_monochrome_metrics(self) -> None:

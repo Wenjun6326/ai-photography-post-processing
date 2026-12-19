@@ -1,443 +1,146 @@
-# 交接文档（HANDOFF）
+# 交接文档（HANDOFF）——Stage 10 原语 + Stage 11 Studio 硬化（工作区完成，均待提交）
 
-> 面向接手的编码代理 / 开发者（Codex、Grok Bot 或其他）。先读本文件，再读
-> [`NEXT_STEPS.md`](NEXT_STEPS.md)（**后续执行计划，先做哪一步看它**）、
-> [`CLAUDE.md`](CLAUDE.md)、[`README.md`](README.md)、[`PROGRESS.md`](PROGRESS.md)、
-> [`docs/auto-masks.md`](docs/auto-masks.md) 与 [`docs/substyles.md`](docs/substyles.md)。
->
-> 交接时间：2026-12-19（Asia/Shanghai）。当前阶段：**第九阶段（参考驱动的子风格与训练约束）已完成**；
-> 后续执行计划见 [`NEXT_STEPS.md`](NEXT_STEPS.md)。
-> 仓库：<https://github.com/Wenjun6326/ai-photography-post-processing>（公开）；默认分支 `main`。
-> 第九阶段基线提交：`974177e`；后续 docs 提交会更新 `main`，以 `git log` 为准。
+> 面向接手的编码代理 / 开发者（Codex、Grok Bot 或其他）。**更新于 2026-12-19（终审 / 文档一致性 run 后）**：
+> - **Stage 10 原语**（`ClarityEffect` 含扩展高光连续性修复 + `SplitToneEffect` + 导出 / catalog / 测试 / 文档 / 真实照片验证）与 **Stage 11 本地浏览器调色台硬化**（预览 / 导出分离、并发 429、文件头尺寸检查、Host + Origin、契约字段、安全测试、`docs/studio.md`、12MP 基准、无头 Chrome smoke）**均已在当前工作区完成，尚未 commit / push / 合入**；
+> - 版本**未 bump（仍 0.10.0）**；按拆分建议 Stage 11 单独交付 `0.11.0`；Stage 11 起编号仍为提议，待用户确认；
+> - 当前工作区全套测试 **414 tests OK**（原语及前序 382 + Studio 功能 18 + Studio 安全 / 资源 13 + 子风格文档文字回归 1）；`node --check ai_photography/studio/static/app.js` 通过；无头 Chrome smoke 20 项通过（本地 `build/`，不入库）；
+> - **工作规则提醒**：不要丢弃工作区改动（禁止 `git reset` / `checkout -- .` / `clean` / `stash`）；不要 commit / push / 切分支（本 run 明确不做）；不要改 `effects/clarity.py` / `effects/split_tone.py` 行为或默认值；不要把未提交的 Studio 描述为已发布；不要提交用户照片、`build/`、`__pycache__`；文档中不要写入本机专用路径。
 
-## 0. 接手先做这三件事
+## 0. 一分钟看懂现状
 
-```powershell
-# 工作目录（Windows 环境；Python 3.13.3 在 A:\py\python.exe，PATH 中可用 python）
-cd D:\WriteCould
+- **Stage 10 原语（工作区完成，待提交）**：
+  - `ClarityEffect`（`ai_photography/effects/clarity.py`，21 个实现 + 6 个对抗测试）与 `SplitToneEffect`（`ai_photography/effects/split_tone.py`，19 个实现 + 29 个对抗测试）；本轮未改两效果行为 / 默认值；
+  - 已导出到根包 / `ai_photography.effects`，已加入 Agent catalog（**18 种操作 / 10 个效果**）；根 `__version__ == "0.10.0"`；
+  - `docs/primitives.md` / `docs/primitives-validation.md`；`substyles/catalog.py` / `references.py` 清理过时“没有 clarity”文字，**全部子风格保持 `constraints_only`**；
+  - 终审修复：`color_reflective_layers` clarity 文案残留“当前没有专用 clarity 效果”已改为原语已实现但仍 `constraints_only`（新增 `test_substyles_stage9.py` 文字回归测试，子风格测试 15 → 16）。
+- **Stage 11 Studio 硬化（工作区完成，未提交 / 未交付）**：
+  - `ai_photography/studio/`：`image_probe.py`（PNG / JPEG / WebP / BMP / TIFF 文件头尺寸探测）、`engine.py`（预览降分辨率近似 / 导出完整分辨率、`result_profile_scope="preview"`、自动方案完整原图规划一次并缓存、`scale_auto_plan`、严格字段 / 重复 JSON 键、`auto_plan` 新字段、黑白 + split_tone 非阻塞 warning、`build_meta` 新 limits / notes / `auto_mask_provider="heuristic"`）、`server.py`（全局信号量 + 每会话非阻塞 429 busy、解码前尺寸检查与 413、会话不长期存 `ImageData`、会话 / 临时字节预算驱逐、Host + Origin / Sec-Fetch-Site、无 CORS / OPTIONS 405 / CSP / XFO / CORP、断开取消钩子、错误日志只记类型、静态 503 去路径）、`static/app.js` / `index.html`（预览单飞 / 最新待发 / 导出暂停并补渲染 / 429 提示 / 限制文案）、`__init__.py`；
+  - `main.py`：仅 studio docstring / `--port 0` 帮助与 studio 接线；
+  - 测试：`test_studio_stage10.py` 12 → 18；`test_studio_security_stage10.py` 12（新建）→ 13（终审新增取消检查测试）；终审在 `test_studio_security_stage10.py` 补 Host 首页 token 保护与文档本机路径静态检查；
+  - 文档：`docs/studio.md`（启动 / 功能 / API / 安全 / 错误码 / 性能 / 限制 / 测试），已移除本机专用路径；
+  - 终审修复：`studio/engine.py::render_session` 在 `encode_preview` 之后、`result_profile` 计算之前补 `_check_cancel(should_cancel)`（独立取消检查测试锁定）；
+  - 本地证据（`build/`，不提交）：`build/team_reports/studio-hardening.md`、`build/team_reports/studio-ui-smoke.log`、`build/studio_bench/perf_stage11.*`、`build/studio_bench/perf_final_review.out.txt` / `perf_final_review_photo_12mp_upscaled_real.json` / `perf_final_review_photo_12mp_arch_upscaled.json`、`build/team_reports/final-review.md`。
+- **已同步的根文档**：`README.md`、`CLAUDE.md`、`PROGRESS.md`、`NEXT_STEPS.md`、`HANDOFF.md`（本文件）、`docs/studio.md`、`docs/primitives.md`、`docs/substyles.md`、`docs/auto-masks.md` 均描述 Stage 10 + Stage 11 工作区完成、未提交、414 测试、版本 0.10.0、Studio 限制（仅本机 loopback、CPU 导出可能数秒至数十秒、预览降分辨率近似、自动蒙版启发式、无配方 / 校准 / `mono` / Agent）与全部子风格 `constraints_only`。
+
+## 1. 验证结果（终审独立复测）
+
+- 全套：`python -m unittest discover -s ai_photography/tests -t .` → **Ran 414 tests … OK**（约 4 秒）。
+- `node --check ai_photography/studio/static/app.js` → 通过。
+- 无头 Chrome smoke（上一轮，本地 `build/team_reports/studio-ui-smoke.log`）：20 项检查通过；终审未重跑浏览器 smoke。
+- Stage 11 P0 / B1–B5 独立核对：预览 / 导出分离、自动方案一次规划与一致摘要、并发 429、客户端取消、文件头尺寸检查 + 五格式解压炸弹、会话 / 临时预算驱逐、Host / Origin / Sec-Fetch-Site、OPTIONS / CORS / CSP / XFO / CORP、契约 11 项、错误码映射、`docs/studio.md` / `meta.notes` / 前端文案、黑白 + split_tone warning **均已实现并有真实断言测试**；测试未发现被削弱（原有阶段测试计数断言只做最小同步，新文件为新增测试）。
+- 12MP 基准（`build/studio_bench/photo_12mp.jpg`，本容器 Linux CPU）：
+  - 上传 0.69 s；预览 natural / combo / auto+clarity+split = 0.78 / 1.04 / 1.36 s；导出 = 7.51 / 11.14 / 12.96 s；
+  - 与旧开发机预审记录的约 58 s 完整渲染 / 6 s 预览相比明显更快（硬件 / 平台不同），但与上一轮记录（预览 0.76–1.46 s / 导出 7.28–13.17 s）一致；低功耗 / Windows 机器仍可能数十秒，不写单元测试时间断言；
+  - 放大真实照片复测（`build/` 不入库）：4000×3000 花照（由真实花照放大）上传 0.73 s、预览 0.76 / 1.07 / 1.51 s、导出 7.06 / 11.35 / 12.93 s；3000×4000 黑白建筑（由真实建筑照放大）上传 0.41 s、预览 0.73 / 1.09 / 0.90 s、导出 7.50 / 11.51 / 8.14 s。
+
+## 2. 当前工作区改动文件（全部未提交）
+
+### 2.1 Stage 10 原语相关
+
+| 文件 | 状态 / 说明 |
+| --- | --- |
+| `ai_photography/__init__.py` | 版本 `0.10.0`；导出 `ClarityEffect` / `SplitToneEffect`；docstring 加 Stage 10 原语（本轮未改） |
+| `ai_photography/effects/__init__.py` | 导出两个新效果（本轮未改） |
+| `ai_photography/effects/clarity.py` | 新建：`ClarityEffect`（**行为 / 默认值未改**） |
+| `ai_photography/effects/split_tone.py` | 新建：`SplitToneEffect`（**行为 / 默认值未改**） |
+| `ai_photography/agent/catalog.py` | `clarity` / `split_tone` 参数 schema（本轮未改） |
+| `ai_photography/substyles/catalog.py` | Stage 10 过时文字更新；**终审修复 `color_reflective_layers` 残留“当前没有专用 clarity 效果”**；全部仍 `constraints_only` |
+| `ai_photography/substyles/references.py` | 过时 clarity cautions 文字修正；不改变状态 / 逻辑 |
+| `ai_photography/tests/test_adjustments.py` | `available_adjustments()` 16 → 18 |
+| `ai_photography/tests/test_agent_tools.py` | catalog / list_operations 16 → 18 等 |
+| `ai_photography/tests/test_effects.py` | `available_effects()` 8 → 10 |
+| `ai_photography/tests/test_perceptual_stage7.py` | `len(types)` 16 → 18 |
+| `ai_photography/tests/test_clarity_stage10.py` / `test_clarity_adversarial_stage10.py` | 新建：21 + 6 测试 |
+| `ai_photography/tests/test_split_tone_stage10.py` / `test_split_tone_adversarial_stage10.py` | 新建：19 + 29 测试 |
+| `ai_photography/tests/test_substyles_stage9.py` | 原 15 个；**终审新增 1 个文字回归**（原语已实现后 catalog / references 不残留“没有 clarity / split-tone”旧句）→ 16 |
+| `docs/primitives.md` / `docs/primitives-validation.md` | 新建原语文档与验证；`docs/primitives.md` 顶部 Studio 状态已同步为 Stage 11 工作区硬化未提交 |
+| `docs/substyles.md` | 原语与约束关系、计数与 Stage 11 工作区限制同步；全部仍 `constraints_only` |
+| `docs/auto-masks.md` | 自动蒙版与 Stage 11 工作区 Studio 的关系 / 后续体验增强说明同步 |
+
+### 2.2 Stage 11 Studio 相关（不随 Stage 10 提交）
+
+| 路径 | 状态 / 说明 |
+| --- | --- |
+| `ai_photography/studio/image_probe.py` | **新建**：PNG IHDR / JPEG SOF / WebP VP8X·VP8·VP8L / BMP / TIFF 文件头尺寸解析 |
+| `ai_photography/studio/engine.py` | **修改**：预览 / 导出分离、`result_profile_scope="preview"`、`scale_auto_plan`、严格字段 / 重复键、auto_plan 新字段、黑白 + split_tone warning、`build_meta` limits / notes / features、**终审补 encode 后 / profile 前 `_check_cancel`** |
+| `ai_photography/studio/server.py` | **修改**：并发上限 + 429 busy、文件头尺寸检查 + 413、会话不长期存 `ImageData`、会话 / 临时预算驱逐、Host + Origin / Sec-Fetch-Site、OPTIONS 405 无 CORS、CSP / XFO / CORP、取消钩子、日志 / 错误清理、安全头 |
+| `ai_photography/studio/static/app.js` / `index.html` | 预览单飞 / 最新待发 / 导出暂停并补渲染 / 429 提示 / 限制与否定句文案 |
+| `ai_photography/studio/static/style.css` | 沿用 MVP（未改） |
+| `ai_photography/studio/__init__.py` | docstring 更新为 Stage 11 硬化 |
+| `main.py` | 仅 studio docstring / `--port` 帮助 / studio parser + handler |
+| `ai_photography/tests/test_studio_stage10.py` | 12 → **18** 个功能 / 契约 / 预览导出 / 自动方案缓存 / CLI 测试 |
+| `ai_photography/tests/test_studio_security_stage10.py` | **新建 → 13 个**安全 / 资源 / 并发 / 取消测试（12 个原有 + 终审取消检查 1 个；另在 Host 测试补首页 token 保护、静态测试补文档本机路径断言） |
+| `docs/studio.md` | **新建**：启动 / 功能 / API / 安全 / 错误码 / 性能 / 限制 / 测试；已去除本机路径 |
+
+### 2.3 根文档（同时描述 Stage 10 与 Stage 11 工作区状态）
+
+`README.md`、`CLAUDE.md`、`PROGRESS.md`、`NEXT_STEPS.md`、`HANDOFF.md`：均同步为 Stage 10 + Stage 11 工作区完成、未提交、414 测试、版本 0.10.0、Studio 限制与子风格 `constraints_only`；已清除本机专用路径。
+
+## 3. 建议提交拆分（另一次流程执行）
+
+> 当前工作区把 Stage 10 与 Stage 11 改动放在一起，**尚未 commit**；用户确认拆分后按下面边界分两次提交（不要混在一起）：
+
+1. **Stage 10 提交（版本 0.10.0，原语）**：
+   - 代码：`ai_photography/__init__.py`、`ai_photography/effects/__init__.py`、`ai_photography/effects/clarity.py`、`ai_photography/effects/split_tone.py`、`ai_photography/agent/catalog.py`、`ai_photography/substyles/catalog.py`、`ai_photography/substyles/references.py`；
+   - 测试：`test_adjustments.py`、`test_agent_tools.py`、`test_effects.py`、`test_perceptual_stage7.py`、`test_clarity_stage10.py`、`test_clarity_adversarial_stage10.py`、`test_split_tone_stage10.py`、`test_split_tone_adversarial_stage10.py`、`test_substyles_stage9.py`（新增文字回归可归 Stage 10；若按严格边界也可放 Stage 11 文字修复提交）；
+   - 文档：`docs/primitives.md`（顶部 Studio 状态段落可留 Stage 11 提交时更新）、`docs/primitives-validation.md`、`docs/substyles.md`、`docs/auto-masks.md` 的 Stage 10 相关部分、根文档 Stage 10 部分；
+   - **排除**：`ai_photography/studio/**`、`main.py` studio 接线、`test_studio_stage10.py`、`test_studio_security_stage10.py`、`docs/studio.md`、根文档 Stage 11 状态 / 限制段落。
+2. **Stage 11 提交（建议版本 0.11.0，Studio 硬化；需用户确认编号与范围）**：
+   - 代码：`ai_photography/studio/**`、`main.py`（仅 studio 接线）；
+   - 测试：`test_studio_stage10.py`、`test_studio_security_stage10.py`；
+   - 文档：`docs/studio.md`、根文档 Stage 11 状态 / 限制 / 路线图更新、`docs/primitives.md` / `docs/substyles.md` / `docs/auto-masks.md` 的 Stage 11 相关状态行（如在 Stage 10 提交时尚未更新）。
+3. 两阶段提交后仍不包含 `build/`、用户照片 / 参考作品、`__pycache__`；不要推送 `--force` 到 `main`。
+
+## 4. 仍开放 / 未做事项
+
+- **未 commit / push**：按本 run 规则所有改动留在工作区；需后续按用户指示拆分提交。
+- **Stage 11 评审 / 范围确认**：建议 `0.11.0`，Stage 11 起编号仍提议待确认。
+- **Studio 已知限制**：仅本机单用户 loopback（无 TLS / 多用户 / 公网）；CPU 完整分辨率导出同步等待、可能数秒至数十秒，无后台进度 / 取消 UI（断开连接只在重操作间尽早停止）；页面预览是降分辨率近似；自动蒙版仅启发式（无真实分割模型，建筑 / 人物不猜）；无蒙版叠加预览 / 节点启停 / 撤销重做 UI；极大图（接近 64MP 上限）仍有较高瞬时内存；自动方案缓存蒙版内存未单独计数；不存在子风格配方 / 真实参考集校准 / `mono` 预设 / Agent 工具。
+- **用户决策项**：Stage 11 起拆分编号 / 交付范围 / 是否 `0.11.0`；是否接受同步导出等待 / 是否需要异步导出进度；split-tone 默认色域边界与黑白 + split-tone 仅 warning；本地参考集；`mono` 预设；是否保留 / 如何拆分提交当前工作区。
+- **Stage 10 已知边界**（未改，仅文档化）：Clarity 大 sigma 降采样低通近似、无降噪 / coring、高饱和高光裁切比例略升；Split-tone 默认 tint 推高暗冷 `R=0`、降低暖高光彩度、暖暗部可能绿灰 / 橄榄、`balance` 振幅副作用、近白保护较宽、**单色图会被染色**；不是超分 / 恢复失焦 / 背景虚化 / 夜景 / 光源生成。
+
+## 5. 关键命令 / 文件速查
+
+```bash
+# 状态 / 测试（当前工作区 414 OK）
 git status --short --branch
-git log --oneline --decorate -8
+git diff --stat
+python -m unittest discover -s ai_photography/tests -t .
+python -m unittest ai_photography.tests.test_clarity_stage10 -v                 # 21
+python -m unittest ai_photography.tests.test_clarity_adversarial_stage10 -v     # 6
+python -m unittest ai_photography.tests.test_split_tone_stage10 -v              # 19
+python -m unittest ai_photography.tests.test_split_tone_adversarial_stage10 -v  # 29
+python -m unittest ai_photography.tests.test_studio_stage10 -v                  # 18
+python -m unittest ai_photography.tests.test_studio_security_stage10 -v         # 13
+python -m unittest ai_photography.tests.test_substyles_stage9 -v               # 16
+node --check ai_photography/studio/static/app.js
 
-# 跑全套测试（当前应为 307 个通过，约 6 秒）
-python -m unittest discover -s ai_photography/tests -t . -v
+# 本地基准 / smoke（输出在 build/，不提交）
+python build/team/studio_perf_stage11.py
+python build/team/validation/stage10_validation.py
+python build/team/validation/probe2.py
+# 页面 smoke（需要本机 Chrome；上一轮日志 build/team_reports/studio-ui-smoke.log）
+node build/team/studio_ui_smoke.mjs
+
+# 本地 Studio（仅本机调试；未提交 / 未交付）
+python main.py studio --port 8765 --open
+python main.py studio --port 0
 ```
 
-- 当前预期：`main` 工作区干净，测试 **307 个全过**，版本 `0.9.0`。
-- 第九阶段已完成并合入 `main`；提交标题形如 `feat(stage-9): ...`，具体哈希用
-  `git log -3 --oneline` 查看（不要把哈希写死在文档里，避免 docs 提交后过期）。
-- 第八阶段曾按用户“做好提交一次”要求只做一次提交（`ccce900`）；第九阶段恢复为
-  实现 + 测试 + 文档同一次阶段提交，后续是否拆分以用户最新指示为准。
-- 开始改动前先确认 `git status` 干净；不要 force push `main`。
-
-### 0.1 接下来做什么（先看这里）
-
-**完整执行计划、参数建议、验收标准与默认决策见 [`NEXT_STEPS.md`](NEXT_STEPS.md)。**
-摘要如下（默认顺序；用户明确改优先级时以用户为准）：
-
-1. **立即开始：Stage 10 / WP1 —— 两个非生成式原语**（不需要用户参考集）：
-   - `ClarityEffect`（清晰度 / 局部微对比分配；支持蒙版；严控光晕 / 裁切 / 噪点）；
-   - `SplitToneEffect`（暖高光 / 冷阴影色彩分级；保持亮度；不生成光源 / 内容）；
-   - 完成注册、Agent catalog、测试、真实照片 sanity、README / CLAUDE / docs；
-     **不做**子风格预设 / 配方、不改 `constraints_only`、不做训练 / UI；
-   - 分支建议 `feat/stage-10-primitives`，版本建议 `0.10.0`。
-2. **并行（用户做）：WP0 参考集** —— 每目标子风格 8–20 张本地参考图；多场景、按变体
-   分组；`clarity_asymmetry` 准备“应更清晰区域”蒙版；放 `build/references/`，**不入库**。
-3. **参考集到位后：Stage 11 / WP2 —— 校准 + 子风格配方**：
-   - `substyle calibrate` → 看 P25–P75 / std / 布尔一致性 / 缺失蒙版 / 失败案例；
-   - 在 `substyles/recipes.py`（或等价模块）实现 `apply_substyle`：普通节点 + 蒙版 +
-     两个原语；先 `guard.evaluate` 预检再写入；`clarity_asymmetry` 必须提供
-     `defined_region` 蒙版；只有完成校准 + 检查 + 真实照片 / 反例验证的子风格才把
-     `implementation_status` 改成 `recipe_available`；其余保持 `constraints_only`；
-   - 不按摄影师名字命名，不复制作品，不生成反射 / 雨雾 / 霓虹 / 窗光 / 遮挡。
-4. **可并行 / 用户确认后：Stage 12 / WP3 —— 正式交互窗口 + Agent + `mono`**：
-   - 优先推荐本地浏览器调色台（标准库 + 原生前端，无新依赖，loopback）；显示预设 /
-     自动蒙版 / 子风格 profile / 校准 / check / 蒙版叠加 / 前后对比 / 导出；
-   - Agent：`preview_auto_plan` / `apply_auto_plan`、子风格只读 / 应用工具；不接 LLM；
-   - `mono` 预设：等用户确认黑白偏好后再加；当前 `looks/` 仍 8 个预设。
-5. **长期：WP4** —— 用户 Jetson 分割模型接入、更多真实场景、性能、训练衔接、
-   schema 评估；内容编辑 / 天空替换需用户明确批准并另行设计，当前不做。
-
-**默认决策（用户未回复时）**：无特别指示 → 先做 Stage 10；参考集未到 → 不写配方、
-不伪造校准，可先做 Stage 12 UI；浏览器优先；不加 `mono`；不改 `TrainingSample`
-schema；不抓取 / 下载参考作品；不做自动审美 / LLM。详细表格见
-[`NEXT_STEPS.md`](NEXT_STEPS.md) §8。
-
-## 1. 用户要什么 / 不要什么
-
-### 产品目标
-
-“真实照片，真实后期”：像专业后期师一样分析照片、选择非生成式调整并检查结果。
-不是 AI 生图 / 生成式重绘工具。当前核心是**可撤销的普通节点 + 蒙版 + 审计 + 风格预设 +
-自动局部规划 + 参考驱动的子风格约束**。
-
-### 不可违背的原则（详细规则见 `CLAUDE.md`）
-
-1. 不改物体身份、结构、形状、位置、纹理；不凭空增删物体；
-2. 禁止生成式重绘 / 扩散模型 / 内容感知填充 / 天空替换 / 凭空添加太阳实体；
-3. 允许影调、色彩、曝光、白平衡、光照、雾气、辉光、氛围等真实后期；局部效果必须
-   经蒙版限制作用范围；
-4. 原始照片只读；输出不能覆盖原图；所有编辑可撤销、重做、关闭、改参；
-5. 不虚构能力：没实现就明说，不用空函数 / 假接口；
-6. 模型训练、权重、审美学习由用户自行实施（Jetson 等设备）；仓库只提供数据格式、
-   模型接口、工程 → 训练样本桥与训练前的参考集约束工具；**不要**擅自加入训练循环、
-   LLM 客户端或权重；
-7. 不提交用户照片、个人数据、密钥、参考作品、`build/` 产物、`__pycache__`；只提交
-   可复现的合成图、文档与代码。
-
-### 分支约定
-
-- `main`：稳定、全部测试通过；阶段完成后合入并推送；禁止 force push。
-- `feat/*` / `stage-*`：阶段开发；阶段完成后合入 `main`，分支保留作为记录。
-- `experiment/*`：不自动合并；涉及放宽核心原则（天空替换 / 生成式内容 / 加实体）必须
-  用户明确批准并显式 opt-in。现有 `experiment/bolder-style`（历史偏硬候选，不合并）、
-  `experiment/content-edits`（仅设计，等待用户明确批准）保持原样，不要动。
-- 当前阶段分支：`feat/stage-9-substyles`（已合入 `main` 并推送）。
-
-## 2. 最新用户意图（2026-12-18，2026-12-19 补充）
-
-按时间顺序：
-
-1. 第七阶段完成后，用户发来**黑白建筑照**（本地 `build/architecture/IMG_20261030_150643_677.jpg`，
-   不提交），只说“试试”。我们做了纯黑白柔调配方并交付。
-2. 用户问“这个算法你做交互窗口了吗”。回答：**还没有**，只有 CLI / API / Agent 工具；
-   建议做浏览器调色台或 Tkinter 桌面窗口。
-3. 用户说“你打开命令行窗口我看看”。我们在本地写了临时交互台
-   `build/console/cli_studio.py`（未入库），用 Windows Terminal 打开，可选照片 /
-   推荐方案 / 自定义风格 / 自动蒙版方案。
-4. 用户问“他能不能根据照片，自主使用蒙版”。我们说明当时能力边界，提出启发式 /
-   模型 / 两者都做。
-5. 用户明确：“**那你就两者都做吧，做好提交一次，外加请你做一个交接文件跟进度文件，
-   我可能会交手给 codex 和 grok bot**”。→ 第八阶段：启发式自动蒙版 + 模型 / 外部
-   蒙版 + 自动规划 + CLI + 测试 + `HANDOFF.md` / `PROGRESS.md`（一次提交）。
-6. 用户提供了一批摄影师 / 平台参考：Dimpy Bhalotia（+ Pure Street Photography）、
-   Rui Palha、Saul Leiter（纪念页 + 官方基金会）、Dario Bonetto、Todd Hido、
-   Lasse Erkola、Alex Webb / Rebecca Norris Webb；并强调这些账号是“**视觉参考库**，
-   而非**参数标签源**”，真正需要的是从作品中提取操作逻辑（暗部过渡策略、清晰度
-   分配方式、冷暖面积比例），判断效果在不同场景下是否稳定出现，再决定是否纳入某个
-   **子风格 ID 的训练约束**。
-   → 第九阶段（本次）：参考库 + 7 个子风格 ID + 四类操作逻辑 + 52 个风格度量 +
-   本地参考集校准 / 候选检查；**没有**直接做摄影师风格预设、没有下载 / 转载参考
-   作品、没有训练模型、没有真实参考集校准结果、没有子风格执行配方。
-7. 用户问“**交接文件怎么样了，请你写好后面要干什么**”。
-   → 2026-12-19：新增 [`NEXT_STEPS.md`](NEXT_STEPS.md)（WP0 参考集 / Stage 10 原语 /
-   Stage 11 校准配方 / Stage 12 UI·Agent·mono / WP4；参数建议、验收、默认决策），
-   并在 HANDOFF §0.1 / §8、PROGRESS §5、README 路线图、CLAUDE 后续阶段中同步。
-   **默认下一步：Stage 10（`ClarityEffect` + `SplitToneEffect`）立即开始**；参考集由
-   用户并行准备；未到参考集不写配方、不伪造校准。
-
-**用户尚未确认的偏好 / 待问事项**（用户未回复时的默认见 [`NEXT_STEPS.md`](NEXT_STEPS.md) §8）：
-
-- 黑白建筑照更喜欢哪一版：全局黑白柔调（旧 `build/architecture/..._soft_mono.jpg`）、
-  自动蒙版方案（`build/auto_stage8/arch_auto.jpg`）、还是更通透 / 保留对比 / 微暖？
-- 是否把黑白柔调固化为第 9 个预设 `mono`（`looks/` 仍 8 个预设；自动方案内部有中性
-  黑白基底；临时交互台有固定配方）；
-- 正式交互窗口：浏览器本地调色台（推荐）还是 Tkinter 桌面？目前只有本地临时命令行
-  交互台，不是正式产品功能；
-- 是否把自动蒙版 / 子风格工具接入 `AgentToolbox`（当前仍 18 + 7 个工具）；
-- 用户本地参考图什么时候收集、按什么子风格 / 场景分组；是否愿意先提供一组参考图
-  让校准结果更可验证；
-- 是否允许把子风格 `substyle_id` 变成 `TrainingSample` 一等字段（需要升级 schema）；
-  当前约定是 `Feedback.tags` 的 `substyle:<id>` 或外部 manifest；
-- 下一步优先级：默认先做 Stage 10（`clarity` + `split-tone` 原语）→ 参考集校准 /
-  Stage 11 配方 → Stage 12 UI；若要先做正式交互窗口 / `mono`，请明确（建议顺序与默认
-  见 [`NEXT_STEPS.md`](NEXT_STEPS.md) §2 / §8）。
-
-## 3. 本次交付（第九阶段）一览
-
-### 3.1 代码 / 文档
-
-| 文件 | 内容 |
+| 文件 / 资料 | 说明 |
 | --- | --- |
-| `ai_photography/substyles/references.py` | 9 个 `ReferenceEntry`：Dimpy Bhalotia、Pure Street Photography、Rui Palha、Saul Leiter 纪念页、Saul Leiter Foundation、Dario Bonetto、Todd Hido、Lasse Erkola、Alex Webb / Rebecca Norris Webb；`account_type`（personal / joint / memorial / foundation / platform）、链接、focus、use_for、cautions、context_urls；不保存作品图像 |
-| `ai_photography/substyles/catalog.py` | 7 个 `SubstyleSpec` + 四类 `OperationLogic`（暗部过渡 / 清晰度分配 / 冷暖面积 / 色彩层次 / 硬边 / 反射）+ `key_metrics`；全部 `constraints_only`；`clarity_asymmetry` 需要 `defined_region` 蒙版 |
-| `ai_photography/substyles/profile.py` | `StyleProfileAnalyzer`、`StyleProfile`、`ToneProfile`（19）/ `ClarityProfile`（15）/ `ColorProfile`（18）、`METRIC_INFO`（52 项）；`max_side=1024` 归一化；OKLab 色度 / 色相；暖 `[330,360) ∪ [0,110)`、冷 `[170,290)`、`C>=0.03`；清晰度 = 亮度高通残差（σ=1.2 / 6.0）+ 明度带占比 + 中央 / 外围 + 蒙版内外比 |
-| `ai_photography/substyles/calibration.py` | 本地参考集校准（`substyle-calibration/1`）、候选检查、`pass` / `fail` / `partial` / `unknown`、边界 / 布尔 / 蒙版 / 小样本警告、原子保存、严格加载校验、目录读取 / 同名蒙版解析；不记录图片 / 路径 / 哈希 |
-| `ai_photography/substyles/errors.py` | `SubstyleError` / `StyleProfileError` / `CalibrationError` |
-| `ai_photography/substyles/__init__.py` | 导出 |
-| `ai_photography/__init__.py` | 版本 `0.9.0`；导出 substyles API |
-| `main.py` | 新命令 `substyle`：`list` / `profile` / `calibrate` / `check`；`--json`、`--mask`、`--mask-dir`、`--output`、`--max-side`、`--source-note`；check 退出码 0 pass / 2 fail / 3 partial-or-unknown / 1 错误 |
-| `examples/substyle_workflow.py` | 独立可运行的参考库 / 度量 / 校准 / 检查示例，与 `main.py substyle` 共用实现 |
-| `ai_photography/tests/test_substyles_stage9.py` | **15 个新测试**（总 307） |
-| `docs/substyles.md` | 参考库、7 子风格、操作逻辑、52 度量口径、校准稳定性、训练衔接、局限、下一步 |
-| `README.md` / `CLAUDE.md` / `HANDOFF.md` / `PROGRESS.md` | 第九阶段说明、路线图、规则、交接与进度 |
+| `docs/studio.md` | Stage 11 Studio 用户 / 安全 / 错误码 / 性能 / 限制文档 |
+| `docs/primitives.md` / `docs/primitives-validation.md` | Stage 10 原语文档与真实照片验证 |
+| `build/team_reports/final-review.md` | 本轮终审报告：发现按严重度、修复、遗留、提交拆分 |
+| `build/team_reports/studio-hardening.md` | 上一轮 Stage 11 硬化总报告 |
+| `build/team_reports/studio-ui-smoke.log` | 无头 Chrome smoke 日志（20 checks OK） |
+| `build/team_reports/principles-design-review.md` | Stage 10 设计预审 B1–B7 |
+| `build/studio_bench/perf_final_review.out.txt` 等 | 终审 12MP / 放大真实照片基准输出（`build/` 不入库） |
 
-**没有改动**：`Editor` / `Pipeline` / `ContentGuard` / `AuditLog` / `looks/` / `auto/` /
-`masks/` / `TrainingSample` schema / `requirements.txt`（仍仅 NumPy + OpenCV；无新依赖）。
+## 6. 一句话交接
 
-### 3.2 第九阶段行为（接手先理解）
+**Stage 10 原语（Clarity 含扩展高光连续性修复 + Split-tone）与 Stage 11 本地浏览器调色台硬化均已在工作区完成、尚未 commit / push；当前 414 tests OK、`node --check` 通过、`clarity.py` / `split_tone.py` 未改行为 / 默认值、版本仍 0.10.0；终审修复了 `color_reflective_layers` 过时文案、`render_session` 取消检查缺口与文档本机路径，并同步所有根文档（Studio 仅本机 loopback、CPU 导出可能数秒至数十秒、预览近似、自动蒙版启发式、子风格全部 `constraints_only`、无配方 / 校准 / mono / Agent）。下一步：先按拆分提交 Stage 10 原语，再评审并单独提交 Stage 11（建议 0.11.0），随后等用户参考集做 Stage 12；不要丢弃工作区改动、不要把未提交 Studio 写成已发布。**
 
-```text
-参考来源（9 个，仅本地阅读 / 链接）
-        │
-        ▼
-SubstyleSpec（7 个）：四类操作逻辑 + key_metrics
-        │                         ▲
-        │                         │ 结果只是“参考 + 约束 + 度量”，没有配方
-        ▼                         │
-StyleProfileAnalyzer（52 个代理度量；max_side=1024；可选 mask）
-        │
-        ├── style profile：单张图 → 52 个指标
-        │
-        ├── calibrate：本地参考图目录 → min/max/mean/std/p25/median/p75 → calibration JSON
-        │       （观察哪些指标稳定；小样本 / 缺蒙版 / 布尔不一致 → warnings）
-        │
-        └── check：候选成片 + calibration JSON → pass / fail / partial / unknown
-                （缺蒙版 / 未校准 → unknown → partial，不伪装通过）
-```
+---
 
-- **参考库**：`substyle list` 可看 9 个来源及类型、链接；纪念页、官方基金会、联合账号、
-  平台、个人账号分开；`python main.py substyle list --json` 输出全部元数据。
-- **7 个子风格 ID**（不含摄影师名字）：
-  - `mono_quiet`（黑白 · 安静孤独）← Rui Palha；
-  - `mono_light_street`（黑白 · 光感街头）← Dimpy Bhalotia、Pure Street；
-  - `color_reflective_layers`（彩色 · 层次与反射）← Saul Leiter 纪念页 + 基金会；
-  - `clarity_asymmetry`（清晰度不对称）← Dario Bonetto；
-  - `night_cold_warm`（夜景 · 冷暖分离）← Todd Hido；
-  - `night_cyan_orange`（夜景 · 青橙低饱和）← Lasse Erkola；
-  - `complex_color_layers`（彩色 · 复杂撞色与硬边分层）← Alex Webb / Rebecca Norris Webb。
-- **操作逻辑是待校准假设**：全部来自用户方向 + 公开文字描述 + 摄影常识；**没有**
-  下载 / 分析 / 转载参考作品；不是对艺术家的权威解读。`implementation_status` 均为
-  `constraints_only`。
-- **测量口径**：详见 `docs/substyles.md` §4。要点：
-  - 分析前缩到长边 ≤ 1024（不放大）；`max_side` 一致才能比较；保存原始 / 分析尺寸；
-  - 亮度为 sRGB Rec.709；暗部 < 0.25、高光 ≥ 0.75、死黑 < 0.02；
-  - OKLab 彩度 / 色相；暖 / 冷 / other / neutral 为工程近似；
-  - 清晰度是亮度高通残差分布（不是主体识别，也不判断“清晰得是否好看”）；
-  - 中央 / 外围只作构图代理；真正“清晰度分配给谁”需要 `--mask`；
-  - `color.monochrome` 复用 `HeuristicMaskProvider` 的单色判定（OKLab 平均彩度 < 0.022）。
-- **校准 / 检查**：`substyle-calibration/1`；无训练、无分类器；观测包络是
-  `[min, max]`；`check_substyle` 强制相同的 `max_side`；缺蒙版 / 缺参考指标 /
-  布尔不一致 → `unknown`；有 fail → `fail`；无 fail 且有 unknown → `partial`；
-  全 pass → `pass`；退出码见上。
-- **为什么不做配方**：① 没有真实参考集校准，阈值只是假设；② 仓库没有 clarity 效果、
-  没有 split-tone / 冷暖分区效果，用现有全局预设冒充会违反“不虚构能力”；③ 参考中的
-  反射 / 雨雾 / 霓虹 / 遮挡 / 窗光不能生成；④ 用户强调“不是参数标签源”。下一步需先
-  校准，再实现非生成式原语与配方。
-
-### 3.3 快速验证
-
-```bash
-python main.py substyle list --json
-python main.py substyle profile build/architecture/IMG_20261030_150643_677.jpg --json
-python -m unittest ai_photography.tests.test_substyles_stage9 -v
-# 若已收集本地参考集：
-python main.py substyle calibrate mono_quiet build/references/mono_quiet --output build/calibrations/mono_quiet.json
-python main.py substyle check mono_quiet build/calibrations/mono_quiet.json 候选成片.jpg
-```
-
-本地（不提交）对黑白建筑做了工具可复现性检查（分析长边 1024；**不是** `mono_quiet`
-校准）：原图 / 自动方案 / 旧全局柔调 P05 = 0.0084 / 0.0783 / 0.0431；死黑 =
-0.3427 / 0 / 0；暗部细节占比 = 0.402 / 0.352 / 0.284；均 `monochrome=true`。证明度量能
-反映已有方案变化；详细数值与解释见 `docs/substyles.md` §6。注意 1024 分析得到的
-P95 等与第八阶段全分辨率指标略有差异。
-
-## 4. 前八阶段保留能力（接手参考）
-
-- **阶段 1–5**：图像 I/O、非破坏性节点 / 历史 / 导出保护、基础 + 扩展调整、蒙版、
-  分析、非生成式氛围 / 光照、训练样本与 `TrainingDataset`、`ContentGuard` + 审计、
-  SQLite 工程、`AgentToolbox`（不接 LLM）、`openai_tools` / `tool_calls` 解析、确认门控。
-- **阶段 6–7**：8 个预设（`natural` / `vivid` / `rich` / `golden` / `cinematic` / `airy` /
-  `dramatic` / `filmic`）、`StylePreference`、`apply_look`；`FilmicToneEffect`（抬黑 /
-  托阴影 / 高光肩部 / 高光降彩度，逐像素、无光晕）、`VibranceAdjustment`（OKLab）、
-  `SunlightEffect`、`SkyToneEffect`（需天空蒙版，不换云）、`FoliageEffect`。详见
-  `docs/research/perceptual-soft-looks.md`。
-- **阶段 8**：`HeuristicMaskProvider`（天空 / 植被 / 前景暗部；黑白只用暗部前景）、
-  `DirectoryMaskProvider`、`AutoMaskPlanner` / `AutoEditPlan` / `apply_auto_plan`；
-  `main.py auto`；`docs/auto-masks.md`；黑白自动方案保持中性、前景托举（+ 模型建筑
-  高光保护）；彩色自动方案 `natural` 基底 + 局部节点；建筑不猜；覆盖率阈值过滤；
-  没有内置语义分割模型。真实照片结果：黑白建筑死黑 32.35% → 0%、P05 0.0084 →
-  0.0784、前景 40.4%；花照死黑 6.98% → 0%、植被 26.3% / 前景 28.9%；合成风景天空
-  27.7% / 植被 5.8% / 前景 19.1%。自动方案不自动选风格 / 审美评分。
-- **第八阶段产物**：`build/auto_stage8/`（真实照片自动结果、蒙版叠图、对照、工程 /
-  训练样本）；`build/architecture/`（用户原图、手工黑白柔调、工程）、`build/flower/`；
-  这些均在本地、被 `.gitignore` 忽略。
-
-## 5. 验证与本地产物
-
-### 5.1 测试
-
-- 全套 **307 个**通过；第九阶段 15 个在 `test_substyles_stage9.py`。
-- 测试只依赖标准库 `unittest` 与运行依赖（NumPy + OpenCV）；无 pytest / 网络 / GPU。
-- 新测试覆盖：参考库 / 账号类型 / 链接 / 无作品图像；7 个子风格与四类操作逻辑 /
-  关键度量 / `constraints_only`；非法定义；52 度量与合成图数值（影调、单色、冷暖
-  面积、高光 / 暗部、色相熵、清晰度、蒙版内外比、中央 / 外围）；`max_side` 缩放；
-  JSON 严格序列化；校准 pass / fail / 混合布尔 unknown / 缺蒙版 partial / 参考集
-  缺蒙版 coverage partial；目录读取与同名蒙版；保存 / 加载 / 篡改检测；CLI 文本 /
-  JSON / 退出码 / 错误。
-
-### 5.2 本地产物（不提交）
-
-- 用户照片：`build/architecture/IMG_20261030_150643_677.jpg`（黑白建筑）、
-  `build/flower/DSC09080.webp`（花照）。**永远不要提交或外传。**
-- 第八阶段：`build/auto_stage8/`（`arch_auto.jpg`、`arch_auto_overlay.jpg`、
-  `arch_auto_compare.jpg`、`flower_auto*`、`demo_auto*`、蒙版、`projects/`、
-  `training/`）；工程 `prj_8adcc4b80dbd4bce`，样本 `db93d6edfa0c45af`；更早手工
-  黑白工程 `prj_6312a473619246cf`，样本 `02f31951bbfa4955`；花照工程
-  `prj_be6ad3a74d524cb0`，样本 `18aa4891587b42b0`。
-- 临时交互台：`build/console/cli_studio.py`、`build/console_out/`（未入库、未测试；
-  仍只有菜单 `1` 花照 / `2` 黑白建筑 / `3` 演示 / `4` 自定义照片，方案菜单含
-  `3) 自动蒙版方案`；子风格工具**尚未**接入）。
-- 参考图集：尚未收集；建议 `build/references/<substyle>/` 与
-  `build/references/<substyle>_masks/`（本地，不入库）。
-
-## 6. 关键决策 / 架构约定（不要破坏）
-
-1. **原则边界**：非生成式、非破坏性；不替换天空 / 不凭空加太阳 / 不生成内容；
-   局部效果必须经蒙版；原图只读；输出不能覆盖原图；`Editor` 是唯一编辑入口；
-   `ContentGuard` 是策略层，`Pipeline` 不执行守卫。
-2. **训练归属**：用户自行在 Jetson 等设备训练；仓库不写训练代码 / 权重 / 审美模型。
-   第九阶段只提供参考集度量 / 校准 JSON，不是训练；不改 `TrainingSample` schema。
-3. **参考库只做链接 / 说明**：不保存参考作品图像；不下载 / 转载；参考图仅本地
-   个人研究；子风格 ID 以操作逻辑命名，不以摄影师名字命名预设；不要把校准通过
-   说成“像某位摄影师”。
-4. **不虚构子风格能力**：`constraints_only` 必须保持明示；无 clarity / split-tone /
-   子风格配方 / 自动选参 / 审美评分；缺蒙版 / 未校准 → `partial` / `unknown`；
-   不要用 `natural` / `filmic` 冒充 `clarity_asymmetry` 或 `night_*`。
-5. **测量的可比性**：参考集与候选成片使用相同 `max_side`（默认 1024）；校准文件保存
-   `analyzer.max_side`，检查强制匹配；清晰度代理受分辨率 / 编码 / 锐化影响；不要
-   跨数据集直接比较绝对值；建议统一导出 / 压缩方式。
-6. **校准是描述统计**：观测包络 ≠ 艺术标准；小样本（<8 有警告）、场景混杂、缺蒙版、
-   布尔不一致都要处理；把明显不像的样本纳入对照；不要用校准集自身证明稳定。
-7. **蒙版角色**：`clarity_asymmetry` 的蒙版是“应更清晰区域”，不是默认人物主体；
-   没有模型 / 人工蒙版时 mask_* 未校准 / unknown；不要用 `center_periphery` 替代
-   语义分配。
-8. **训练标签**：暂用 `Feedback.tags` 的 `substyle:<id>` 或外部 manifest；不擅自改
-   schema。若未来加 `substyle_id` 字段，升级 schema 并保持旧样本可读。
-9. **参考账号性质**：纪念页 / 官方基金会 / 联合账号 / 平台 / 个人分开；`alex_webb`
-   是联合账号且含展览出版；`saul_leiter_instagram` 不是官方；`pure_street_photography`
-   不是单一作者。不要把这些来源混成一个“风格训练集”。
-10. **分支 / 提交**：不 force push；用户照片 / 参考作品 / `build/` 不入库；阶段完成
-    更新 README / CLAUDE / HANDOFF / PROGRESS 并跑全套测试。
-
-## 7. 已知坑 / 限制（接手请保留在文档里，不要隐藏）
-
-1. **没有真实参考集校准**：目前只有合成测试与工具验证；`mono_quiet` 等没有经过真实
-   作品校准，操作逻辑是待验证假设；不得把 `docs/substyles.md` 中的建议范围当成
-   已验证阈值。
-2. **没有执行配方 / 新效果**：没有 `ClarityEffect`、没有 split-tone / 冷暖分区、
-   没有子风格预设 / 自动方案；`looks/` 仍 8 个；不能生成反射 / 雨雾 / 霓虹 / 光源 /
-   遮挡；参考图的构图与瞬间无法由算法复现。
-3. **度量是代理**：高色相熵 ≠ 高级撞色；高细节 ≠ 清晰好看；低死黑 ≠ 柔和正确；
-   暖 / 冷分类把黄归暖、绿归 other、低彩归中性；区分不了肤色 / 棕色 / 灯光类型；
-   清晰度对分辨率 / 锐化 / 压缩敏感；中央 / 外围不是主体蒙版。
-4. **`clarity_asymmetry` 的语义**：参考是“反射 / 屏幕比人物更清晰”，不是“主体锐、
-   背景糊”；当前无法生成虚化；没有 clarity 效果时不能做该配方。蒙版应由用户 / 模型
-   指定“应更清晰区”。
-5. **参考账号 / 链接时效**：Instagram 未登录核验；纪念页、联合账号、平台内容边界
-   可能变化；不要未经核对把页面内容当作艺术家的全部作品；公开 context 链接只是背景。
-6. **样本量 / 场景**：小样本警告阈值 8；同一场景多张不等于多场景；`mono_quiet` 的
-   暗部 / `night_cold_warm` 的窗光受场景影响大；建议分场景看稳定性；失败案例与
-   目标样本一起校准。
-7. **性能**：`StyleProfile` 会缩到 1024 后做 OKLab + 两次高斯模糊；未做系统基准；
-   4K 图分析不是全分辨率；批量校准时间未测；Jetson 未测。
-8. **用户照片**：只在 `build/`，不要提交或上传；公开仓库仅有合成 `docs/images/*`。
-9. **临时交互台**：`build/console/cli_studio.py` 未入库、未测试；没有子风格菜单 /
-   参考校准 UI；Windows 专用；不要当成交付产品。
-10. **Agent**：尚未加 `preview_auto_plan` / `apply_auto_plan` / 子风格工具；仍 18 + 7
-    个工具、16 操作、8 预设；第五阶段接口仍不接 LLM。
-11. **`mono` 预设**：仍未添加（8 个预设）；自动方案内部黑白基底与临时交互台配方不等
-    同正式预设；等待用户确认。
-12. **文档历史**：README / CLAUDE 保留旧阶段记录；以最新第九阶段章节 + `docs/substyles.md`
-    + 代码为准；发现遗漏请修正并测试。
-
-## 8. 下一步要干什么（执行计划摘要）
-
-> **完整版（含参数建议、API 草案、验收标准、风险、默认决策）见
-> [`NEXT_STEPS.md`](NEXT_STEPS.md)。** 本节只保留交接时必须立刻知道的部分。
-
-### 8.1 默认顺序
-
-| 顺序 | 工作包 | 谁做 | 依赖 | 核心交付 |
-| --- | --- | --- | --- | --- |
-| 1 | **Stage 10 / WP1：非生成式原语** | 编码代理 | 无，**立即开始** | `ClarityEffect` + `SplitToneEffect` + 测试 + 真实照片 sanity |
-| 0（并行） | **WP0：本地参考集** | 用户 | 无 | 每目标子风格 8–20 张 + `clarity_asymmetry` 蒙版；`build/references/` |
-| 2 | **Stage 11 / WP2：校准 + 子风格配方** | 编码代理 + 用户参考 | WP1 + WP0 | 校准 JSON、稳定性报告、`apply_substyle`、部分子风格 `recipe_available` |
-| 3 | **Stage 12 / WP3：交互窗口 + Agent + `mono`** | 编码代理 | 用户确认 / 可在 WP2 前做 UI | 浏览器本地调色台、Agent 工具、可能的第 9 个预设 |
-| 4 | **WP4：模型 / 场景 / 性能 / 训练衔接** | 用户 + 编码代理 | 用户模型 / 数据 | 分割模型接入、更多场景、性能、schema 评估 |
-
-**为什么先做 Stage 10**：`clarity_asymmetry` 需要 `ClarityEffect`，`night_cold_warm` /
-`night_cyan_orange` 需要 `SplitToneEffect`；没有这两个原语，任何相关配方都会变成
-“用现有全局预设冒充”。Stage 10 不依赖用户参考集，可立即做。
-
-**为什么不能跳过参考集写配方**：用户明确这些作品是“视觉参考库”不是“参数标签源”；
-`constraints_only` 与 `docs/substyles.md` 的阈值都是待校准假设。没有参考集就写死参数
-会违背用户意图，也会把“参考观测包络”当艺术标准。参考集不到位时，保持
-`constraints_only`，先做 Stage 10 / Stage 12。
-
-### 8.2 每一阶段的“完成标准”（简版）
-
-- **Stage 10**：两个效果经 `Editor` 可用（蒙版 / 历史 / 审计 / 训练样本 / Agent catalog），
-  测试覆盖强度 = 0、确定性、局部细节变化、亮度 / 色相保护、halo / 裁切、蒙版局部化、
-  参数校验、真实照片 sanity；**没有**子风格配方 / 预设 / `recipe_available` / 训练；
-  不做生成式 / 背景虚化 / 光源生成；全套测试通过；文档同步。
-- **WP2 / Stage 11**：至少 2–3 个目标子风格有本地参考集校准 + 稳定性记录；
-  `apply_substyle` 守卫预检 / 蒙版必需 / 历史审计 / 训练样本 / 反例验证；只有真正
-  实现的子风格才 `recipe_available`；其余保持 `constraints_only`；不复制作品 /
-  不生成内容；`substyle check` + 真实照片 + 失败案例记录。
-- **Stage 12**：浏览器本地调色台（推荐）可实际选图 / 预设 / 自动蒙版 / 子风格
-  profile / 校准 / check / 蒙版叠加 / 前后对比 / 导出；不覆盖原图；无新依赖；不绕过
-  Editor / 守卫；Agent 工具（不接 LLM）与 `mono`（用户确认后）按规则落地。
-- **WP4**：按用户模型 / 数据推进；内容编辑 / 天空替换需明确批准并另立实验；不默认。
-
-### 8.3 用户未回复时的默认决策
-
-- 先做 **Stage 10**；WP0 参考集由用户并行准备；参考集未到不写配方、不伪造校准；
-- 用户要求先看界面 → 先做 **Stage 10**，再做 **Stage 12**（或与 Stage 10 紧接），
-  WP2 等参考集；
-- 交互窗口默认 **浏览器本地调色台**；`mono` 预设默认**先不加**（等用户确认）；
-  `TrainingSample` schema **不改**；不抓取 / 不下载参考作品；不做自动审美 / LLM；
-- 明确禁止：把现有 `natural` / `filmic` 冒充 `clarity_asymmetry` / `night_*` 配方；
-  为了“显得完整”把未验证配方标成 `recipe_available`；用参考作品训练 / 入库；
-  生成反射 / 雨雾 / 霓虹 / 窗光 / 遮挡。
-
-### 8.4 需要立刻向用户确认的问题
-
-1. 是否有本地参考图 / 何时能提供；先做哪些子风格（建议 `mono_quiet`、
-   `clarity_asymmetry`、`night_cold_warm` 起步）；
-2. 下一步优先级：默认 Stage 10 → 参考集校准 → Stage 11 → UI；若想先看界面请明确；
-3. 黑白建筑偏好 / 是否添加 `mono` 预设；
-4. 交互窗口浏览器 vs 桌面。
-
-## 9. 给接手者的最短路径
-
-1. 跑测试（期望 307 通过）；确认 `git status` 干净、`main` 与 `origin/main` 同步；
-2. 读本文件 §0.1 / §2 / §3 / §6 / §7、[`NEXT_STEPS.md`](NEXT_STEPS.md) 与
-   `docs/substyles.md`；读 `docs/auto-masks.md`；
-3. 跑 `python main.py substyle list --json` 与 `substyle profile` 本地一张图，
-   理解参考 / 约束 / 度量的边界；
-4. 向用户确认参考集 / 优先级 / `mono` / 窗口；**没有特别指示 → 立即开始 Stage 10
-   （`ClarityEffect` + `SplitToneEffect`，按 `NEXT_STEPS.md` §4）**，同时请用户准备
-   `build/references/`；
-5. 如用户提供本地参考图：按 `docs/substyles.md` §5 校准，记录 p25/p75、std、布尔
-   一致性、缺失蒙版、失败案例；**不要**把校准结果直接说成审美标准；参考集未到 →
-   不写配方、不伪造校准，保持 `constraints_only`；
-6. 若实现新效果 / 配方：先明确属于现行非生成式原则内，独立阶段、真实照片验证、
-   更新测试 / Agent catalog / README / CLAUDE / HANDOFF / PROGRESS / NEXT_STEPS；
-   不复制具体作品、不生成内容、不把未验证配方标成 `recipe_available`；
-7. 保持 `build/` / 用户照片 / 参考作品不入库；不 force push `main`；阶段完成后
-   提交并推送。
-
-## 10. 文档 / 验证命令速查
-
-```bash
-python -m unittest discover -s ai_photography/tests -t . -v    # 307
-python main.py substyle list --json
-python main.py substyle profile examples/output/demo_synthetic_source.jpg --json
-python main.py substyle calibrate mono_quiet build/references/mono_quiet --output build/calibrations/mono_quiet.json
-python main.py substyle check mono_quiet build/calibrations/mono_quiet.json 候选成片.jpg
-python -m examples.substyle_workflow list
-python main.py auto build/architecture/IMG_20261030_150643_677.jpg build/auto_arch.jpg
-python main.py style build/flower/DSC09080.webp build/flower/DSC09080_soft_golden.jpg --look golden
-```
-
-**必读文档**：
-
-| 文档 | 用途 |
-| --- | --- |
-| **`NEXT_STEPS.md`** | **下一步执行计划：Stage 10 原语 / Stage 11 校准配方 / Stage 12 UI；参数建议、验收、默认决策** |
-| `CLAUDE.md` | 长期规则、阶段状态、架构约定、测试 / 版本 |
-| `README.md` | 功能、限制、API、CLI、结构、路线图 |
-| `PROGRESS.md` | 时间线、验收、待办、已知问题、本地产物 |
-| `docs/substyles.md` | 参考库、7 子风格、52 度量口径、校准稳定性、训练衔接、局限 |
-| `docs/auto-masks.md` | 第八阶段自动蒙版 / 模型蒙版 / 自动规划 / 验证 / 局限 |
-| `docs/research/perceptual-soft-looks.md` | 第七阶段感知柔化研究与局限 |
+*本文件由 lead 在 2026-12-19 终审 run 更新；未 commit / push；本地证据在 `build/`（不提交）。*

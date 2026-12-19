@@ -4,8 +4,13 @@
 > 关联文件：[`NEXT_STEPS.md`](../NEXT_STEPS.md)、[`HANDOFF.md`](../HANDOFF.md)、[`PROGRESS.md`](../PROGRESS.md)、
 > [`CLAUDE.md`](../CLAUDE.md)、`ai_photography/substyles/`、`examples/substyle_workflow.py`。
 >
-> 当前版本：`0.9.0`；测试：**307 个全部通过**（本阶段新增 15 个）。
-> 本阶段**没有**新增风格预设、图像效果或训练代码；`looks/` 仍为 8 个预设。
+> 当前版本：`0.10.0`；当前工作区测试：**414 个全部通过**（本阶段新增 15 个；
+> 另有 Stage 10 原语测试与 Stage 11 Studio 功能 / 安全测试；Stage 10 / Stage 11
+> 均在工作区完成、尚未提交；Studio 详见 [`docs/studio.md`](studio.md)）。
+> 第九阶段本身**没有**新增风格预设、图像效果或训练代码；`looks/` 仍为 8 个预设。
+> Stage 10 已新增 `ClarityEffect`（清晰度 / 局部微对比）与 `SplitToneEffect`
+> （冷暖分离）两个非生成式原语，但本层 7 个子风格仍全部为 `constraints_only`，
+> 没有执行配方 / 子风格预设；原语文档见 [`docs/primitives.md`](primitives.md)。
 
 ## 1. 为什么做这一层
 
@@ -48,8 +53,10 @@ Dario Bonetto、Todd Hido、Lasse Erkola、Alex Webb / Rebecca Norris Webb），
 
 ### 1.2 本阶段明确没有做的
 
-- 没有新增 `mono` / 摄影师风格预设，没有 `clarity`（清晰度分配）效果，没有
-  split-tone / 冷暖分区 / 颜色分级效果，也没有自动套用子风格的配方；
+- 没有新增 `mono` / 摄影师风格预设；第九阶段本身没有新增 `clarity` / split-tone
+  效果（Stage 10 后来单独实现了 `ClarityEffect` 与 `SplitToneEffect` 两个非生成式
+  原语，但不等于子风格配方），也没有自动套用子风格的配方；7 个子风格仍全部为
+  `constraints_only`；
 - 没有下载、抓取、转载任何 Instagram 或网站作品图像；参考图集由使用者自行在
   本地收集；校准文件不记录图片路径或像素；
 - 没有 LLM、Agent 工具或自动审美评分；没有改变 `ContentGuard`、`Editor`、
@@ -119,7 +126,7 @@ Dario Bonetto、Todd Hido、Lasse Erkola、Alex Webb / Rebecca Norris Webb），
 | `mono_quiet` | 黑白 · 安静孤独 | Rui Palha | 暗部可深但有层次与方向；清晰度留给人物 / 受光边缘；黑白保持中性，不自动上色 | 单色、P05 / P25、暗部跨度、死黑面积、暗部细节占比、高光跨度、色相熵 |
 | `mono_light_street` | 黑白 · 光感街头 | Dimpy Bhalotia、Pure Street | 亮部有空气感、硬边与光区形状；暗部留细节；不走“全图硬对比”；黑白保持中性 | 单色、高光跨度 / 比例 / 裁切、暗部比例、细节占比、中央 / 外围细节比 |
 | `color_reflective_layers` | 彩色 · 层次与反射 | Saul Leiter（纪念页 + 基金会） | 中低彩 + 灰区留白；暖 / 冷是局部锚点而非全局染色；反射 / 遮挡 / 色块靠已有关系；暗部柔和可略抬 | 平均 / P95 彩度、中性比例、暖 / 冷面积与平衡、暖高光 / 冷阴影比例、色相熵、暗部 / 高光细节占比 |
-| `clarity_asymmetry` | 清晰度不对称 | Dario Bonetto | 用蒙版指定“应更清晰”的动机（人物 / 屏幕 / 反射等），让该区域细节比高于周围；**不得生成模糊 / 背景替换**；当前无 clarity 效果，只度量与约束 | 蒙版内 / 外细节能量与比值、中央 / 外围比、细节占比、暗部跨度、单色 |
+| `clarity_asymmetry` | 清晰度不对称 | Dario Bonetto | 用蒙版指定“应更清晰”的动机（人物 / 屏幕 / 反射等），让该区域细节比高于周围；**不得生成模糊 / 背景替换**；Stage 10 已有可配蒙版的 `ClarityEffect` 原语，但本子风格仍 `constraints_only`（需蒙版、校准与配方） | 蒙版内 / 外细节能量与比值、中央 / 外围比、细节占比、暗部跨度、单色 |
 | `night_cold_warm` | 夜景 · 冷暖分离 | Todd Hido | 暖窗 / 灯面积小但亮；冷暗部面积大但有纹理；避免全局暖 / 全局蓝；不能凭空加光源 | 暗部开口 / 跨度 / 死黑、暖 / 冷面积、暖高光 / 冷阴影比例、平均彩度、暗部细节占比 |
 | `night_cyan_orange` | 夜景 · 青橙低饱和 | Lasse Erkola | 低饱和暗调；青蓝阴影面积较大、橙黄暖光较小但亮；保留中性 / 其他色，不做全图染色；不能生成雨 / 霓虹 | 暗部开口 / 死黑、平均 / P95 彩度、暖 / 冷面积与平衡、暖高光 / 冷阴影、色相熵、高光细节占比 |
 | `complex_color_layers` | 彩色 · 复杂撞色与硬边分层 | Alex Webb / Rebecca Norris Webb | 高色相多样性 + 受控高彩；深阴影保色、高光降彩；冷暖可同时大面积出现；硬边清晰但不产生白边 / 光晕；不能生成遮挡或色块 | 彩度均值 / P95、有色比例、色相熵、暖 / 冷面积与平衡、死黑 / 暗部面积、细节能量与中央 / 外围比 |
@@ -136,25 +143,26 @@ Dario Bonetto、Todd Hido、Lasse Erkola、Alex Webb / Rebecca Norris Webb），
 - 参考作品是 **Urban Dissociation** 系列；公开介绍指出“反射与屏幕光往往比人物
   本身更清晰”。因此这里的“清晰”不是“主体锐、背景糊”的假景深，而是**把细节 /
   微对比有选择地分配给画面里的某些动机**；
-- 当前仓库**没有专用 clarity（微对比 / 清晰度分配）效果**，也不能生成背景虚化；
-  所以现在只能：
+- Stage 10 已实现可配蒙版的 `ClarityEffect`（局部微对比 / 清晰度原语，见
+  [`docs/primitives.md`](primitives.md)），但本子风格仍保持 `constraints_only`：
+  **没有执行配方、自动蒙版或参考集校准**，也不能生成背景虚化；所以目前仍只能：
   1. 用 `--mask` 标出“应更清晰区域”，计算 `clarity.mask_detail_ratio`（蒙版内 /
      外细节能量比）、`center_periphery_detail_ratio` 等；
   2. 在本地参考集上校准这些比例；
   3. 用校准包络检查候选成片；
 - 不能把现有全局预设（如 `natural` / `filmic`）冒充 `clarity_asymmetry` 配方；
-  后续实现需要新增非生成式 clarity 效果（微对比 / 局部细节），并验证不产生
-  白边、光晕或脏噪。该效果未实现前，`implementation_status` 保持
-  `constraints_only`。
+  也不能用全局 clarity（无蒙版）冒充“清晰度不对称”；后续需要在已校准约束下用
+  `ClarityEffect` + `defined_region` 蒙版设计配方，并验证不产生白边、光晕或脏噪。
+  配方与验证完成前，`implementation_status` 保持 `constraints_only`。
 
 ### 3.2 其它子风格的“已有能力 / 缺口”
 
 | 操作逻辑 | 已有原语 | 缺口（未实现） |
 | --- | --- | --- |
 | 暗部过渡 | `FilmicToneEffect`（抬黑 / 托阴影 / 高光肩部 / 柔和对比）、`HighlightsShadowsAdjustment`、`CurvesAdjustment` | 参考风格的精确暗部曲线尚未按校准结果标定；没有自动选参 |
-| 清晰度分配 | 只有度量；`SoftGlowEffect` 是全图柔光，不是 clarity；蒙版可做局部化 | **没有 clarity / 局部微对比效果**；没有自动主体 / 屏幕 / 反射蒙版（需模型 / 人工）；不能生成虚化 |
-| 冷暖面积 | 全局 `WhiteBalanceAdjustment`、`GoldenHourEffect` 等；`SunlightEffect` 是程序化光照，不是冷暖分区 | **没有 split-tone / 高光暖 + 阴影冷 / 颜色分级效果**；不能凭空生成暖窗、霓虹或光源 |
-| 色彩层次 / 硬边 | `VibranceAdjustment`（自然饱和度）、`FilmicToneEffect`（高光降彩）、`FoliageEffect`、`SkyToneEffect`（需天空蒙版） | 没有局部对比 / 硬边控制；没有色块 / 图层生成（也不应生成）；反射 / 遮挡无法凭空产生 |
+| 清晰度分配 | Stage 10 `ClarityEffect`（亮度大半径局部微对比，支持蒙版）+ 蒙版可做局部化；`SoftGlowEffect` 是全图柔光，不是 clarity | **没有自动主体 / 屏幕 / 反射蒙版**（需模型 / 人工）；**没有已校准的 `clarity_asymmetry` 配方**（仍 `constraints_only`）；不能生成虚化；`ClarityEffect` 不是超分 / 失焦恢复 / 细节生成 |
+| 冷暖面积 | Stage 10 `SplitToneEffect`（OKLab 加色式冷暖分离，支持蒙版；保持亮度、保护近黑近白；不生成光源）+ 全局 `WhiteBalanceAdjustment`、`GoldenHourEffect` 等；`SunlightEffect` 是程序化光照，不是冷暖分区 | **没有已校准的 `night_*` 配方**（仍 `constraints_only`）；不能凭空生成暖窗、霓虹或光源；黑白 / 单色图会被 split-tone 染色，**不要**把它与 mono 黑白基底组合；默认参数在色域边界可能推高暗部 R=0 / 降低暖高光彩度（见 `docs/primitives.md`） |
+| 色彩层次 / 硬边 | `VibranceAdjustment`（自然饱和度）、`FilmicToneEffect`（高光降彩）、`ClarityEffect`（局部微对比 / 硬边增强原语）、`FoliageEffect`、`SkyToneEffect`（需天空蒙版） | 没有色块 / 图层生成（也不应生成）；反射 / 遮挡无法凭空产生；没有已校准的复杂层次配方 |
 | 子风格配方 | 参考库 + 操作逻辑 + 度量 + 校准 / 检查 | **没有子风格预设 / 自动方案**；没有按校准约束自动选参或生成节点；需后续单独实现并验证 |
 
 ## 4. 风格度量：定义与口径
@@ -299,7 +307,7 @@ python -m examples.substyle_workflow check mono_quiet build/calibrations/mono_qu
   "substyle_id": "mono_quiet",
   "display_name": "黑白 · 安静孤独",
   "created_at": "2026-12-18T00:00:00+00:00",
-  "app_version": "0.9.0",
+  "app_version": "0.10.0",
   "source_count": 12,
   "source_note": "本地参考集；仅个人研究",
   "analyzer": {"max_side": 1024},
@@ -406,7 +414,7 @@ python -m examples.substyle_workflow check mono_quiet build/calibrations/mono_qu
 ## 7. 测试与复现
 
 ```bash
-python -m unittest discover -s ai_photography/tests -t . -v   # 307 个通过
+python -m unittest discover -s ai_photography/tests -t . -v   # 414 个通过（当前工作区）
 python -m unittest ai_photography.tests.test_substyles_stage9 -v
 python main.py substyle list --json
 python main.py substyle profile examples/output/demo_synthetic_source.jpg --json
@@ -423,14 +431,17 @@ python main.py substyle profile examples/output/demo_synthetic_source.jpg --json
 - `substyle list/profile/calibrate/check` 的文本与 JSON 输出、退出码（0 / 2 / 3 /
   1）、错误输出。
 
-原有 292 个测试全部保持通过；未新增运行依赖（仍 NumPy + OpenCV + 标准库）。
+本阶段（第九阶段）新增 15 个测试后，前序测试全部保持通过；Stage 10 又新增原语测试，
+Stage 11 新增 Studio 功能 / 安全测试，当前工作区全套 414 个通过（Stage 10 / Stage 11
+均在工作区完成、尚未提交，交付时按拆分分别提交）；未新增运行依赖（仍 NumPy + OpenCV + 标准库）。
 
 ## 8. 局限与下一步
 
 ### 8.1 已知局限
 
-1. **没有执行配方 / 新效果**：本阶段只定义参考、逻辑、度量与约束；`mono_quiet` /
-   `night_*` 等还不能一键套用；特别是 clarity 与冷暖分区原语缺失；
+1. **没有执行配方**：本阶段只定义参考、逻辑、度量与约束；Stage 10 已提供
+   `ClarityEffect` 与 `SplitToneEffect` 两个原语，但 `mono_quiet` / `clarity_asymmetry` /
+   `night_*` 等仍不能一键套用，也没有自动选参或 `recipe_available`；
 2. **没有真实参考集校准**：仓库不下载 / 不转载作品；所有子风格的操作逻辑是
    待校准假设；`constraints_only` 不是“已完成风格”；
 3. **度量是代理**：清晰度、冷暖面积、色相熵都不能代表审美；分辨率、编码、锐化、
@@ -444,8 +455,11 @@ python main.py substyle profile examples/output/demo_synthetic_source.jpg --json
    默认混为一谈；
 7. **训练约束尚未接入训练脚本**：本仓库没有训练代码；子风格标签 / 校准 JSON
    如何进入 Jetson 训练，需要用户侧实现；本阶段没有改 `TrainingSample` schema；
-8. **没有 Agent 工具 / 交互窗口整合**：`AgentToolbox` 仍 18+7 个工具，预设仍 8，
-   `looks/` / `auto/` 不变；UI 仍未正式化；
+8. **没有 Agent 工具 / 子风格 UI 整合**：`AgentToolbox` 仍 18+7 个工具（操作目录
+   18 种、预设仍 8），`looks/` / `auto/` 行为不变；Stage 11 本地浏览器调色台硬化已在
+   工作区完成（仅本机 loopback、CPU 导出可能数秒至数十秒、预览降分辨率近似、自动蒙版
+   启发式、无配方 / 校准 / `mono` / Agent），但尚未提交 / 交付；没有子风格配方 /
+   校准 / 检查 UI；
 9. **没有系统基准**：风格计算默认在长边 1024 上做 OKLab + 两次高斯模糊；4K 图
    会被缩小后再分析，耗时预计远小于全分辨率渲染，但未做系统基准或 Jetson 测试；
 10. **参考来源的时效 / 账号性质**：Instagram 未登录核验；纪念页面、联合账号、
@@ -454,29 +468,37 @@ python main.py substyle profile examples/output/demo_synthetic_source.jpg --json
 ### 8.2 下一步建议（按顺序）
 
 > 完整执行计划、参数建议、验收标准与默认决策见 [`NEXT_STEPS.md`](../NEXT_STEPS.md)；
-> 默认顺序为 Stage 10 原语 → （用户并行）参考集 → Stage 11 校准 / 配方 → Stage 12
-> UI / Agent / `mono`。参考集未到不写配方、不伪造校准。
+> 已拆分的计划（**Stage 11 起的编号为提议，待用户确认**）：Stage 10 原语与 Stage 11
+> 本地浏览器调色台硬化均已在工作区完成（尚未 commit / push）→ （用户并行）参考集 →
+> Stage 12 校准 / 子风格配方（原 Stage 11）→ Stage 13 Agent / UI 增强 /
+> `mono`（原 Stage 12）。参考集未到不写配方、不伪造校准。
 
-1. **先实现非生成式原语（Stage 10，可立即开始）**：`ClarityEffect`（局部微对比 /
-   清晰度分配，支持蒙版，需验证无白边 / 光晕 / 裁切 / 噪点）与 `SplitToneEffect`
-   （高光暖 / 阴影冷；OKLab 保亮度；不生成光源 / 内容）；这是 `clarity_asymmetry` /
-   `night_*` 配方的先决条件；**不**在本阶段做子风格配方 / 预设；
+1. **Stage 10 非生成式原语已实现**：`ClarityEffect`（局部微对比 / 清晰度分配，支持
+   蒙版；大半径降采样低通近似 + tanh 软限幅 + 影调保护 + 高光余量连续性修复）与
+   `SplitToneEffect`（OKLab 加色式高光暖 / 阴影冷，支持蒙版；不生成光源 / 内容）；
+   真实照片验证与限制见 [`docs/primitives.md`](primitives.md) /
+   [`docs/primitives-validation.md`](primitives-validation.md)；**没有**子风格配方 / 预设；
+   它们只是 Stage 12（原 Stage 11）配方的先决条件，不等于配方已实现；
 2. **收集并校准参考集（用户并行）**：每个目标子风格 8–20 张本地参考图，按场景 /
    变体分组；`clarity_asymmetry` 准备“应更清晰区域”蒙版；用 `substyle calibrate`
    观察稳定性；只有稳定指标才进入训练约束；
-3. **在已校准约束下设计子风格配方（Stage 11）**：用普通节点 + 蒙版 + 上述新效果，
+3. **在已校准约束下设计子风格配方（原 Stage 11，现提议 Stage 12）**：用普通节点 +
+   蒙版 + 上述原语，
    经 `substyle check`、真实照片与失败案例验证后再决定是否上预设；先做
    `clarity_asymmetry` / `night_*`；只有验证通过的才 `recipe_available`；不按摄影师
    名字命名预设，不复制具体作品，不生成反射 / 雨雾 / 光源 / 遮挡；
 4. **训练衔接**：把校准 JSON 与子风格标签接入你的训练 / 筛选流程（可先用
    `Feedback.tags` 的 `substyle:<id>` 或外部 manifest）；如需 schema 字段，单独
    升级并保持兼容；
-5. **UI / Agent（Stage 12，可并行 / 待确认）**：将 `substyle list/profile/calibrate/check`
-   与自动蒙版接入正式的浏览器 / 桌面交互窗口；Agent 工具不接 LLM；`mono` 预设等
-   用户确认；自动选子风格 / 自动审美仍是后续且需要用户明确要求；
+5. **UI / Agent（原 Stage 12，现提议 Stage 13，可并行 / 待确认）**：Stage 11 本地浏览器
+   调色台硬化已在工作区完成（未提交 / 未交付；仅本机、预览降分辨率近似、CPU 导出可能
+   数秒至数十秒、自动蒙版启发式、全部子风格仍 `constraints_only`、无配方 / 校准 / `mono` /
+   Agent）；之后再把 `substyle list/profile/calibrate/check` 等接入；Agent 工具不接 LLM；
+   `mono` 预设等用户确认；自动选子风格 / 自动审美仍是后续且需要用户明确要求；
 6. **真实参考作品上的验证**：目前只有逻辑与工具验证；需要在真实本地参考集上记录
    `p25/p75`、场景分组、失败案例与稳定性，再决定约束。
 
 ---
 
-*最后更新：2026-12-19（Asia/Shanghai；第九阶段完成 + 后续执行计划同步）。*
+*最后更新：2026-12-19（Asia/Shanghai；Stage 10 原语与 Stage 11 Studio 硬化在工作区
+完成但未提交；子风格仍全部 `constraints_only`；Stage 11 起的拆分编号为提议，待用户确认）。*

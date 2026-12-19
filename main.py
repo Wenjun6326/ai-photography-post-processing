@@ -13,6 +13,7 @@
     python main.py substyle profile 输入照片 [--mask 蒙版] [--json]
     python main.py substyle calibrate 子风格 参考图目录 [--mask-dir DIR] [--output 校准.json]
     python main.py substyle check 子风格 校准.json 候选成片 [--mask 蒙版] [--json]
+    python main.py studio [--port 8765] [--open]
 
 ``edit`` 读取照片、添加可选的非破坏性调整 / 效果并导出新文件。默认包含曝光、
 对比度、饱和度三个基础调整；其他选项仅在传入非中性值时添加：
@@ -42,6 +43,11 @@ saturation 驱动自然饱和度、contrast 驱动柔和对比；可用 --look f
 度量与校准约束，无执行配方 / 新效果），计算风格度量，用本地参考图集校准子风格
 观测包络，并检查候选成片；不训练模型、不抓取参考作品、不做审美评分。
 ``check`` 的退出码：0 通过，2 未通过，3 部分评估 / 无法判断；其他错误为 1。
+``studio`` 是本地浏览器调色台（默认只监听 127.0.0.1；非生成式、不训练、不联网
+上传）：上传本地照片，套用预设与偏好、自动蒙版方案、清晰度 / 冷暖分离原语，
+查看节点 / 自动蒙版方案摘要 / 风格度量与前后对比；预览按降分辨率近似渲染，
+导出才输出完整分辨率新文件（不覆盖原图）。``--port 0`` 由系统分配空闲端口。
+按 Ctrl+C 结束。
 """
 
 from __future__ import annotations
@@ -465,6 +471,13 @@ def _command_substyle(args: argparse.Namespace) -> int:
     raise ValueError(f"未知的 substyle 子命令：{action!r}")  # pragma: no cover
 
 
+def _command_studio(args: argparse.Namespace) -> int:
+    """启动本地浏览器调色台（仅 loopback；阻塞直到 Ctrl+C）。"""
+    from ai_photography.studio import run_studio
+
+    return run_studio(port=args.port, open_browser=args.open)
+
+
 def _command_demo(args: argparse.Namespace) -> int:
     output_dir = Path(args.output_dir)
     source_path = output_dir / "demo_synthetic_source.jpg"
@@ -705,6 +718,23 @@ def build_parser() -> argparse.ArgumentParser:
     substyle_check_parser.add_argument("--json", action="store_true", help="输出 JSON")
     substyle_check_parser.set_defaults(handler=_command_substyle)
     substyle_parser.set_defaults(handler=_command_substyle)
+
+    studio_parser = subparsers.add_parser(
+        "studio",
+        help="启动本地浏览器调色台（仅本机 loopback；非生成式；Ctrl+C 结束）",
+    )
+    studio_parser.add_argument(
+        "--port",
+        type=int,
+        default=8765,
+        help="本地监听端口（默认 8765；0 表示自动选择空闲端口；仅绑定 127.0.0.1；范围 0–65535）",
+    )
+    studio_parser.add_argument(
+        "--open",
+        action="store_true",
+        help="启动后自动在默认浏览器打开页面",
+    )
+    studio_parser.set_defaults(handler=_command_studio)
 
     return parser
 

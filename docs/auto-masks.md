@@ -311,9 +311,11 @@ python main.py auto 输入照片.jpg 成片.jpg --provider-dir build/masks_auto
 8. **性能**：启发式在长边 ≤ 720 的小图上计算，通常明显快于渲染，但**尚未做系统
    基准**；实际耗时主要是 CPU 渲染（例如 `build/flower` 4.2MP 自动方案约 5 秒、
    黑白建筑 4.2MP 约 4 秒，均含读写）；未针对 Jetson 做基准；
-9. **自动规划尚未接入 Agent 工具 / 浏览器窗口**：当前入口为 `AutoMaskPlanner` /
-   `auto_plan`、`main.py auto`、`examples/auto_mask_workflow.py` 与本地命令行
-   交互台（`build/console/cli_studio.py`，未入库）；交互窗口仍是后续工作；
+9. **自动规划尚未接入 Agent 工具；浏览器调色台仅作为后续阶段的工作区实现**：当前
+   入口为 `AutoMaskPlanner` / `auto_plan`、`main.py auto`、`examples/auto_mask_workflow.py`、
+   本地命令行交互台（`build/console/cli_studio.py`，未入库）以及 Stage 11 工作区中的
+   本地浏览器调色台（`main.py studio`，尚未提交 / 未交付，仅本机、启发式无模型、预览降
+   分辨率近似，详见 [`docs/studio.md`](studio.md)）；Agent 自动蒙版工具仍是后续工作；
 10. **训练数据**：自动方案可作为训练样本记录（含蒙版），但训练本身仍由用户实施；
    自动蒙版不是"ground truth"，用于训练前建议人工审阅。
 
@@ -357,8 +359,9 @@ python main.py auto build/flower/DSC09080.webp build/auto_flower.jpg
    `MaskProvider` 或输出到 `--provider-dir`；用真实照片评估蒙版 IoU / 边缘质量；
 2. **Agent 工具**：`preview_auto_plan`（只读，返回 `plan.to_dict()` / 蒙版摘要）与
    `apply_auto_plan`（编辑，走确认门控）；让未来 LLM 能"先看计划再应用"；
-3. **交互窗口**：把 `auto` 方案接入浏览器交互调色台（当前只有本地命令行交互台），
-   支持蒙版叠加预览、人工涂抹修正、逐项开关；
+3. **交互窗口增强**：Stage 11 本地浏览器调色台硬化已在工作区接入 `auto` 方案摘要与
+   预览 / 导出（未提交 / 未交付）；后续再增加蒙版叠加预览、人工涂抹修正、逐项开关
+   等体验增强；
 4. **蒙版修正**：允许在自动蒙版基础上叠加 / 减去手动蒙版（多边形 / 画笔），
    或调阈值；保持节点与审计可追溯；
 5. **更多类别与场景**：人物肤色保护、建筑 / 夜景 / 雪景 / 霓虹专项评估；

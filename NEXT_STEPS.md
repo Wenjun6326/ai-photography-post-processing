@@ -4,25 +4,39 @@
 > 与 [`HANDOFF.md`](HANDOFF.md)、[`PROGRESS.md`](PROGRESS.md)、[`CLAUDE.md`](CLAUDE.md)、
 > [`docs/substyles.md`](docs/substyles.md) 同步维护；冲突时以用户最新指示为准。
 >
-> 最近更新：2026-12-19（Asia/Shanghai）。
-> 当前基线：**第九阶段已完成**，第九阶段提交 = `974177e`；后续 docs 提交会更新
-> `main`，具体以 `git log` 为准；版本 `0.9.0`，测试 **307 个全部通过**。
-> 当前形态：参考库 + 7 个子风格 ID + 52 个风格度量 + 本地参考集校准 / 检查；
-> 全部子风格 `constraints_only`；**没有参考集校准结果、没有子风格配方、没有 clarity /
-> split-tone 效果、没有正式交互窗口、没有训练**。
+> 最近更新：2026-12-19（Asia/Shanghai；Stage 11 Studio 硬化工作区完成 + 终审 / 根文档同步）。
+> 当前基线：版本 `0.10.0`（按本轮规则未 bump）；当前工作区测试 **414 个全部通过**
+> （原语及前序 382 + Stage 11 Studio 功能 18 + Studio 安全 / 资源 13 + 子风格文字回归 1；
+> Studio 测试按拆分不属于 Stage 10 交付范围）。
+> `main` 目前仍是 Stage 9 收尾提交（以 `git log` 为准）；**Stage 10 原语与 Stage 11
+> Studio 硬化均已在工作区完成，均尚待 commit / push / 合入**（本文件不替代提交记录，详见
+> [`HANDOFF.md`](HANDOFF.md)）。
+> 当前形态：第九阶段参考库 + 7 个子风格 ID + 52 个风格度量 + 本地参考集校准 / 检查
+> **全部保持 `constraints_only`**；Stage 10 新增 `ClarityEffect`（清晰度 / 局部微对比）
+> 与 `SplitToneEffect`（冷暖分离）两个非生成式原语（文档见
+> [`docs/primitives.md`](docs/primitives.md)、[`docs/primitives-validation.md`](docs/primitives-validation.md)）；
+> **没有参考集校准结果、没有子风格配方、没有训练、没有已发布的正式交互窗口 / 桌面窗口**。
+> Stage 11 本地浏览器调色台硬化已在工作区完成（`ai_photography/studio/`、`main.py studio`、
+> `docs/studio.md`、18 + 13 测试、12MP 基准、本地无头 Chrome smoke），但**尚未 commit /
+> push、不属于 Stage 10 交付**；仅本机 loopback、CPU 导出可能数秒至数十秒、预览降分辨率
+> 近似、自动蒙版启发式、无配方 / 校准 / `mono` / Agent。
 
 ## 0. 一句话计划
 
-**先做两个不依赖用户数据的非生成式原语（Stage 10：清晰度分配 + 冷暖分离），同时请用户
-收集本地参考集；再用真实参考集校准（Stage 11），在已校准约束下写子风格配方；最后把
-交互窗口 / Agent 工具 / `mono` 预设接上（Stage 12）。**
+**Stage 10 的非生成式原语（清晰度分配 + 冷暖分离）与 Stage 11 本地浏览器调色台硬化
+均已在工作区完成实现 / 测试 / 文档，均待 commit / push；同时请用户收集本地参考集。
+已拆分的交付顺序（Stage 11 起为提议，待用户确认）：先提交 Stage 10 原语，再评审 /
+单独提交 Stage 11（建议 `0.11.0`）；Stage 12 = 参考集校准 + 子风格配方（原 Stage 11）；
+Stage 13 = Agent 工具 / 剩余 UI 增强 / `mono` 预设（原 Stage 12）。**
 
 不要反过来做：**没有原语就写 clarity / night 配方**，或**没有真实参考集就拍脑袋写
 阈值 / 标记 `recipe_available`**，都会变成“参数标签”或“虚构能力”。
 
 ## 1. 当前基线 / 不要破坏的东西
 
-- 版本 `0.9.0`；测试 307；`main` 干净、已推送；`A:\py\python.exe` / `python` 可用。
+- 版本 `0.10.0`；当前工作区测试 414 全部通过（不含 Studio 测试的原语套件为 382）；
+  Stage 10 原语 / 文档与 Stage 11 Studio 硬化均在工作区完成、尚未提交；`main` 仍停在
+  Stage 9 收尾（以 `git log` 为准）。
 - 核心原则：非生成式、非破坏性、原图只读、不增删物体、不改结构 / 纹理 / 位置；
   允许影调 / 色彩 / 曝光 / 白平衡 / 光照 / 氛围类真实后期；所有编辑经 `Editor` +
   `ContentGuard` + 审计；局部效果经蒙版；不能绕过守卫；不能改默认 `ContentGuard`
@@ -31,7 +45,19 @@
   训练代码 / 权重 / 审美学习；LLM 客户端 / 自动 Agent 编排；下载 / 转载参考作品；
   摄影师名字预设 / 复制具体作品。
 - 第九阶段的 `constraints_only` 必须保持明示；`pass` 只代表落在参考观测包络内，
-  不等于审美正确或“像某位摄影师”。
+  不等于审美正确或“像某位摄影师”；Stage 10 原语可用**不等于**子风格配方已实现，
+  **不要**改 `implementation_status`。
+- Stage 10 原语边界：`ClarityEffect` 是传统局部明暗对比（大半径降采样低通近似 +
+  tanh 软限幅 + 影调保护 + 高光余量连续性修复），**不是**超分 / 恢复失焦 / 背景虚化；
+  `SplitToneEffect` 是 OKLab 加色式冷暖分级，**不生成光源 / 夜景**；黑白 / 单色图会被
+  split-tone 染色，不要与 mono 黑白基底组合；默认值不变，色域边界行为见
+  `docs/primitives.md`。
+- Stage 11 本地浏览器调色台硬化已在工作区完成（`ai_photography/studio/`、`main.py studio`、
+  `test_studio_stage10.py` 18、`test_studio_security_stage10.py` 13、`docs/studio.md`），
+  **不是 Stage 10 交付内容、尚未 commit / push、不要描述为已发布 / 已交付产品**；
+  **仅本机 loopback、CPU 导出可能数秒至数十秒且同步等待、预览是降分辨率近似、自动蒙版
+  仅启发式（无内置分割模型，建筑 / 人物不猜）、子风格仍全部 `constraints_only`（无配方 /
+  校准 / `mono` / Agent）**。
 - 参考作品不入库；用户照片不入库；`build/` 不入库；参考图只由用户在本地收集。
 - 用户偏好：柔和、不油腻、不死黑、尊重黑白；多次要求交互窗口；训练由用户自行实施；
   参考是“视觉参考库”不是“参数标签源”；不能生成反射 / 雨雾 / 霓虹 / 光源 / 遮挡。
@@ -40,22 +66,31 @@
 
 | 顺序 | 工作包 | 谁做 | 依赖 | 产出 | 量级（粗估） |
 | --- | --- | --- | --- | --- | --- |
-| 0 | **WP0 参考集收集** | 用户 | 无 | 本地参考图 + 蒙版（`build/references/`） | 用户时间；可与 WP1 并行 |
-| 1 | **WP1 / Stage 10：清晰度 + 冷暖分离原语** | 编码代理 | 无（可立即开始） | `ClarityEffect`、`SplitToneEffect` + 测试 + 真实照片验证 | M（约 1 个工作日） |
-| 2 | **WP2 / Stage 11：参考集校准 + 子风格配方** | 编码代理 + 用户参考 | WP1 + WP0 ≥ 最低样本 | 校准 JSON、稳定性报告、`apply_substyle` / 配方 + 验收 | L（依赖参考集质量） |
-| 3 | **WP3 / Stage 12：正式交互窗口 + Agent 工具 + `mono`** | 编码代理 | 用户确认优先级 / `mono` 偏好；可在 WP2 前做 UI | 本地浏览器调色台、工具、可能的第 9 个预设 | M–L |
-| 4 | **WP4：模型 / 更多场景 / 训练衔接** | 用户 + 编码代理 | 用户模型 / 数据 | 分割模型接入、更多真实照片、性能、schema | 长期 |
+| 0 | **WP0 参考集收集** | 用户 | 无 | 本地参考图 + 蒙版（`build/references/`） | 用户时间；可与 Stage 11 并行 |
+| 1 | **WP1 / Stage 10：清晰度 + 冷暖分离原语** | 编码代理 | 无 | `ClarityEffect`、`SplitToneEffect` + 测试 + 真实照片验证 + 文档（**已实现，待提交**） | 已完成（提交待做） |
+| 2 | **Stage 11（新拆分）：本地浏览器调色台硬化**（原 Stage 10 的 Studio MVP） | 编码代理 | Stage 10 原语提交；本地 MVP 代码；用户确认范围 | P0 硬化：预览 / 导出分离、并发 429、上传解码像素上限、会话内存 / 临时预算、Host / Origin、契约字段、`test_studio_security_stage10.py`、`docs/studio.md`、无头 UI smoke、12MP 基准（**已实现 / 测试 / 文档，待评审与单独提交**） | 已完成（工作区）；建议 `0.11.0` |
+| 3 | **WP2 / Stage 12（原 Stage 11）：参考集校准 + 子风格配方** | 编码代理 + 用户参考 | WP1 + WP0 ≥ 最低样本（＋如用户要求先硬化 Studio） | 校准 JSON、稳定性报告、`apply_substyle` / 配方 + 验收 | L（依赖参考集质量） |
+| 4 | **WP3 / Stage 13（原 Stage 12）：Agent 工具 + 剩余 UI 增强 / `mono`** | 编码代理 | 用户确认优先级 / `mono` 偏好；Stage 11 的 UI 基础 | 自动蒙版 / 子风格 Agent 工具、UI 增强、可能的第 9 个预设 | M–L |
+| 5 | **WP4：模型 / 更多场景 / 训练衔接** | 用户 + 编码代理 | 用户模型 / 数据 | 分割模型接入、更多真实照片、性能、schema | 长期 |
 
 **决策树（按用户最新指示调整）**：
 
-- 用户没有特别指示 → **先做 WP1**；同时请用户开始收集参考图（WP0）。参考集到位后
-  做 WP2；UI（WP3）可在 WP2 之前或并行，但不要用 UI 代替原语 / 校准。
-- 用户说“先做交互窗口” → 先做 WP1，再做 WP3（或与 WP1 紧接）；**不要**因此跳过
-  原语；WP2 等参考集到位。
-- 用户暂时无法提供参考图 → 做 WP1 → WP3（UI / Agent）；WP2 保持阻塞，**不伪造
-  校准或配方**；`constraints_only` 不动。
+- 用户没有特别指示 → 先提交 Stage 10 原语，再评审 / 单独提交 Stage 11 Studio（均已在
+  工作区完成）；同时请用户收集参考图（WP0）。参考集到位后可做 Stage 12（原 Stage 11）
+  校准 / 配方，或按用户优先级并行。
+- 用户说“先做参考集 / 配方” → 先准备 / 校准参考集，Stage 12（原 Stage 11）可提前；
+  提交顺序仍按拆分处理，不得把未提交 Studio 说成已发布。
+- 用户暂时无法提供参考图 → 提交 Stage 10 → 评审 / 提交 Stage 11（Studio 硬化）→ 按用户
+  确认做 Stage 13（Agent / mono）；Stage 12（原 Stage 11）保持阻塞，**不伪造校准或配方**；
+  `constraints_only` 不动。
 - 用户明确同意做内容编辑 / 天空替换等 → 必须单独讨论、修改核心原则与守卫，放
   `experiment/*`，不混进本计划；当前没有授权。
+
+> **编号说明**：原计划是 Stage 10 原语 → Stage 11 校准 / 配方 → Stage 12 UI / Agent /
+> mono。因为 Stage 10 工作区同时含未硬化的 Studio MVP，已决定把交付拆开：
+> **Stage 11 = 本地浏览器调色台硬化，原 Stage 11 / 12 顺延为 Stage 12 / 13**。
+> 此重新编号为**提议，待用户确认**；未确认前按本文件标注的对应关系（Stage 12 =
+> 原 Stage 11，Stage 13 = 原 Stage 12）执行，不改变 `constraints_only` 或已实现能力。
 
 ## 3. WP0：用户本地参考集（先准备，不阻塞 WP1）
 
@@ -99,12 +134,21 @@ python main.py substyle calibrate clarity_asymmetry build/references/clarity_asy
 - 注意：参考图版权归原作者；用户只做本地个人研究 / 训练准备；不要放进仓库或公开
   分发；`--source-note` 不要写敏感信息。
 
-## 4. WP1 / Stage 10：非生成式原语（建议立即开始）
+## 4. WP1 / Stage 10：非生成式原语（已实现并验证；待提交）
+
+> **状态更新**：`ClarityEffect`（含高光余量连续性修复）与 `SplitToneEffect` 已实现、
+> 测试并通过真实照片验证；操作目录 18 种、效果 10 个；文档见
+> [`docs/primitives.md`](docs/primitives.md) 与
+> [`docs/primitives-validation.md`](docs/primitives-validation.md)。Stage 10 交付**只含
+> 原语 + 导出 / catalog / 测试 + 文档同步**；`ai_photography/studio/`、`main.py` 的
+> studio 接线、`test_studio_stage10.py` / `test_studio_security_stage10.py` / `docs/studio.md`
+> 留在工作区给 Stage 11（已在工作区完成硬化，仍未提交 / 未交付），**不属于 Stage 10
+> 交付，也不能描述为已交付**。以下原设计要点保留作验收记录 / 约束参考。
 
 **目标**：补齐子风格配方缺的两个原语。**不做**子风格预设 / 配方 / 自动选参；不做
 内容生成；不改 `looks/`、`auto/`、`substyles/` 的 `constraints_only` 状态；不训练。
 
-**分支**：`feat/stage-10-primitives`；建议版本 `0.10.0`；命名可按现有约定调整。
+**分支**：`feat/stage-10-primitives-studio`（工作区分支）；版本 `0.10.0`。
 
 ### 4.1 `ClarityEffect`（清晰度 / 局部微对比分配）
 
@@ -181,17 +225,20 @@ python main.py substyle calibrate clarity_asymmetry build/references/clarity_asy
 - 版本 `0.10.0`；测试数更新；全套测试通过；
 - 提交 / 推送按 `CLAUDE.md` 流程（分支 `feat/stage-10-primitives` → 合入 `main`）；
   不提交用户照片 / 参考作品 / `build/`；
-- **不做**：子风格预设 / 配方、`recipe_available` 标记、自动选参、UI、自动蒙版工具、
-  训练、参考作品下载。
+- **不做**：子风格预设 / 配方、`recipe_available` 标记、自动选参、交付 Studio / UI、
+  自动蒙版工具、训练、参考作品下载。
 - **完成标准（Definition of Done）**：两效果在 `Editor` / `Agent` / 历史 / 审计 /
   训练样本 / 蒙版局部化下可用；测试覆盖上述验收；真实照片 sanity 完成且记录在
   docs / 本地（不提交照片）；无新依赖；全套测试通过；文档与下一步同步；没有把
   “效果原语”冒充“子风格配方”。
 
-## 5. WP2 / Stage 11：参考集校准 + 子风格配方
+## 5. WP2 / Stage 12（原 Stage 11）：参考集校准 + 子风格配方
 
-**前置条件**：WP1 已合入；WP0 至少 2–3 个目标子风格有 8+ 张本地参考图（`clarity_asymmetry`
-有蒙版）。若参考集没就绪 → 不开始配方；先做 WP3 或等待；保持 `constraints_only`。
+> 编号为拆分后的提议（待用户确认）：原 Stage 11 顺延为 Stage 12。
+
+**前置条件**：WP1 / Stage 10 原语已合入；WP0 至少 2–3 个目标子风格有 8+ 张本地参考图
+（`clarity_asymmetry` 有蒙版）。若参考集没就绪 → 不开始配方；先做 Stage 11（Studio
+硬化）或等待；保持 `constraints_only`。
 
 **步骤**：
 
@@ -234,13 +281,22 @@ python main.py substyle calibrate clarity_asymmetry build/references/clarity_asy
 接口与合成测试，但不得在文档 / UI 中宣称已完成子风格；`implementation_status` 保持
 `constraints_only`。
 
-## 6. WP3 / Stage 12：交互窗口 + Agent + `mono`（可按用户优先级提前）
+## 6. WP3 / Stage 13（原 Stage 12）：交互窗口增强 + Agent + `mono`（可按用户优先级调整）
 
-### 6.1 正式交互窗口（用户已多次询问；P0 体验项）
+> 编号为拆分后的提议（待用户确认）：原 Stage 12 顺延为 Stage 13。**本地浏览器调色台
+> 硬化单独作为 Stage 11**（见 §2 与 HANDOFF，已在工作区完成、尚未提交 / 交付）；本节
+> 的 UI 工作指硬化完成后的体验增强与接入，不把未提交 Studio 当交付。
 
-- 推荐：**本地浏览器调色台**（标准库 `http.server` + 原生 HTML/JS/CSS，无新依赖；
-  仅监听 `127.0.0.1`；Jetson 上可本机 / 局域网访问需用户确认安全边界）。桌面
-  Tkinter 为备选；先向用户确认浏览器 vs 桌面（默认浏览器）。
+### 6.1 交互窗口增强（用户已多次询问；Stage 11 先硬化本地浏览器 MVP）
+
+- 现状：Stage 11 本地浏览器调色台硬化已在工作区完成（`ai_photography/studio/` +
+  `main.py studio` + `docs/studio.md` + 18 功能 + 13 安全测试 + 12MP 基准 / 无头 Chrome
+  smoke），但**尚未 commit / push、不是已发布产品**；仅本机 loopback、CPU 导出可能数秒
+  至数十秒、预览是降分辨率近似、自动蒙版启发式（无模型 / 建筑人物不猜）、子风格全部
+  `constraints_only`（无配方 / 校准 / `mono` / Agent）；评审 / 单独提交后再做本节体验增强。
+- 硬化后再按本阶段做体验增强（蒙版叠加、子风格面板、撤销重做 / 历史、批量等）；
+  仍推荐本地浏览器方案（标准库 + 原生 HTML/JS/CSS，无新依赖；仅监听 `127.0.0.1`；
+  Jetson 上可本机 / 局域网访问需用户确认安全边界）。
 - 最低功能集：
   - 选图（本地路径 / 拖入；不要做任意远程上传 / 外传）；
   - 预设 / 力度 / 6 维偏好；`mono`（若确认）；自动蒙版方案预览 / 应用；
@@ -300,7 +356,7 @@ python main.py substyle calibrate clarity_asymmetry build/references/clarity_asy
 | 问题 | 未回复时的默认 |
 | --- | --- |
 | 本地参考集：哪些子风格先做、何时能提供？ | 先做 WP1；WP2 保持阻塞；不伪造校准；WP3 可做 |
-| 下一步优先级：原语 / 配方 / 交互窗口？ | WP1 → WP3（若参考集未到）→ WP2；用户明确要求 UI 时可提前 WP3 |
+| 下一步优先级：原语 / Studio / 配方 / Agent？ | Stage 10 原语先提交；再评审 / 单独提交 Stage 11 Studio（工作区已完成、未提交）；Stage 12 配方（若参考集已到可提前）；Stage 13 按用户确认；编号提议待确认 |
 | 黑白建筑偏好 / `mono` 预设是否添加？ | 先不添加 `mono`；不改 `looks/` 8 预设；自动方案黑白行为不变 |
 | 交互窗口：浏览器还是桌面？ | 浏览器本地调色台（标准库，无新依赖，loopback） |
 | 是否允许把参考图从公开页面取来校准？ | 不抓取 / 不下载；由用户本地收集，或用户明确授权具体来源后再评估版权 / ToS |
@@ -326,20 +382,26 @@ python main.py substyle calibrate clarity_asymmetry build/references/clarity_asy
 
 ## 10. 接手第一天（10 分钟版）
 
-1. 跑测试（期望 307）；确认 `git status` 干净、`main` 与远程同步；
+1. 跑测试（当前工作区期望 414，其中不含 Studio 测试的原语套件为 382）；
+   确认 `git status`、`main` 与远程状态（Stage 10 原语 / 文档与 Stage 11 Studio 均在工作区
+   完成、均待提交，先按 HANDOFF 处理拆分提交）；
 2. 读 [`HANDOFF.md`](HANDOFF.md) §0 / §2 / §3 / §6 / §7 与本文件 §2 / §4；
 3. 跑 `python main.py substyle list --json`、`substyle profile` 一张本地图，理解
    `constraints_only` 与“不是审美评分”；
-4. 确认用户优先级 / 是否有本地参考图；**无特别指示 → 建 `feat/stage-10-primitives`
-   做 WP1**（两个原语 + 测试 + 真实照片 sanity）；同时请用户准备 `build/references/`；
-5. 先做 `ClarityEffect` 与 `SplitToneEffect` 的失败边界测试（halo / 裁切 / 色偏 /
-   蒙版局部化），再谈配方；**不要**先做 7 个子风格预设；
+4. 确认用户优先级 / 是否有本地参考图；Stage 10 原语与 Stage 11 Studio 硬化均已在
+   工作区完成但未提交，**下一步默认先提交 Stage 10，再评审 / 提交 Stage 11**；参考集
+   到位可做 Stage 12（原 Stage 11）校准 / 配方；同时请用户准备 `build/references/`；
+5. 不要先做 7 个子风格预设或把 `constraints_only` 改成 `recipe_available`；
 6. 完成后按 §9 交付；把真实照片结果 / 失败案例 / 未决问题写进文档，再请用户确认
-   下一步（WP2 参考集 / WP3 UI / `mono`）。
+   下一步（Stage 11 Studio 硬化 / Stage 12 参考集配方 / Stage 13 Agent / `mono`）。
 
 ---
 
-**当前一句话交接**：第九阶段把“参考 → 操作逻辑 → 可测约束”的地基做好了；下一步
-**先补 clarity / 冷暖分离两个非生成式原语（Stage 10）**，同时等用户本地参考集；
-有参考集后再校准并写子风格配方（Stage 11），随后把 UI / Agent / `mono` 接上
-（Stage 12）。没有参考集或没有原语之前，不要伪造配方或 `recipe_available`。
+**当前一句话交接**：Stage 10 已补齐 `ClarityEffect` / `SplitToneEffect` 两个非生成式
+原语，Stage 11 本地浏览器调色台硬化也已在工作区完成（预览降分辨率近似 / 导出完整
+分辨率、并发 429、文件头尺寸检查、Host / Origin、`docs/studio.md`、18 + 13 测试、
+12MP 基准、无头 Chrome smoke），**两者均尚未 commit / push**；仅本机 loopback、CPU 导出
+可能数秒至数十秒、预览近似、自动蒙版启发式、子风格仍全部 `constraints_only`（无配方 /
+校准 / `mono` / Agent）。下一步按提议拆分：先提交 Stage 10，再评审 / 单独提交 Stage 11
+（建议 `0.11.0`；原 Stage 11 校准配方顺延为 Stage 12，原 Stage 12 Agent / mono 顺延为
+Stage 13；编号待用户确认）。参考集未到不写配方、不伪造校准、`constraints_only` 不动。

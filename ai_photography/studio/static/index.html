@@ -1,0 +1,405 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="studio-token" content="__STUDIO_TOKEN__">
+  <meta name="color-scheme" content="dark">
+  <meta name="description" content="AI Photography Studio 本地调色台：非生成式、非破坏性的真实照片后期工作台，仅本机运行。">
+  <title>AI Photography Studio · 本地调色台</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
+</head>
+<body data-app-state="booting">
+  <a class="skip-link" href="#main">跳到主要内容</a>
+
+  <div class="drag-veil" aria-hidden="true">
+    <div class="drag-veil__card">
+      <svg class="drag-veil__icon" viewBox="0 0 24 24" width="28" height="28" aria-hidden="true" focusable="false">
+        <path d="M12 16V5M8 9l4-4 4 4M5 15v2.5A2.5 2.5 0 0 0 7.5 20h9a2.5 2.5 0 0 0 2.5-2.5V15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+      <span class="drag-veil__title">松开鼠标，上传照片</span>
+      <span class="drag-veil__hint">会载入原图并建立本机会话；原文件只读，不会被覆盖</span>
+    </div>
+  </div>
+
+  <header class="topbar">
+    <div class="brand">
+      <svg class="brand__mark" viewBox="0 0 32 32" width="34" height="34" aria-hidden="true" focusable="false">
+        <circle cx="16" cy="16" r="13" fill="none" stroke="currentColor" stroke-width="1.5"/>
+        <circle cx="16" cy="16" r="6.5" fill="none" stroke="currentColor" stroke-width="1.5"/>
+        <path d="M16 3v6.5M16 22.5V29M3 16h6.5M22.5 16H29M6.8 6.8l4.6 4.6M20.6 20.6l4.6 4.6M25.2 6.8l-4.6 4.6M11.4 20.6l-4.6 4.6" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" opacity=".6"/>
+      </svg>
+      <div class="brand__copy">
+        <h1 class="brand__title">AI Photography Studio <span class="brand__sub">本地调色台</span></h1>
+        <p class="brand__tagline">真实照片 · 真实后期 —— 非生成式 · 非破坏性 · 仅本机</p>
+      </div>
+    </div>
+    <div class="topbar__meta">
+      <span class="chip" id="version-chip" hidden></span>
+      <span class="chip chip--state" id="session-chip" data-state="empty">未载入照片</span>
+    </div>
+    <div class="actions" role="group" aria-label="主要操作">
+      <button type="button" class="btn btn--primary" id="choose-btn" data-action="choose" disabled>选择照片</button>
+      <button type="button" class="btn" id="render-btn" data-action="render" disabled>渲染</button>
+      <button type="button" class="btn" id="export-jpeg-btn" data-export-format="jpeg" disabled>导出 JPEG</button>
+      <button type="button" class="btn" id="export-png-btn" data-export-format="png" disabled>导出 PNG</button>
+      <button type="button" class="btn btn--ghost" id="reset-btn" data-action="reset" title="恢复默认参数（保留当前照片）">重置</button>
+    </div>
+  </header>
+
+  <div class="error-banner" id="error-banner" role="alert" hidden>
+    <div class="error-banner__body">
+      <span class="error-banner__mark" aria-hidden="true">!</span>
+      <div class="error-banner__copy">
+        <p class="error-banner__title" id="error-title">操作未完成</p>
+        <p class="error-banner__text" id="error-text"></p>
+      </div>
+    </div>
+    <button type="button" class="btn btn--small btn--ghost" id="error-dismiss-btn">关闭提示</button>
+  </div>
+
+  <noscript>
+    <div class="noscript">需要启用 JavaScript 才能使用本地调色台。请使用现代 Chrome / Edge 打开本页面。</div>
+  </noscript>
+
+  <main class="workspace" id="main">
+    <aside class="column column--controls" aria-label="调色控制">
+      <section class="panel-section" aria-labelledby="sec-photo-title">
+        <header class="section__head">
+          <h2 class="section__title" id="sec-photo-title"><span class="section__num" aria-hidden="true">01</span>照片</h2>
+          <span class="section__hint">JPG · PNG · WebP · BMP · TIFF</span>
+        </header>
+        <div class="dropzone" id="dropzone" title="拖入照片，或点击选择">
+          <svg class="dropzone__icon" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false">
+            <path d="M12 16V5M8 9l4-4 4 4M5 15v2.5A2.5 2.5 0 0 0 7.5 20h9a2.5 2.5 0 0 0 2.5-2.5V15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+          <p class="dropzone__title"><span class="dz-idle">拖入照片，或点击选择</span><span class="dz-drag">松开鼠标，立即载入照片</span></p>
+          <p class="dropzone__hint">本地处理 · 原图只读 · 不上传外网</p>
+          <button type="button" class="btn btn--small" id="dropzone-choose-btn" data-action="choose" disabled>选择照片…</button>
+          <p class="dropzone__meta" id="upload-limits">正在读取上传限制…</p>
+        </div>
+        <input class="visually-hidden" type="file" id="file-input" accept=".jpg,.jpeg,.png,.webp,.bmp,.tif,.tiff,image/jpeg,image/png,image/webp,image/bmp,image/tiff" tabindex="-1" aria-hidden="true">
+        <div class="file-card" id="file-card" hidden>
+          <div class="file-card__main">
+            <p class="file-card__name" id="file-name"></p>
+            <p class="file-card__meta" id="file-meta"></p>
+          </div>
+          <span class="badge badge--ok" id="file-state">已载入</span>
+        </div>
+        <p class="inline-status" id="upload-status" role="status" aria-live="polite" data-kind="idle">等待选择或拖入照片。</p>
+        <div class="retry-row" id="meta-retry-row" hidden>
+          <button type="button" class="btn btn--small" id="meta-retry-btn">重试加载配置</button>
+        </div>
+      </section>
+
+      <section class="panel-section" aria-labelledby="sec-base-title">
+        <header class="section__head">
+          <h2 class="section__title" id="sec-base-title"><span class="section__num" aria-hidden="true">02</span>风格基底</h2>
+          <span class="section__hint">预设 + 6 维偏好</span>
+        </header>
+        <fieldset class="fields" id="base-fields" aria-describedby="auto-mask-lock-note" disabled>
+          <legend class="visually-hidden">预设基底与偏好参数</legend>
+          <div class="field">
+            <label for="look-select">风格预设</label>
+            <div class="select-wrap">
+              <select id="look-select" disabled>
+                <option value="">正在加载预设…</option>
+              </select>
+            </div>
+            <p class="field__hint" id="look-description">正在加载预设说明…</p>
+          </div>
+          <div class="field">
+            <div class="field__row">
+              <label for="strength">预设强度</label>
+              <output class="value" id="strength-value" for="strength">1.00</output>
+            </div>
+            <input type="range" id="strength" min="0" max="1.5" step="0.05" value="1">
+            <p class="field__hint">0 = 几乎不套预设，1 = 标准力度，最高 1.5；改动后约 0.35 秒自动重新渲染。</p>
+          </div>
+          <fieldset class="fields fields--nested" id="preference-fieldset">
+            <legend class="legend">6 维偏好 <span class="legend__hint">0 = 不偏移</span></legend>
+            <div class="sliders" id="preference-list"></div>
+            <p class="field__hint" id="pref-hint">偏好叠加在预设上：自然饱和度（低彩多提、暖色保护）、柔和对比、暖度、柔光辉光、植被增强、阳光光感。</p>
+          </fieldset>
+        </fieldset>
+        <p class="inline-note" id="auto-mask-lock-note" hidden>自动蒙版方案替代预设基底：预设、强度与 6 维偏好已锁定，并在渲染时忽略；清晰度与冷暖分离仍会生效。</p>
+      </section>
+
+      <section class="panel-section" aria-labelledby="sec-auto-title">
+        <header class="section__head">
+          <h2 class="section__title" id="sec-auto-title"><span class="section__num" aria-hidden="true">03</span>自动蒙版</h2>
+          <span class="section__hint">启发式 · 无模型</span>
+        </header>
+        <label class="check-row" for="auto-mask">
+          <input type="checkbox" id="auto-mask" disabled>
+          <span class="check-row__text">
+            <span class="check-row__title">启用自动蒙版方案</span>
+            <span class="check-row__hint">自动检测已有天空 / 植被 / 前景暗部，做局部托举与保护；黑白照片走中性基底，不上色。</span>
+          </span>
+        </label>
+        <p class="inline-note" id="auto-mask-note">勾选后由自动方案替代预设基底（预设 / 强度 / 偏好被忽略），保留清晰度与冷暖分离；只调整已有像素，不生成或替换内容。</p>
+        <p class="inline-note inline-note--warn" id="auto-mask-unavailable" hidden>服务端当前未提供自动蒙版功能，已禁用。</p>
+      </section>
+
+      <section class="panel-section" aria-labelledby="sec-clarity-title">
+        <header class="section__head">
+          <h2 class="section__title" id="sec-clarity-title"><span class="section__num" aria-hidden="true">04</span>清晰度</h2>
+          <span class="section__hint">局部微对比 · 全局</span>
+        </header>
+        <label class="check-row" for="clarity-enabled">
+          <input type="checkbox" id="clarity-enabled" disabled>
+          <span class="check-row__text">
+            <span class="check-row__title">启用清晰度（ClarityEffect）</span>
+            <span class="check-row__hint">增强已有边缘与细节的局部对比；不做背景虚化、不生成内容、不恢复失焦 / 运动模糊、不生成原本不存在的细节。</span>
+          </span>
+        </label>
+        <fieldset class="fields subcontrols" id="clarity-controls" disabled>
+          <legend class="visually-hidden">清晰度参数</legend>
+          <div class="slider-row">
+            <label class="slider-row__label" for="clarity-strength">强度</label>
+            <input type="range" id="clarity-strength" min="0" max="1" step="0.01" value="0.30">
+            <output class="slider-row__value" id="clarity-strength-value" for="clarity-strength">0.30</output>
+          </div>
+          <div class="slider-row">
+            <label class="slider-row__label" for="clarity-radius">半径</label>
+            <input type="range" id="clarity-radius" min="0.003" max="0.08" step="0.001" value="0.020">
+            <output class="slider-row__value" id="clarity-radius-value" for="clarity-radius">0.020</output>
+          </div>
+          <p class="field__hint">半径 = 相对短边的比例（0.003–0.08），越大影响范围越宽；强度 0 等同关闭。节点顺序固定：基底 → 清晰度 → 冷暖分离。</p>
+        </fieldset>
+        <p class="inline-note inline-note--warn" id="clarity-unavailable" hidden>服务端当前未提供清晰度原语，已禁用。</p>
+      </section>
+
+      <section class="panel-section" aria-labelledby="sec-split-title">
+        <header class="section__head">
+          <h2 class="section__title" id="sec-split-title"><span class="section__num" aria-hidden="true">05</span>冷暖分离</h2>
+          <span class="section__hint">阴影 / 高光 · 全局</span>
+        </header>
+        <label class="check-row" for="split-enabled">
+          <input type="checkbox" id="split-enabled" disabled>
+          <span class="check-row__text">
+            <span class="check-row__title">启用冷暖分离（SplitToneEffect）</span>
+            <span class="check-row__hint">只对已有阴影 / 高光添加冷 / 暖色偏，保护近黑与近白；不添加光源 / 窗光 / 霓虹、不生成夜景、不新增亮部、不改变画面结构。</span>
+          </span>
+        </label>
+        <fieldset class="fields subcontrols" id="split-controls" disabled>
+          <legend class="visually-hidden">冷暖分离参数</legend>
+          <div class="slider-row">
+            <label class="slider-row__label" for="split-strength">强度</label>
+            <input type="range" id="split-strength" data-split="strength" min="0" max="1" step="0.01" value="0.45">
+            <output class="slider-row__value" id="split-strength-value" for="split-strength">0.45</output>
+          </div>
+          <p class="slider-group-title">阴影</p>
+          <div class="slider-row">
+            <label class="slider-row__label" for="split-shadow-hue">阴影色相</label>
+            <input type="range" id="split-shadow-hue" data-split="shadow_hue" min="0" max="360" step="1" value="220">
+            <output class="slider-row__value" id="split-shadow-hue-value" for="split-shadow-hue">220°</output>
+          </div>
+          <div class="slider-row">
+            <label class="slider-row__label" for="split-shadow-tint">阴影着色</label>
+            <input type="range" id="split-shadow-tint" data-split="shadow_tint" min="0" max="1" step="0.01" value="0.35">
+            <output class="slider-row__value" id="split-shadow-tint-value" for="split-shadow-tint">0.35</output>
+          </div>
+          <p class="slider-group-title">高光</p>
+          <div class="slider-row">
+            <label class="slider-row__label" for="split-highlight-hue">高光色相</label>
+            <input type="range" id="split-highlight-hue" data-split="highlight_hue" min="0" max="360" step="1" value="45">
+            <output class="slider-row__value" id="split-highlight-hue-value" for="split-highlight-hue">45°</output>
+          </div>
+          <div class="slider-row">
+            <label class="slider-row__label" for="split-highlight-tint">高光着色</label>
+            <input type="range" id="split-highlight-tint" data-split="highlight_tint" min="0" max="1" step="0.01" value="0.35">
+            <output class="slider-row__value" id="split-highlight-tint-value" for="split-highlight-tint">0.35</output>
+          </div>
+          <div class="slider-row">
+            <label class="slider-row__label" for="split-balance">平衡</label>
+            <input type="range" id="split-balance" data-split="balance" min="-1" max="1" step="0.01" value="0">
+            <output class="slider-row__value" id="split-balance-value" for="split-balance">0.00</output>
+          </div>
+          <p class="field__hint">色相参考：0° 红 · 45° 橙黄 · 120° 绿 · 220° 蓝 · 300° 品红。balance 调整阴影 / 高光权重的分界（−1 ～ +1，0 为默认；正值让更多中间调进入高光染色，负值让更多进入阴影染色）；tint 为对应区域的着色量。默认：强度 0.45 · 阴影 220° / 0.35 · 高光 45° / 0.35。若自动方案判定为黑白，启用冷暖分离会给出非阻塞提示。</p>
+        </fieldset>
+        <p class="inline-note inline-note--warn" id="split-unavailable" hidden>服务端当前未提供冷暖分离原语，已禁用。</p>
+      </section>
+    </aside>
+
+    <section class="column column--review" aria-label="预览与结果">
+      <section class="card review-card" aria-labelledby="review-title">
+        <div class="review-head">
+          <div class="review-head__main">
+            <h2 class="card__title review-title" id="review-title">预览与对比</h2>
+            <p class="review-status" id="render-status" role="status" aria-live="polite" data-kind="idle">正在加载工作台配置…</p>
+          </div>
+          <div class="compare-bar" role="group" aria-label="对比方式">
+            <div class="segmented" role="group" aria-label="预览内容">
+              <button type="button" class="seg-btn" id="compare-result-btn" data-compare="result" aria-pressed="true" disabled>结果</button>
+              <button type="button" class="seg-btn" id="compare-source-btn" data-compare="source" aria-pressed="false" disabled>原图</button>
+              <button type="button" class="seg-btn" id="compare-split-btn" data-compare="split" aria-pressed="false" disabled>并排</button>
+            </div>
+            <button type="button" class="btn btn--small btn--hold" id="hold-source-btn" aria-pressed="false" aria-label="按住查看原图" disabled>按住看原图</button>
+          </div>
+        </div>
+        <p class="compare-hint" id="compare-hint">按住“按住看原图”按钮，或焦点不在按钮 / 输入控件时按住空格，可临时查看原图；按 1 / 2 / 3 切换结果 / 原图 / 并排，按 R 重新渲染（焦点不在输入控件时）。原图与结果均在本机生成，不离开本机。</p>
+        <div class="compare" id="compare">
+          <div class="compare-stage" id="compare-stage" data-mode="empty" aria-busy="false" role="group" aria-label="原图与调色结果预览">
+            <div class="compare-empty" id="compare-empty">
+              <svg class="compare-empty__icon" viewBox="0 0 48 48" width="44" height="44" aria-hidden="true" focusable="false">
+                <rect x="6" y="9" width="36" height="30" rx="4" fill="none" stroke="currentColor" stroke-width="1.6"/>
+                <circle cx="17" cy="19" r="3" fill="none" stroke="currentColor" stroke-width="1.6"/>
+                <path d="M8 34l10-9 7 6 5-4 10 8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+              <p class="compare-empty__title">还没有照片</p>
+              <p class="compare-empty__hint">在左侧拖入或选择一张照片，或点击顶部“选择照片”。工作台会建立本机会话并自动渲染第一版结果。</p>
+            </div>
+            <figure class="compare-pane compare-pane--source" id="pane-source" hidden>
+              <img id="source-image" alt="原图预览" decoding="async">
+              <figcaption class="pane-tag">原图</figcaption>
+            </figure>
+            <figure class="compare-pane compare-pane--result" id="pane-result" hidden>
+              <img id="result-image" alt="调色结果预览" decoding="async">
+              <figcaption class="pane-tag">调色结果</figcaption>
+            </figure>
+            <div class="stage-overlay" id="stage-loading" hidden>
+              <span class="spinner" aria-hidden="true"></span>
+              <span id="stage-loading-text">正在渲染…</span>
+            </div>
+            <div class="stage-badge" id="stage-badge" hidden></div>
+          </div>
+        </div>
+        <div class="stage-foot">
+          <span class="dim-chip" id="source-dim">原图：—</span>
+          <span class="dim-chip" id="result-dim">结果：—</span>
+          <span class="dim-chip" id="preview-dim">预览：—</span>
+          <span class="dim-chip dim-chip--state" id="compare-state">当前显示：尚未载入照片</span>
+        </div>
+      </section>
+
+      <section class="card" id="warnings-card" aria-labelledby="warnings-title">
+        <header class="card__head">
+          <h2 class="card__title" id="warnings-title">警告</h2>
+          <span class="card__meta" id="warnings-count">—</span>
+        </header>
+        <ul class="warning-list" id="warnings-list" hidden></ul>
+        <p class="empty-hint" id="warnings-empty">渲染后显示警告信息。</p>
+      </section>
+
+      <div class="review-grid">
+        <section class="card" aria-labelledby="nodes-title">
+          <header class="card__head">
+            <h2 class="card__title" id="nodes-title">处理节点</h2>
+            <span class="card__meta" id="nodes-count">—</span>
+          </header>
+          <div class="stack" id="nodes-list" hidden></div>
+          <p class="empty-hint" id="nodes-empty">渲染后显示处理节点（顺序：基底 → 清晰度 → 冷暖分离）。</p>
+        </section>
+        <section class="card" aria-labelledby="plan-title">
+          <header class="card__head">
+            <h2 class="card__title" id="plan-title">自动蒙版方案摘要</h2>
+            <span class="badge badge--accent" id="plan-badge" hidden>已应用</span>
+          </header>
+          <div class="stack" id="plan-content" hidden></div>
+          <p class="empty-hint" id="plan-empty">未启用自动蒙版（使用预设基底）。</p>
+        </section>
+      </div>
+
+      <section class="card metrics-card" aria-labelledby="metrics-title">
+        <header class="card__head">
+          <h2 class="card__title" id="metrics-title">风格度量：源图 vs 结果</h2>
+          <span class="card__meta">52 项代理指标 · 非审美评分</span>
+        </header>
+        <p class="card__intro">关键指标对比源图与调色结果；数值为工程代理量，用于观察影调、清晰度与色彩变化，不是审美评分。源图沿用上传时的分析，结果使用预览分辨率成片分析（长边 ≤ 预览上限；导出才按完整分辨率渲染）。</p>
+        <p class="empty-hint" id="metrics-empty">上传照片后显示源图度量；渲染完成后显示结果列与变化。</p>
+        <div id="metrics-body" hidden>
+          <p class="inline-status" id="metrics-pending" data-kind="info" hidden></p>
+          <div class="table-wrap" id="key-metrics-wrap">
+            <table class="metrics-table">
+              <caption class="visually-hidden">关键风格度量：源图与结果对比</caption>
+              <thead>
+                <tr><th scope="col">指标</th><th scope="col">源图</th><th scope="col">结果</th><th scope="col">变化</th></tr>
+              </thead>
+              <tbody id="key-metrics-body"></tbody>
+            </table>
+          </div>
+          <details class="details all-metrics" id="all-metrics-details">
+            <summary class="details__summary">展开全部度量（<span id="all-metrics-count">52</span> 项）</summary>
+            <div class="table-wrap">
+              <table class="metrics-table metrics-table--all">
+                <caption class="visually-hidden">全部风格度量：源图与结果对比</caption>
+                <thead>
+                  <tr><th scope="col">度量 / 键</th><th scope="col">源图</th><th scope="col">结果</th><th scope="col">变化</th></tr>
+                </thead>
+                <tbody id="all-metrics-body"></tbody>
+              </table>
+            </div>
+        <p class="field__hint">占比 / 面积类以百分比显示，变化列单位为 pp（百分点）；“—”/ 原始值 null 表示该指标在本次分析中不适用（如无蒙版时的 mask_*、无冷色时的暖 / 冷面积比、无有色像素时的主色相）或尚未渲染。分组：tone 19 项 · clarity 15 项 · color 18 项。</p>
+          </details>
+        </div>
+      </section>
+
+      <section class="card export-card" aria-labelledby="export-title">
+        <header class="card__head">
+          <h2 class="card__title" id="export-title">导出成片</h2>
+          <span class="badge badge--muted">完整分辨率</span>
+        </header>
+        <p class="card__intro">按当前配置导出完整分辨率成片；页面预览是降分辨率近似，只有导出才按完整分辨率渲染（CPU 上 12MP 导出可能需要数十秒）。导出只读取当前会话，不写回原图、不写入仓库。导出期间参数与预览渲染会暂停锁定；若此前有未完成的预览更新，导出结束后会自动补渲染。若原图含透明通道，请使用 PNG 导出（JPEG 不支持透明）。</p>
+        <div class="export-controls">
+          <div class="field field--inline" id="export-quality-row">
+            <label for="export-quality">JPEG 质量</label>
+            <input type="range" id="export-quality" min="80" max="100" step="1" value="95">
+            <output class="value" id="export-quality-value" for="export-quality">95</output>
+          </div>
+          <div class="export-actions">
+            <button type="button" class="btn" id="export-jpeg-panel" data-export-format="jpeg" disabled>导出 JPEG</button>
+            <button type="button" class="btn" id="export-png-panel" data-export-format="png" disabled>导出 PNG</button>
+          </div>
+        </div>
+        <p class="inline-status" id="export-status" role="status" aria-live="polite" data-kind="idle">尚未导出。导出会按当前配置生成完整分辨率成片并下载到本机。</p>
+        <div class="download-row" id="download-row" hidden>
+          <span class="download-row__label">最近导出：</span>
+          <span class="download-row__info" id="download-info"></span>
+          <a class="link" id="download-link" href="#" download hidden>再次下载</a>
+        </div>
+        <p class="field__hint" id="export-hint">正在读取导出限制…</p>
+        <p class="inline-note inline-note--warn" id="export-unavailable" hidden>服务端未提供可用的导出格式，导出已禁用。</p>
+      </section>
+    </section>
+
+    <aside class="column column--reference" aria-label="参考与说明">
+      <section class="panel-section" aria-labelledby="sec-substyles-title">
+        <header class="section__head">
+          <h2 class="section__title" id="sec-substyles-title"><span class="section__num" aria-hidden="true">06</span>子风格（仅参考与约束）</h2>
+          <span class="badge badge--outline">constraints_only</span>
+        </header>
+        <p class="section__intro">子风格是“参考方向 + 操作逻辑 + 可校准度量”，不是可一键套用的预设。当前全部为 <code>constraints_only</code>（仅参考与约束、<strong>当前无配方</strong>），不会应用到渲染；下方度量只用于校准与观察。</p>
+        <div class="card-list" id="substyle-list">
+          <p class="empty-hint">正在加载子风格定义…</p>
+        </div>
+      </section>
+
+      <section class="panel-section" aria-labelledby="sec-refs-title">
+        <header class="section__head">
+          <h2 class="section__title" id="sec-refs-title"><span class="section__num" aria-hidden="true">07</span>参考库来源</h2>
+          <span class="section__hint">仅文字元数据</span>
+        </header>
+        <p class="section__intro">参考库只展示来源与“看什么”的文字元数据；本工作台不下载、不转载、不展示参考作品图像，也不把摄影师名字做成预设或配方。</p>
+        <div class="ref-list" id="reference-list">
+          <p class="empty-hint">正在加载参考来源…</p>
+        </div>
+      </section>
+
+      <section class="panel-section" aria-labelledby="sec-notes-title">
+        <header class="section__head">
+          <h2 class="section__title" id="sec-notes-title"><span class="section__num" aria-hidden="true">08</span>说明与边界</h2>
+        </header>
+        <ul class="note-list" id="meta-notes" hidden></ul>
+        <p class="field__hint">本工作台只做真实照片的影调、色彩、清晰度与冷暖调整：非生成式 · 非破坏性 · 仅本机；不生成、不替换或增删画面内容，不添加画面中不存在的物体或光源；不训练、不联网、不写回原图。风格度量为工程代理量，不是审美评分。</p>
+      </section>
+    </aside>
+  </main>
+
+  <footer class="page-foot">
+    <p><strong>真实照片，真实后期。</strong> 本工作台只做非生成式的影调、色彩、清晰度与冷暖调整：非生成式 · 非破坏性 · 仅本机；不生成、不替换或增删画面内容，不添加画面中不存在的物体或光源。</p>
+    <p>用户照片仅在系统临时目录中处理，原图只读、不写回、不写入仓库；关闭页面后会话由本地服务清理。参考库只展示文字元数据，不下载、不转载、不展示作品图像。</p>
+  </footer>
+</body>
+</html>

@@ -451,6 +451,73 @@ _OPERATION_DEFINITIONS: dict[str, dict[str, Any]] = {
             }
         ),
     },
+    "clarity": {
+        "summary": "清晰度 / 局部微对比（非生成式影调效果）：在 sRGB 亮度上做带 tanh 软限幅的大半径局部对比（差分高斯），在深阴影 / 高光附近平滑减弱并按亮度比例映射回 RGB；保持色相 / 彩度关系、高光余量与色域有界；不做多尺度堆叠、局部 tone mapping、背景虚化或生成式超分，不生成或重绘内容。可用蒙版限制到局部区域。",
+        "params_schema": _params_schema(
+            {
+                "strength": _number(
+                    "局部微对比强度，范围 [0, 1]；0 不生效，默认 0.0；典型 0.25-0.7，1.0 为强局部对比",
+                    default=0.0,
+                    minimum=0.0,
+                    maximum=1.0,
+                ),
+                "radius": _number(
+                    "局部对比高斯半径，作为较短图像边长的比例，范围 [0.003, 0.08]，默认 0.02"
+                    "（1000px 短边约 20px sigma）；小半径偏细纹理 / 局部层次，大半径偏大尺度体积感",
+                    default=0.02,
+                    minimum=0.003,
+                    maximum=0.08,
+                ),
+            }
+        ),
+    },
+    "split_tone": {
+        "summary": "冷暖分离（非生成式色彩分级）：在 OKLab 中按亮度平滑权重为阴影与高光分别叠加色度（默认冷蓝阴影 / 暖橙黄高光），保持感知亮度、保护近黑 / 近白与中间调，超色域由柔和压缩处理；不生成光源、窗光或霓虹，不改变结构。可用蒙版限制区域。",
+        "params_schema": _params_schema(
+            {
+                "strength": _number(
+                    "整体强度，范围 [0, 1]；0 不生效，默认 0.0；典型 0.6-1.0",
+                    default=0.0,
+                    minimum=0.0,
+                    maximum=1.0,
+                ),
+                "shadow_hue": _number(
+                    "阴影染色色相角（OKLab 色相，度），范围 [0, 360]，默认 220（冷蓝）；"
+                    "0/360 偏红、30 暖橙、120 绿",
+                    default=220.0,
+                    minimum=0.0,
+                    maximum=360.0,
+                ),
+                "shadow_tint": _number(
+                    "阴影染色强度，范围 [0, 1]，默认 0.35；实际叠加色度幅值约为 strength × tint × 0.12；"
+                    "0 表示不给阴影染色",
+                    default=0.35,
+                    minimum=0.0,
+                    maximum=1.0,
+                ),
+                "highlight_hue": _number(
+                    "高光染色色相角（OKLab 色相，度），范围 [0, 360]，默认 45（暖橙黄）；"
+                    "反向配色可设为 220（冷高光）",
+                    default=45.0,
+                    minimum=0.0,
+                    maximum=360.0,
+                ),
+                "highlight_tint": _number(
+                    "高光染色强度，范围 [0, 1]，默认 0.35；0 表示不给高光染色",
+                    default=0.35,
+                    minimum=0.0,
+                    maximum=1.0,
+                ),
+                "balance": _number(
+                    "阴影 / 高光权重分界偏移，范围 [-1, 1]，默认 0.0；正值让分界下移、"
+                    "更多中间调进入高光染色（偏暖高光），负值让分界上移、更多中间调进入阴影染色（偏冷阴影）",
+                    default=0.0,
+                    minimum=-1.0,
+                    maximum=1.0,
+                ),
+            }
+        ),
+    },
 }
 
 

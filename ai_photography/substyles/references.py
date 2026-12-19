@@ -299,8 +299,9 @@ _REFERENCES: tuple[ReferenceEntry, ...] = (
         cautions=(
             "个人作品流；项目文字来自 All About Photo / Edge of Humanity 等公开介绍；",
             "本项目未下载 / 分析具体作品；清晰度不对称的具体数值需用本地参考集校准；",
-            "该子风格需要“应更清晰区域”的蒙版；当前仓库尚无专用 clarity 效果，不能"
-            "伪造该配方或生成背景虚化 / 重绘。",
+            "该子风格需要“应更清晰区域”的蒙版；ClarityEffect 原语已实现，但子风格"
+            "配方与真实参考集校准仍未实现，仍为 constraints_only，不能用全局清晰度"
+            "冒充该配方，也不能伪造背景虚化 / 重绘。",
         ),
         context_urls=(
             "https://www.all-about-photo.com/all-about-photo-contest/230/photographer-of-the-week-29-2026",

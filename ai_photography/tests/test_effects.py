@@ -19,12 +19,14 @@ from ai_photography import (
 )
 from ai_photography.effects import (
     AerialPerspectiveEffect,
+    ClarityEffect,
     FilmicToneEffect,
     FoliageEffect,
     GoldenHourEffect,
     MistEffect,
     SkyToneEffect,
     SoftGlowEffect,
+    SplitToneEffect,
     SunlightEffect,
     VisualEffect,
 )
@@ -37,12 +39,14 @@ class EffectRegistryTests(unittest.TestCase):
             available_effects(),
             (
                 "aerial_perspective",
+                "clarity",
                 "filmic_tone",
                 "foliage",
                 "golden_hour",
                 "mist",
                 "sky_tone",
                 "soft_glow",
+                "split_tone",
                 "sunlight",
             ),
         )
@@ -57,6 +61,8 @@ class EffectRegistryTests(unittest.TestCase):
             SkyToneEffect,
             FoliageEffect,
             FilmicToneEffect,
+            ClarityEffect,
+            SplitToneEffect,
         ):
             effect = effect_cls()
             self.assertIsInstance(effect, VisualEffect)

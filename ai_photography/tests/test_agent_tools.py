@@ -11,6 +11,7 @@ from pathlib import Path
 from ai_photography import (
     AerialPerspectiveEffect,
     AgentToolbox,
+    ClarityEffect,
     ContentGuard,
     ContentPolicyError,
     ContrastAdjustment,
@@ -28,6 +29,7 @@ from ai_photography import (
     ProjectManager,
     SaturationAdjustment,
     SoftGlowEffect,
+    SplitToneEffect,
     SunlightEffect,
     ToolCall,
     ToolCallError,
@@ -489,7 +491,7 @@ class CatalogAndMaskTests(unittest.TestCase):
         catalog = operation_catalog()
         by_type = {spec.type_name: spec for spec in catalog}
         self.assertEqual(set(by_type), set(available_adjustments()))
-        self.assertEqual(len(catalog), 16)
+        self.assertEqual(len(catalog), 18)
         self.assertEqual(len(by_type), len(catalog))
 
         instances = [
@@ -509,6 +511,8 @@ class CatalogAndMaskTests(unittest.TestCase):
             SkyToneEffect(),
             FoliageEffect(),
             FilmicToneEffect(),
+            ClarityEffect(),
+            SplitToneEffect(),
         ]
         for instance in instances:
             with self.subTest(type_name=instance.type_name):
@@ -537,6 +541,27 @@ class CatalogAndMaskTests(unittest.TestCase):
         hsl = build_adjustment("hsl", {"saturation": 0.2, "color_range": "blue"})
         self.assertEqual(hsl, HSLAdjustment(saturation=0.2, color_range="blue"))
         self.assertEqual(build_adjustment("mist", {"intensity": 0.3, "seed": 7}), MistEffect(intensity=0.3, seed=7))
+        self.assertEqual(
+            build_adjustment("clarity", {"strength": 0.5, "radius": 0.03}),
+            ClarityEffect(strength=0.5, radius=0.03),
+        )
+        self.assertEqual(
+            build_adjustment("split_tone", {"shadow_hue": 30.0, "balance": 0.2}),
+            SplitToneEffect(shadow_hue=30.0, balance=0.2),
+        )
+        split_updated = build_adjustment(
+            "split_tone",
+            {"shadow_tint": 0.6},
+            base_params={
+                "strength": 0.8,
+                "shadow_hue": 220.0,
+                "shadow_tint": 0.35,
+                "highlight_hue": 45.0,
+                "highlight_tint": 0.35,
+                "balance": 0.0,
+            },
+        )
+        self.assertEqual(split_updated, SplitToneEffect(strength=0.8, shadow_tint=0.6))
         updated = build_adjustment(
             "hsl",
             {"saturation": 0.4},
@@ -568,6 +593,11 @@ class CatalogAndMaskTests(unittest.TestCase):
             ("soft_glow", {"radius": 0.0}),
             ("golden_hour", {"strength": -0.1}),
             ("curves", {"master": [[0.5, 0.5], [0.5, 0.6]]}),
+            ("clarity", {"strength": 1.5}),
+            ("clarity", {"radius": 0.001}),
+            ("split_tone", {"shadow_hue": 361}),
+            ("split_tone", {"highlight_tint": -0.1}),
+            ("split_tone", {"balance": 1.5}),
         ):
             with self.subTest(type_name=type_name, params=params):
                 with self.assertRaises(ToolValidationError):
@@ -730,7 +760,7 @@ class AgentToolboxTests(unittest.TestCase):
 
         ops = self.toolbox.execute("list_operations")
         self.assertTrue(ops.ok)
-        self.assertEqual(len(ops.result["operations"]), 16)
+        self.assertEqual(len(ops.result["operations"]), 18)
         self.assertEqual(
             [item["kind"] for item in ops.result["mask_kinds"]],
             ["rectangular", "linear_gradient", "radial_gradient", "polygon", "brush"],
