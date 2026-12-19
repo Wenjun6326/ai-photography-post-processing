@@ -174,20 +174,28 @@ class Editor:
     # ------------------------------------------------------------------
     # 编辑操作（全部记录历史）
     # ------------------------------------------------------------------
-    def add_adjustment(self, adjustment: Adjustment, *, mask: Mask | None = None) -> str:
+    def add_adjustment(
+        self,
+        adjustment: Adjustment,
+        *,
+        mask: Mask | None = None,
+        group: str | None = None,
+    ) -> str:
         """向流水线末尾添加一个调整节点。
 
         Args:
             adjustment: 已实现并校验参数的调整对象。
             mask: 可选局部蒙版；提供后该节点的调整只作用于蒙版权重非零的区域。
                 蒙版尺寸必须与原图一致。
+            group: 可选逻辑分组标识（例如 ``"style:substyle:mono_quiet"``），用于在切换
+                风格时替换同一分组基底节点而不误删手工调整节点。
 
         Returns:
             新节点的 id，后续可用它修改参数、启停、设置蒙版或删除节点。
 
         Raises:
             TypeError: adjustment 不是 Adjustment 实例，或 mask 不是 Mask / None。
-            ValueError: 调整参数无效。
+            ValueError: 调整参数或 group 无效。
             MaskDimensionError: 蒙版尺寸与原图不一致。
             ContentPolicyError: 操作被内容守卫拒绝（例如未登记、结构性或生成式操作）。
         """
@@ -196,9 +204,13 @@ class Editor:
         adjustment.validate()
         if mask is not None:
             self._validate_mask(mask)
+        if group is not None and (not isinstance(group, str) or not group.strip()):
+            raise ValueError("group 必须是非空字符串或 None。")
         decision = self._authorize(adjustment, action="add_adjustment", mask=mask)
         node_id = self._new_node_id()
-        node = AdjustmentNode(id=node_id, adjustment=adjustment, enabled=True, mask=mask)
+        node = AdjustmentNode(
+            id=node_id, adjustment=adjustment, enabled=True, mask=mask, group=group
+        )
         action = f"添加 {adjustment.display_name or adjustment.type_name} [{node_id}]"
         if mask is not None:
             action += f"（蒙版：{mask.name or '未命名'}）"
@@ -213,6 +225,20 @@ class Editor:
             detail=action,
         )
         return node_id
+
+    def remove_group_nodes(self, group_prefix: str) -> tuple[AdjustmentNode, ...]:
+        """按分组前缀移除节点（可撤销并逐节点写审计），保留其他手工节点。"""
+        if not isinstance(group_prefix, str) or not group_prefix.strip():
+            raise ValueError("group_prefix 必须是非空字符串。")
+        targets = [
+            node.id
+            for node in self.nodes
+            if node.group is not None and node.group.startswith(group_prefix)
+        ]
+        removed: list[AdjustmentNode] = []
+        for node_id in targets:
+            removed.append(self.remove_adjustment(node_id))
+        return tuple(removed)
 
     def set_adjustment(self, node_id: str, adjustment: Adjustment) -> None:
         """替换某个节点为同类型、新参数的调整。
@@ -242,7 +268,11 @@ class Editor:
             adjustment, action="set_adjustment", node_id=node_id, mask=node.mask
         )
         updated = AdjustmentNode(
-            id=node.id, adjustment=adjustment, enabled=node.enabled, mask=node.mask
+            id=node.id,
+            adjustment=adjustment,
+            enabled=node.enabled,
+            mask=node.mask,
+            group=node.group,
         )
         nodes = list(self.nodes)
         nodes[index] = updated
@@ -267,7 +297,11 @@ class Editor:
             return
         nodes = list(self.nodes)
         nodes[index] = AdjustmentNode(
-            id=node.id, adjustment=node.adjustment, enabled=enabled, mask=node.mask
+            id=node.id,
+            adjustment=node.adjustment,
+            enabled=enabled,
+            mask=node.mask,
+            group=node.group,
         )
         display = node.adjustment.display_name or node.adjustment.type_name
         action = f"{'启用' if enabled else '停用'} {display} [{node_id}]"
@@ -300,7 +334,11 @@ class Editor:
             return
         nodes = list(self.nodes)
         nodes[index] = AdjustmentNode(
-            id=node.id, adjustment=node.adjustment, enabled=node.enabled, mask=mask
+            id=node.id,
+            adjustment=node.adjustment,
+            enabled=node.enabled,
+            mask=mask,
+            group=node.group,
         )
         label = mask.name or "未命名"
         display = node.adjustment.display_name or node.adjustment.type_name
@@ -330,7 +368,11 @@ class Editor:
             return
         nodes = list(self.nodes)
         nodes[index] = AdjustmentNode(
-            id=node.id, adjustment=node.adjustment, enabled=node.enabled, mask=None
+            id=node.id,
+            adjustment=node.adjustment,
+            enabled=node.enabled,
+            mask=None,
+            group=node.group,
         )
         display = node.adjustment.display_name or node.adjustment.type_name
         action = f"移除 {display} [{node_id}] 的蒙版"
@@ -472,6 +514,7 @@ class Editor:
                     "params": node.adjustment.to_dict()["params"],
                     "enabled": node.enabled,
                     "mask": node.mask.summary() if node.mask is not None else None,
+                    "group": node.group,
                 }
                 for node in self.nodes
             ],

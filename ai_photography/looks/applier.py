@@ -187,29 +187,36 @@ def apply_look(
     *,
     strength: float = 1.0,
     preference: StylePreference | None = None,
+    replace_existing_style: bool = True,
 ) -> tuple[str, ...]:
     """把预设展开为节点并逐个应用到 ``editor``，返回新增节点 id 元组。
 
     先对全部节点做内容守卫预检：只要其中任一操作不被当前策略允许，就在修改
-    Editor 之前抛出 :class:`ContentPolicyError`，不会留下半套风格。预检通过后
-    仍逐个调用 ``Editor.add_adjustment``，因此每个节点都会进入历史与审计。
+    Editor 之前抛出 :class:`ContentPolicyError`，不会留下半套风格。默认替换此前
+    通过风格 / 子风格 / 自动方案挂载的 ``style:*`` 基底节点，避免重复堆叠多个胶片柔调。
 
     Args:
         editor: 目标 :class:`~ai_photography.core.editor.Editor`。
         look: 预设名称或 :class:`LookPreset`。
         strength: 整体力度 [0, 1.5]。
         preference: 可选个人偏好增量。
+        replace_existing_style: 是否先移除已有 ``style:*`` 风格节点（默认 True），
+            保留用户手工节点。
 
     Returns:
         新增节点 id 元组（按应用顺序）；strength=0 时为空元组。
     """
-    from ..core.editor import Editor  # 延迟导入，避免 core <-> looks 循环
+    from ..core.editor import Editor
 
     if not isinstance(editor, Editor):
         raise TypeError("editor 必须是 Editor。")
+    if not isinstance(replace_existing_style, bool):
+        raise TypeError("replace_existing_style 必须是 bool。")
     operations = build_look_adjustments(
         look, strength=strength, preference=preference
     )
+    if not operations:
+        return ()
     preset = get_look(look)
     for adjustment in operations:
         decision = editor.guard.evaluate(adjustment)
@@ -219,7 +226,10 @@ def apply_look(
                 f"被内容守卫拒绝：{decision.reason}",
                 decision=decision,
             )
+    if replace_existing_style:
+        editor.remove_group_nodes("style:")
+    group_tag = f"style:look:{preset.name}"
     node_ids: list[str] = []
     for adjustment in operations:
-        node_ids.append(editor.add_adjustment(adjustment))
+        node_ids.append(editor.add_adjustment(adjustment, group=group_tag))
     return tuple(node_ids)

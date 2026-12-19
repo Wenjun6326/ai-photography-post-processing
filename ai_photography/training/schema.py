@@ -26,8 +26,21 @@ from dataclasses import dataclass, field
 from pathlib import PurePosixPath
 from typing import Any
 
-SCHEMA_VERSION = "1.0"
+SCHEMA_VERSION = "1.1"
+SUPPORTED_SCHEMA_VERSIONS: tuple[str, ...] = ("1.0", SCHEMA_VERSION)
 SPLITS: tuple[str, ...] = ("unspecified", "train", "validation", "test")
+MASK_SUBJECT_ROLES: tuple[str, ...] = (
+    "sky",
+    "plant",
+    "building",
+    "foreground",
+    "person",
+    "defined_region",
+    "background",
+    "subject",
+    "custom",
+)
+MASK_SOURCE_TYPES: tuple[str, ...] = ("human", "model", "heuristic")
 
 _SAMPLE_ID_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 _SHA256_PATTERN = re.compile(r"^[0-9a-f]{64}$")
@@ -149,6 +162,8 @@ class MaskAsset:
     width: int
     height: int
     coverage: float
+    subject_role: str | None = None
+    source_type: str | None = None
 
     def __post_init__(self) -> None:
         _validate_relative_path(self.path, "MaskAsset.path")
@@ -163,6 +178,16 @@ class MaskAsset:
         if not 0.0 <= coverage <= 1.0:
             raise TrainingDataError("MaskAsset.coverage 必须在 [0,1] 范围内。")
         object.__setattr__(self, "coverage", coverage)
+        if self.subject_role is not None and self.subject_role not in MASK_SUBJECT_ROLES:
+            raise TrainingDataError(
+                f"MaskAsset.subject_role 必须是 {MASK_SUBJECT_ROLES!r} 之一或 None，"
+                f"实际得到 {self.subject_role!r}。"
+            )
+        if self.source_type is not None and self.source_type not in MASK_SOURCE_TYPES:
+            raise TrainingDataError(
+                f"MaskAsset.source_type 必须是 {MASK_SOURCE_TYPES!r} 之一或 None，"
+                f"实际得到 {self.source_type!r}。"
+            )
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -172,6 +197,8 @@ class MaskAsset:
             "width": self.width,
             "height": self.height,
             "coverage": self.coverage,
+            "subject_role": self.subject_role,
+            "source_type": self.source_type,
         }
 
     @classmethod
@@ -185,6 +212,8 @@ class MaskAsset:
             width=_required(mapping, "width", context),
             height=_required(mapping, "height", context),
             coverage=_required(mapping, "coverage", context),
+            subject_role=mapping.get("subject_role"),
+            source_type=mapping.get("source_type"),
         )
 
 
@@ -293,6 +322,10 @@ class TrainingSample:
     feedback: Feedback
     split: str = "unspecified"
     schema_version: str = SCHEMA_VERSION
+    substyle_id: str | None = None
+    style_profile: dict[str, Any] | None = None
+    comparison_group_id: str | None = None
+    candidate_rank: int | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.sample_id, str) or not _SAMPLE_ID_PATTERN.fullmatch(self.sample_id):
@@ -301,9 +334,10 @@ class TrainingSample:
             )
         _require_nonempty_str(self.created_at, "TrainingSample.created_at")
         _require_nonempty_str(self.app_version, "TrainingSample.app_version")
-        if self.schema_version != SCHEMA_VERSION:
+        if self.schema_version not in SUPPORTED_SCHEMA_VERSIONS:
             raise TrainingDataError(
-                f"不支持的训练样本 schema_version {self.schema_version!r}；当前支持 {SCHEMA_VERSION!r}。"
+                f"不支持的训练样本 schema_version {self.schema_version!r}；"
+                f"当前支持 {SUPPORTED_SCHEMA_VERSIONS!r}。"
             )
         if self.split not in SPLITS:
             raise TrainingDataError(f"split 必须是 {SPLITS!r} 之一，实际得到 {self.split!r}。")
@@ -339,6 +373,23 @@ class TrainingSample:
             object.__setattr__(
                 self, "analysis", _normalize_json_object(self.analysis, "TrainingSample.analysis")
             )
+        if self.substyle_id is not None:
+            _require_nonempty_str(self.substyle_id, "TrainingSample.substyle_id")
+        if self.style_profile is not None:
+            object.__setattr__(
+                self,
+                "style_profile",
+                _normalize_json_object(self.style_profile, "TrainingSample.style_profile"),
+            )
+        if self.comparison_group_id is not None:
+            if not isinstance(self.comparison_group_id, str) or not _SAMPLE_ID_PATTERN.fullmatch(
+                self.comparison_group_id
+            ):
+                raise TrainingDataError(
+                    "comparison_group_id 必须匹配 [A-Za-z0-9][A-Za-z0-9._-]{0,63}。"
+                )
+        if self.candidate_rank is not None:
+            _require_positive_int(self.candidate_rank, "TrainingSample.candidate_rank")
 
     def to_dict(self) -> dict[str, Any]:
         """转换为可严格 JSON 序列化的字典。"""
@@ -348,9 +399,13 @@ class TrainingSample:
             "created_at": self.created_at,
             "app_version": self.app_version,
             "split": self.split,
+            "substyle_id": self.substyle_id,
+            "comparison_group_id": self.comparison_group_id,
+            "candidate_rank": self.candidate_rank,
             "source": self.source.to_dict(),
             "result": self.result.to_dict(),
             "analysis": copy.deepcopy(self.analysis),
+            "style_profile": copy.deepcopy(self.style_profile),
             "masks": [mask.to_dict() for mask in self.masks],
             "nodes": [node.to_dict() for node in self.nodes],
             "feedback": self.feedback.to_dict(),
@@ -358,17 +413,14 @@ class TrainingSample:
 
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> "TrainingSample":
-        """从 :meth:`to_dict` 产生的字典恢复训练样本。
-
-        Raises:
-            TrainingDataError: 缺少字段、版本不匹配或任意嵌套结构不合法。
-        """
+        """从 :meth:`to_dict` 产生的字典恢复训练样本（向后兼容 1.0 与 1.1）。"""
         context = "TrainingSample"
         mapping = _require_mapping(data, context)
         schema_version = _required(mapping, "schema_version", context)
-        if schema_version != SCHEMA_VERSION:
+        if schema_version not in SUPPORTED_SCHEMA_VERSIONS:
             raise TrainingDataError(
-                f"不支持的训练样本 schema_version {schema_version!r}；当前支持 {SCHEMA_VERSION!r}。"
+                f"不支持的训练样本 schema_version {schema_version!r}；"
+                f"当前支持 {SUPPORTED_SCHEMA_VERSIONS!r}。"
             )
         raw_masks = _require_sequence(_required(mapping, "masks", context), "TrainingSample.masks")
         raw_nodes = _require_sequence(_required(mapping, "nodes", context), "TrainingSample.nodes")
@@ -376,6 +428,10 @@ class TrainingSample:
         analysis: dict[str, Any] | None = None
         if raw_analysis is not None:
             analysis = _normalize_json_object(raw_analysis, "TrainingSample.analysis")
+        raw_profile = mapping.get("style_profile")
+        style_profile: dict[str, Any] | None = None
+        if raw_profile is not None:
+            style_profile = _normalize_json_object(raw_profile, "TrainingSample.style_profile")
         return cls(
             sample_id=_required(mapping, "sample_id", context),
             created_at=_required(mapping, "created_at", context),
@@ -388,4 +444,8 @@ class TrainingSample:
             feedback=Feedback.from_dict(_required(mapping, "feedback", context)),
             split=mapping.get("split", "unspecified"),
             schema_version=schema_version,
+            substyle_id=mapping.get("substyle_id"),
+            style_profile=style_profile,
+            comparison_group_id=mapping.get("comparison_group_id"),
+            candidate_rank=mapping.get("candidate_rank"),
         )

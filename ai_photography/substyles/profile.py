@@ -52,7 +52,8 @@ _LUMA_WEIGHTS = np.array([0.2126, 0.7152, 0.0722], dtype=np.float32)
 _SHADOW_LUMA = 0.25
 _HIGHLIGHT_LUMA = 0.75
 _DEEP_SHADOW_LUMA = 0.02
-_DETAIL_FINE_SIGMA = 1.2
+_DETAIL_PRE_SIGMA = 1.1
+_DETAIL_MID_SIGMA = 2.8
 _DETAIL_COARSE_SIGMA = 6.0
 _COLORED_CHROMA = 0.03
 _WARM_HUE_RANGES: tuple[tuple[float, float], ...] = ((330.0, 360.0), (0.0, 110.0))
@@ -147,6 +148,10 @@ class ClarityProfile:
     mask_detail_energy: float | None = None
     nonmask_detail_energy: float | None = None
     mask_detail_ratio: float | None = None
+
+    @property
+    def masked_in_out_ratio(self) -> float | None:
+        return self.mask_detail_ratio
 
     def to_dict(self) -> dict[str, Any]:
         """转换为 JSON 友好的字典。"""
@@ -417,11 +422,18 @@ def _detail_profile(
 ) -> ClarityProfile:
     height, width = luma.shape
     contiguous = np.ascontiguousarray(luma, dtype=np.float32)
-    fine_blur = cv2.GaussianBlur(
+    pre_blur = cv2.GaussianBlur(
         contiguous,
         (0, 0),
-        sigmaX=_DETAIL_FINE_SIGMA,
-        sigmaY=_DETAIL_FINE_SIGMA,
+        sigmaX=_DETAIL_PRE_SIGMA,
+        sigmaY=_DETAIL_PRE_SIGMA,
+        borderType=cv2.BORDER_REFLECT,
+    )
+    mid_blur = cv2.GaussianBlur(
+        contiguous,
+        (0, 0),
+        sigmaX=_DETAIL_MID_SIGMA,
+        sigmaY=_DETAIL_MID_SIGMA,
         borderType=cv2.BORDER_REFLECT,
     )
     coarse_blur = cv2.GaussianBlur(
@@ -431,8 +443,8 @@ def _detail_profile(
         sigmaY=_DETAIL_COARSE_SIGMA,
         borderType=cv2.BORDER_REFLECT,
     )
-    fine_detail = np.abs(contiguous - fine_blur).astype(np.float32, copy=False)
-    coarse_detail = np.abs(contiguous - coarse_blur).astype(np.float32, copy=False)
+    fine_detail = np.abs(pre_blur - mid_blur).astype(np.float32, copy=False)
+    coarse_detail = np.abs(pre_blur - coarse_blur).astype(np.float32, copy=False)
 
     shadow = luma < np.float32(_SHADOW_LUMA)
     highlight = luma >= np.float32(_HIGHLIGHT_LUMA)

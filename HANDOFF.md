@@ -5,10 +5,10 @@
 > [`CLAUDE.md`](CLAUDE.md)、[`README.md`](README.md)、[`PROGRESS.md`](PROGRESS.md)、
 > [`docs/auto-masks.md`](docs/auto-masks.md) 与 [`docs/substyles.md`](docs/substyles.md)。
 >
-> 交接时间：2026-12-19（Asia/Shanghai）。当前阶段：**第十阶段（高光余量与色彩 / RAW / 16-bit 底座 + 三大非生成式新原语 + `mono` 预设）已完成**；
+> 交接时间：2026-12-19（Asia/Shanghai）。当前阶段：**第十一阶段（抗压缩块清晰度 + 双层软 IQR 校准 + 子风格主导配方总控 + `TrainingSample 1.1` + Agent 闭环）已完成**；
 > 后续执行计划见 [`NEXT_STEPS.md`](NEXT_STEPS.md)。
 > 仓库：<https://github.com/Wenjun6326/ai-photography-post-processing>（公开）；默认分支 `main`。
-> 第九阶段基线提交：`974177e`；后续 docs 提交会更新 `main`，以 `git log` 为准。
+> 第九阶段基线提交：`974177e`；第十与第十一阶段已合入 `main`，以 `git log` 为准。
 
 ## 0. 接手先做这三件事
 
@@ -18,12 +18,13 @@ cd D:\WriteCould
 git status --short --branch
 git log --oneline --decorate -8
 
-# 跑全套测试（当前应为 319 个通过）
+# 跑全套测试（当前应为 330 个通过）
 python -m unittest discover -s ai_photography/tests -t . -v
 ```
 
-- 当前预期：测试 **319 个全过**，版本 `0.10.0`。
-- 第十阶段已完成：包含 `BlackAndWhiteMixAdjustment`、`ClarityEffect`（仅正向）、`SplitToneEffect`（OKLab 高彩保护）、第 9 预设 `mono`、`FilmicToneEffect` 超白高光余量保留、16-bit PNG/TIFF 导出、内嵌 ICC（Display P3 / Adobe RGB → sRGB）转换与 `rawpy` 相机 RAW 直读。
+- 当前预期：测试 **330 个全过**，版本 `0.11.0`。
+- 第十一阶段已完成：包含抗 8×8 JPEG 块伪影中频清晰度、双层软 IQR 校准（`substyle-calibration/1.1` + `deviation_score`）、`AutoMaskPlanner.detect_regions` + 7 个确定性非生成式子风格配方（支持替换旧 `style:*` 基底防重复堆叠）、`TrainingSample 1.1` 成对偏好导出、`AgentToolbox` 5 个新工具（23 基础 + 7 可选）以及 `main.py substyle apply`；真实参考集校准 JSON 仍需用户在本地参考图目录生成。
+- 下一阶段（Stage 12）：归一化 `[0, 1]` 蒙版坐标、1024px 实时预览代理管线 + 节点缓存、本地零构建 Web 交互调色台。
 - 开始改动前先确认 `git status` 干净；不要 force push `main`。
 
 ### 0.1 接下来做什么（先看这里）

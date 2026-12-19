@@ -566,7 +566,7 @@ class CliTests(unittest.TestCase):
         schemas = json.loads(stdout)
         self.assertIsInstance(schemas, list)
         by_name = {item["name"]: item for item in schemas}
-        self.assertEqual(len(schemas), 18)
+        self.assertEqual(len(schemas), 23)
         self.assertIn("get_editor_state", by_name)
         self.assertIn("add_adjustment", by_name)
         self.assertIn("export_image", by_name)
@@ -577,7 +577,7 @@ class CliTests(unittest.TestCase):
         code, stdout, stderr = self._run(["tools", str(self.source), "--format", "openai"])
         self.assertEqual(code, 0, msg=stderr)
         openai_tools = json.loads(stdout)
-        self.assertEqual(len(openai_tools), 18)
+        self.assertEqual(len(openai_tools), 23)
         self.assertEqual(openai_tools[0]["type"], "function")
         self.assertEqual(
             {item["function"]["name"] for item in openai_tools},
@@ -586,7 +586,7 @@ class CliTests(unittest.TestCase):
 
         code, stdout, stderr = self._run(["tools", str(self.source)])
         self.assertEqual(code, 0, msg=stderr)
-        self.assertIn("可用 Agent 工具（18 个", stdout)
+        self.assertIn("可用 Agent 工具（23 个", stdout)
         self.assertIn("export_image", stdout)
         self.assertIn("写操作，需宿主确认", stdout)
         self.assertIn("--format openai", stdout)

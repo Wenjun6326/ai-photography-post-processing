@@ -89,6 +89,7 @@ from examples.auto_mask_workflow import run_auto_workflow
 from examples.generate_sample import generate_sample_image
 from examples.style_workflow import run_style_workflow
 from examples.substyle_workflow import (
+    run_apply as run_substyle_apply,
     run_calibrate as run_substyle_calibrate,
     run_check as run_substyle_check,
     run_list as run_substyle_list,
@@ -531,6 +532,23 @@ def _command_substyle(args: argparse.Namespace) -> int:
             mask=args.mask,
             as_json=args.json,
         )
+    if action == "apply":
+        return run_substyle_apply(
+            args.substyle,
+            args.input,
+            args.output,
+            strength=args.strength,
+            monochrome=True if args.monochrome else None,
+            bw_filter=args.bw_filter,
+            mask=args.mask,
+            provider_dir=args.provider_dir,
+            fallback_to_heuristic=not args.no_heuristic_fallback,
+            replace_existing_style=args.replace_style,
+            calibration_path=args.calibration,
+            quality=args.quality,
+            bit_depth=args.bit_depth,
+            as_json=args.json,
+        )
     raise ValueError(f"未知的 substyle 子命令：{action!r}")  # pragma: no cover
 
 
@@ -791,6 +809,65 @@ def build_parser() -> argparse.ArgumentParser:
     )
     substyle_check_parser.add_argument("--json", action="store_true", help="输出 JSON")
     substyle_check_parser.set_defaults(handler=_command_substyle)
+
+    substyle_apply_parser = substyle_subparsers.add_parser(
+        "apply", help="以子风格驱动自动蒙版并应用非生成式配方，导出成片"
+    )
+    substyle_apply_parser.add_argument("substyle", help="子风格 ID（见 substyle list）")
+    substyle_apply_parser.add_argument("input", help="输入照片路径")
+    substyle_apply_parser.add_argument("output", help="输出成片路径（不能覆盖原图）")
+    substyle_apply_parser.add_argument(
+        "--strength", type=float, default=1.0, help="整体力度 [0, 1.5]，默认 1.0"
+    )
+    substyle_apply_parser.add_argument(
+        "--monochrome",
+        action="store_true",
+        help="强制按黑白模式执行当前子风格",
+    )
+    substyle_apply_parser.add_argument(
+        "--bw-filter",
+        choices=ALLOWED_BW_PRESETS,
+        default=None,
+        help="可选：覆盖黑白子风格的光学滤镜预设",
+    )
+    substyle_apply_parser.add_argument(
+        "--mask",
+        default=None,
+        help="可选：defined_region 应更清晰区域蒙版路径",
+    )
+    substyle_apply_parser.add_argument(
+        "--provider-dir",
+        default=None,
+        help="可选：外部模型或手工蒙版目录（DirectoryMaskProvider）",
+    )
+    substyle_apply_parser.add_argument(
+        "--no-heuristic-fallback",
+        action="store_true",
+        help="禁用启发式蒙版回退（仅使用外部提供器）",
+    )
+    substyle_apply_parser.add_argument(
+        "--replace-style",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="替换已有 style:* 风格基底节点（默认开启，可用 --no-replace-style 关闭）",
+    )
+    substyle_apply_parser.add_argument(
+        "--calibration",
+        default=None,
+        help="可选：导出后立即使用该校准 JSON 检查成片",
+    )
+    substyle_apply_parser.add_argument(
+        "--quality", type=int, default=95, help="JPEG / WebP 质量 1-100，默认 95"
+    )
+    substyle_apply_parser.add_argument(
+        "--bit-depth",
+        type=int,
+        choices=(8, 16),
+        default=8,
+        help="导出位深：8（默认）或 16（仅限 PNG / TIF / TIFF）",
+    )
+    substyle_apply_parser.add_argument("--json", action="store_true", help="输出 JSON")
+    substyle_apply_parser.set_defaults(handler=_command_substyle)
     substyle_parser.set_defaults(handler=_command_substyle)
 
     return parser

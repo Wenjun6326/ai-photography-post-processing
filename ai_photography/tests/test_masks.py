@@ -263,7 +263,16 @@ class MaskProviderTests(unittest.TestCase):
     def test_subject_categories_are_reserved(self) -> None:
         self.assertEqual(
             {subject.value for subject in MaskSubject},
-            {"person", "sky", "building", "plant", "foreground", "background", "subject"},
+            {
+                "person",
+                "sky",
+                "building",
+                "plant",
+                "foreground",
+                "background",
+                "subject",
+                "defined_region",
+            },
         )
         self.assertTrue(issubclass(MaskSubject, str))
 

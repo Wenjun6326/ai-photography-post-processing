@@ -11,8 +11,11 @@
 from .dataset import TrainingDataset
 from .interfaces import AdjustmentProposal, AdjustmentRecommender
 from .schema import (
+    MASK_SOURCE_TYPES,
+    MASK_SUBJECT_ROLES,
     SCHEMA_VERSION,
     SPLITS,
+    SUPPORTED_SCHEMA_VERSIONS,
     ArtifactRef,
     Feedback,
     MaskAsset,
@@ -26,9 +29,12 @@ __all__ = [
     "AdjustmentRecommender",
     "ArtifactRef",
     "Feedback",
+    "MASK_SOURCE_TYPES",
+    "MASK_SUBJECT_ROLES",
     "MaskAsset",
     "SCHEMA_VERSION",
     "SPLITS",
+    "SUPPORTED_SCHEMA_VERSIONS",
     "TrainingDataError",
     "TrainingDataset",
     "TrainingNode",

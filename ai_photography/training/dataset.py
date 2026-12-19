@@ -19,18 +19,22 @@ import hashlib
 import json
 import os
 import re
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterator, Mapping, Sequence
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
+
+import numpy as np
 
 from ..analysis.image_analyzer import ImageAnalysis, ImageAnalyzer
 from ..core.editor import Editor
 from ..core.image import ImageData, save_image
 from ..masks.base import Mask
 from ..masks.mask_manager import MaskManager
+from ..substyles.profile import StyleProfile, analyze_style_profile
 from .schema import (
+    MASK_SUBJECT_ROLES,
     SCHEMA_VERSION,
     SPLITS,
     ArtifactRef,
@@ -75,6 +79,55 @@ def _write_bytes_atomic(path: Path, payload: bytes) -> None:
                 temporary.unlink()
             except OSError:
                 pass
+
+
+def _infer_mask_metadata(mask_name: str) -> tuple[str | None, str | None]:
+    normalized = mask_name.strip().lower()
+    if normalized.startswith("auto_"):
+        candidate = normalized[5:]
+        role = candidate if candidate in MASK_SUBJECT_ROLES else "custom"
+        return role, "heuristic"
+    if normalized.startswith("external_"):
+        candidate = normalized[9:]
+        role = candidate if candidate in MASK_SUBJECT_ROLES else "custom"
+        return role, "model"
+    if normalized in MASK_SUBJECT_ROLES:
+        return normalized, None
+    return None, None
+
+
+def _source_pixel_signature(image: ImageData) -> bytes:
+    quantized = np.rint(np.clip(image.pixels, 0.0, 1.0) * 255.0).astype(np.uint8)
+    digest = hashlib.sha256()
+    digest.update(f"{image.width}x{image.height}:".encode("ascii"))
+    digest.update(quantized.tobytes())
+    return digest.digest()
+
+
+def _normalize_style_profile_payload(
+    style_profile: StyleProfile | Mapping[str, Any] | None,
+    rendered: ImageData,
+    include_style_profile: bool,
+) -> dict[str, Any] | None:
+    if style_profile is None:
+        if include_style_profile:
+            return analyze_style_profile(rendered).to_dict()
+        return None
+    if isinstance(style_profile, StyleProfile):
+        return style_profile.to_dict()
+    if isinstance(style_profile, Mapping):
+        try:
+            normalized = json.loads(
+                json.dumps(dict(style_profile), ensure_ascii=False, allow_nan=False)
+            )
+        except (TypeError, ValueError) as exc:
+            raise TrainingDataError(
+                f"style_profile 必须可 JSON 序列化且不包含 NaN / 无穷大：{exc}"
+            ) from exc
+        if not isinstance(normalized, dict):
+            raise TrainingDataError("style_profile 必须序列化为 JSON 对象。")
+        return normalized
+    raise TypeError("style_profile 必须是 StyleProfile、映射或 None。")
 
 
 class TrainingDataset:
@@ -148,30 +201,20 @@ class TrainingDataset:
         analysis: ImageAnalysis | Mapping[str, Any] | None = None,
         split: str = "unspecified",
         sample_id: str | None = None,
+        substyle_id: str | None = None,
+        style_profile: StyleProfile | Mapping[str, Any] | None = None,
+        include_style_profile: bool = False,
+        comparison_group_id: str | None = None,
+        candidate_rank: int | None = None,
+        mask_metadata: Mapping[str, tuple[str | None, str | None]] | None = None,
     ) -> TrainingSample:
-        """把编辑器当前状态保存为一个训练样本并追加到 JSONL 索引。
-
-        Args:
-            editor: 已完成编辑的 :class:`~ai_photography.core.editor.Editor`；原始
-                照片与节点 / 蒙版都从中读取，不会被修改。
-            feedback: 可选用户 / 专家反馈（1-5 星评分、标签、备注）。
-            analysis: 可选分析结果；可以传 :class:`ImageAnalysis` 或可 JSON 序列化
-                的映射。为 None 时使用数据集配置的分析器分析**原图**。
-            split: ``"unspecified"``（默认）、``"train"``、``"validation"`` 或 ``"test"``。
-            sample_id: 可选样本 id（字母数字开头，允许字母、数字、``.``、``_``、``-``，
-                长度 1-64）；省略时自动生成。重复 id 会被拒绝。
-
-        Returns:
-            写入的 :class:`TrainingSample`。
-
-        Raises:
-            TypeError: ``editor`` / ``feedback`` / ``analysis`` 类型不正确。
-            TrainingDataError: 参数或样本数据不合法、id 冲突、文件写入失败。
-        """
+        """把编辑器当前状态保存为一个训练样本并追加到 JSONL 索引。"""
         if not isinstance(editor, Editor):
             raise TypeError("editor 必须是 Editor。")
         if feedback is not None and not isinstance(feedback, Feedback):
             raise TypeError("feedback 必须是 Feedback 或 None。")
+        if not isinstance(include_style_profile, bool):
+            raise TypeError("include_style_profile 必须是 bool。")
         if split not in SPLITS:
             raise TrainingDataError(f"split 必须是 {SPLITS!r} 之一，实际得到 {split!r}。")
 
@@ -209,7 +252,6 @@ class TrainingDataset:
         else:
             raise TypeError("analysis 必须是 ImageAnalysis、映射或 None。")
 
-        # 预先序列化节点，避免在写出图片 / 蒙版之后才发现调整不可序列化。
         serialized_nodes: list[tuple[Any, dict[str, Any]]] = []
         for node in editor.nodes:
             try:
@@ -227,6 +269,9 @@ class TrainingDataset:
                 f"样本产物已存在（可能是未写入索引的遗留文件）：{result_path}。请更换 sample_id。"
             )
         rendered = editor.render()
+        profile_payload = _normalize_style_profile_payload(
+            style_profile, rendered, include_style_profile
+        )
         save_image(rendered, result_path)
         result_ref = ArtifactRef(
             path=result_relative,
@@ -237,12 +282,11 @@ class TrainingDataset:
         )
 
         source_ref = self._write_source(editor.original, sample_id)
-        nodes, masks = self._write_nodes_and_masks(editor, sample_id, serialized_nodes)
+        nodes, masks = self._write_nodes_and_masks(
+            editor, sample_id, serialized_nodes, mask_metadata=mask_metadata
+        )
 
-        try:
-            from .. import __version__
-        except Exception:  # pragma: no cover - 仅在异常打包环境下触发
-            __version__ = "unknown"
+        from .. import __version__
 
         sample = TrainingSample(
             sample_id=sample_id,
@@ -256,6 +300,10 @@ class TrainingDataset:
             feedback=sample_feedback,
             split=split,
             schema_version=SCHEMA_VERSION,
+            substyle_id=substyle_id,
+            style_profile=profile_payload,
+            comparison_group_id=comparison_group_id,
+            candidate_rank=candidate_rank,
         )
 
         line = json.dumps(sample.to_dict(), ensure_ascii=False, allow_nan=False)
@@ -270,6 +318,81 @@ class TrainingDataset:
             ) from exc
         self._existing_ids.add(sample_id)
         return sample
+
+    def add_comparison_group(
+        self,
+        candidates: Sequence[Editor],
+        *,
+        ranks: Sequence[int] | None = None,
+        feedbacks: Sequence[Feedback | None] | None = None,
+        substyle_ids: Sequence[str | None] | None = None,
+        substyle_id: str | None = None,
+        split: str = "unspecified",
+        comparison_group_id: str | None = None,
+        include_style_profile: bool = True,
+        mask_metadata: Mapping[str, tuple[str | None, str | None]] | None = None,
+    ) -> tuple[TrainingSample, ...]:
+        """将同一原图的多个候选编辑方案记录为一个成对 / 排序对比组（供审美排序模型训练）。"""
+        if isinstance(candidates, (str, bytes)) or not isinstance(candidates, Sequence):
+            raise TypeError("candidates 必须是 Editor 序列。")
+        candidate_list = list(candidates)
+        if len(candidate_list) < 2:
+            raise TrainingDataError("成对对比组至少需要 2 个候选 Editor。")
+        for editor in candidate_list:
+            if not isinstance(editor, Editor):
+                raise TypeError("candidates 中的每一项都必须是 Editor。")
+
+        baseline_sig = _source_pixel_signature(candidate_list[0].original)
+        for index, editor in enumerate(candidate_list[1:], start=2):
+            if _source_pixel_signature(editor.original) != baseline_sig:
+                raise TrainingDataError(
+                    f"第 {index} 个候选方案的原图与首个候选方案不一致；"
+                    "同一 comparison_group_id 只能包含同一张原始照片的不同候选方案。"
+                )
+
+        if ranks is None:
+            resolved_ranks = list(range(1, len(candidate_list) + 1))
+        else:
+            resolved_ranks = list(ranks)
+            if len(resolved_ranks) != len(candidate_list):
+                raise TrainingDataError("ranks 长度必须与 candidates 一致。")
+
+        if feedbacks is None:
+            resolved_feedbacks: list[Feedback | None] = [None] * len(candidate_list)
+        else:
+            resolved_feedbacks = list(feedbacks)
+            if len(resolved_feedbacks) != len(candidate_list):
+                raise TrainingDataError("feedbacks 长度必须与 candidates 一致。")
+
+        if substyle_ids is None:
+            resolved_substyles: list[str | None] = [substyle_id] * len(candidate_list)
+        else:
+            resolved_substyles = list(substyle_ids)
+            if len(resolved_substyles) != len(candidate_list):
+                raise TrainingDataError("substyle_ids 长度必须与 candidates 一致。")
+
+        group_id = (
+            comparison_group_id
+            if comparison_group_id is not None
+            else f"cmp_{uuid4().hex[:12]}"
+        )
+        recorded: list[TrainingSample] = []
+        for editor, rank, fb, item_substyle in zip(
+            candidate_list, resolved_ranks, resolved_feedbacks, resolved_substyles
+        ):
+            recorded.append(
+                self.add_sample(
+                    editor,
+                    feedback=fb,
+                    split=split,
+                    substyle_id=item_substyle,
+                    include_style_profile=include_style_profile,
+                    comparison_group_id=group_id,
+                    candidate_rank=rank,
+                    mask_metadata=mask_metadata,
+                )
+            )
+        return tuple(recorded)
 
     # ------------------------------------------------------------------
     # 内部辅助
@@ -318,6 +441,8 @@ class TrainingDataset:
         editor: Editor,
         sample_id: str,
         serialized_nodes: list[tuple[Any, dict[str, Any]]],
+        *,
+        mask_metadata: Mapping[str, tuple[str | None, str | None]] | None = None,
     ) -> tuple[tuple[TrainingNode, ...], tuple[MaskAsset, ...]]:
         mask_by_digest: dict[str, str] = {}
         mask_assets: list[MaskAsset] = []
@@ -338,6 +463,12 @@ class TrainingDataset:
                             f"蒙版产物已存在（可能是未写入索引的遗留文件）：{absolute}。请更换 sample_id。"
                         )
                     MaskManager.save(node.mask, absolute)
+                    inferred_role, inferred_source = _infer_mask_metadata(node.mask.name)
+                    explicit = None
+                    if mask_metadata is not None:
+                        explicit = mask_metadata.get(node.id) or mask_metadata.get(node.mask.name)
+                    subject_role = explicit[0] if explicit is not None else inferred_role
+                    source_type = explicit[1] if explicit is not None else inferred_source
                     mask_asset = MaskAsset(
                         path=relative,
                         sha256=_sha256_file(absolute),
@@ -345,6 +476,8 @@ class TrainingDataset:
                         width=node.mask.width,
                         height=node.mask.height,
                         coverage=float(node.mask.weights.mean()),
+                        subject_role=subject_role,
+                        source_type=source_type,
                     )
                     mask_assets.append(mask_asset)
                     mask_by_digest[digest] = relative

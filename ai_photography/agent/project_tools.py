@@ -193,6 +193,10 @@ def register_training_tools(
         notes: str = "",
         split: str = "unspecified",
         sample_id: str | None = None,
+        substyle_id: str | None = None,
+        include_style_profile: bool = False,
+        comparison_group_id: str | None = None,
+        candidate_rank: int | None = None,
     ) -> dict[str, Any]:
         feedback = Feedback(
             rating=rating,
@@ -204,10 +208,19 @@ def register_training_tools(
             feedback=feedback,
             split=split,
             sample_id=sample_id,
+            substyle_id=substyle_id,
+            include_style_profile=include_style_profile,
+            comparison_group_id=comparison_group_id,
+            candidate_rank=candidate_rank,
         )
         return {
+            "schema_version": sample.schema_version,
             "sample_id": sample.sample_id,
             "split": sample.split,
+            "substyle_id": sample.substyle_id,
+            "comparison_group_id": sample.comparison_group_id,
+            "candidate_rank": sample.candidate_rank,
+            "has_style_profile": sample.style_profile is not None,
             "created_at": sample.created_at,
             "app_version": sample.app_version,
             "source": sample.source.to_dict(),
@@ -258,6 +271,26 @@ def register_training_tools(
                     "type": "string",
                     "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$",
                     "description": "可选样本 id（字母数字开头，允许字母/数字/._-，长度 1-64）；省略自动生成",
+                },
+                "substyle_id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "可选关联子风格 ID（Schema 1.1）",
+                },
+                "include_style_profile": {
+                    "type": "boolean",
+                    "default": False,
+                    "description": "是否随样本记录成片的 52 项 StyleProfile 特征（Schema 1.1）",
+                },
+                "comparison_group_id": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$",
+                    "description": "可选成对对比组 ID，用于关联同一原图的多个候选方案",
+                },
+                "candidate_rank": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "可选候选排名（从 1 开始，1 为最佳）",
                 },
             },
             "additionalProperties": False,

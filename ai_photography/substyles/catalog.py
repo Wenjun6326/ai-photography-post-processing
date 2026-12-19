@@ -55,6 +55,14 @@ IMPLEMENTATION_STATUSES: tuple[str, ...] = (
     "constraints_only",
     "recipe_available",
 )
+METRIC_ROLES: tuple[str, ...] = (
+    "scene_admission",
+    "adjustable",
+)
+METRIC_ROLE_LABELS: dict[str, str] = {
+    "scene_admission": "场景准入指标",
+    "adjustable": "后期可调目标",
+}
 MASK_ROLES: tuple[str, ...] = (
     "defined_region",
     "subject",
@@ -114,6 +122,8 @@ class SubstyleSpec:
     reference_ids: tuple[str, ...]
     operation_logic: tuple[OperationLogic, ...]
     key_metrics: tuple[str, ...]
+    scene_admission_metrics: tuple[str, ...] = ()
+    adjustable_metrics: tuple[str, ...] = ()
     required_masks: tuple[str, ...] = ()
     implementation_status: str = "constraints_only"
     calibration_note: str = ""
@@ -167,6 +177,28 @@ class SubstyleSpec:
                 f"SubstyleSpec {self.id!r} 引用了未知度量：{unknown_metrics!r}。"
             )
 
+        for field_name in ("scene_admission_metrics", "adjustable_metrics"):
+            group = getattr(self, field_name)
+            if not isinstance(group, tuple) or any(not isinstance(item, str) for item in group):
+                raise SubstyleError(f"SubstyleSpec.{field_name} 必须是字符串 tuple。")
+            if len(set(group)) != len(group):
+                raise SubstyleError(f"SubstyleSpec {self.id!r} 的 {field_name} 有重复。")
+        key_set = set(self.key_metrics)
+        scene_set = set(self.scene_admission_metrics)
+        adjustable_set = set(self.adjustable_metrics)
+        if not scene_set.issubset(key_set) or not adjustable_set.issubset(key_set):
+            raise SubstyleError(
+                f"SubstyleSpec {self.id!r} 的 scene_admission_metrics / adjustable_metrics 必须属于 key_metrics。"
+            )
+        if scene_set & adjustable_set:
+            raise SubstyleError(
+                f"SubstyleSpec {self.id!r} 的 scene_admission_metrics 与 adjustable_metrics 不能重叠。"
+            )
+        if (scene_set or adjustable_set) and (scene_set | adjustable_set) != key_set:
+            raise SubstyleError(
+                f"SubstyleSpec {self.id!r} 的两层指标必须完整划分 key_metrics。"
+            )
+
         if not isinstance(self.required_masks, tuple):
             raise SubstyleError("SubstyleSpec.required_masks 必须是 tuple。")
         for role in self.required_masks:
@@ -181,6 +213,14 @@ class SubstyleSpec:
         for name in ("calibration_note", "notes"):
             if not isinstance(getattr(self, name), str):
                 raise SubstyleError(f"SubstyleSpec.{name} 必须是字符串。")
+
+    def metric_role(self, metric: str) -> str:
+        """返回指定度量在当前子风格中的层级角色（scene_admission 或 adjustable）。"""
+        if metric not in self.key_metrics:
+            raise SubstyleError(f"度量 {metric!r} 不是子风格 {self.id!r} 的 key_metrics 之一。")
+        if metric in self.scene_admission_metrics:
+            return "scene_admission"
+        return "adjustable"
 
     def operation(self, dimension: str) -> OperationLogic:
         """读取某一维度的操作逻辑。
@@ -210,6 +250,8 @@ class SubstyleSpec:
             ],
             "operation_logic": [item.to_dict() for item in self.operation_logic],
             "key_metrics": list(self.key_metrics),
+            "scene_admission_metrics": list(self.scene_admission_metrics),
+            "adjustable_metrics": list(self.adjustable_metrics),
             "required_masks": list(self.required_masks),
             "implementation_status": self.implementation_status,
             "calibration_note": self.calibration_note,
@@ -276,9 +318,28 @@ _SUBSTYLES: tuple[SubstyleSpec, ...] = (
             "clarity.detail_share_highlight",
             "clarity.center_periphery_detail_ratio",
         ),
+        scene_admission_metrics=(
+            "tone.shadow_fraction",
+            "tone.tonal_entropy_bits",
+            "clarity.center_periphery_detail_ratio",
+        ),
+        adjustable_metrics=(
+            "color.monochrome",
+            "tone.luminance_p05",
+            "tone.luminance_p25",
+            "tone.shadow_span",
+            "tone.deep_shadow_fraction",
+            "tone.clipped_dark_fraction",
+            "tone.luminance_p95",
+            "tone.highlight_span",
+            "clarity.detail_energy_fine",
+            "clarity.detail_share_shadow",
+            "clarity.detail_share_highlight",
+        ),
+        implementation_status="recipe_available",
         calibration_note=(
             "暗部与高光数值高度依赖拍摄场景；先按场景（强光 / 阴影 / 夜景）分组看稳定性，"
-            "不要只取整体最小 / 最大值；小样本包络不代表艺术家标准。"
+            "不要只取整体最小 / 最大值；已提供启发式非生成式配方，真实参考集校准 JSON 仍需用户本地生成。"
         ),
         notes=(
             "公开资料强调 Rui Palha 的几何、人的比例与里斯本街头；本项目未下载 / 分析"
@@ -325,9 +386,26 @@ _SUBSTYLES: tuple[SubstyleSpec, ...] = (
             "clarity.detail_share_highlight",
             "clarity.center_periphery_detail_ratio",
         ),
+        scene_admission_metrics=(
+            "tone.highlight_fraction",
+            "tone.shadow_fraction",
+            "tone.tonal_entropy_bits",
+            "clarity.center_periphery_detail_ratio",
+        ),
+        adjustable_metrics=(
+            "color.monochrome",
+            "tone.luminance_p05",
+            "tone.luminance_p25",
+            "tone.luminance_p95",
+            "tone.highlight_span",
+            "tone.clipped_bright_fraction",
+            "clarity.detail_energy_fine",
+            "clarity.detail_share_highlight",
+        ),
+        implementation_status="recipe_available",
         calibration_note=(
             "“光感”受拍摄时间 / 天气影响很大；黑白街头的高光比例与硬边程度差异可能"
-            "很大，建议多场景、多时段取样，避免把晴天硬光当作唯一目标。"
+            "很大，建议多场景、多时段取样；已提供启发式非生成式配方，真实参考集校准 JSON 仍需用户本地生成。"
         ),
         notes=(
             "参考 Dimpy Bhalotia 的个人作品流与 Pure Street Photography 策展平台；"
@@ -380,9 +458,28 @@ _SUBSTYLES: tuple[SubstyleSpec, ...] = (
             "clarity.detail_share_shadow",
             "clarity.detail_share_highlight",
         ),
+        scene_admission_metrics=(
+            "color.colored_fraction",
+            "color.neutral_area_fraction",
+            "color.warm_area_fraction",
+            "color.cool_area_fraction",
+            "color.hue_entropy_bits",
+        ),
+        adjustable_metrics=(
+            "color.mean_chroma",
+            "color.chroma_p95",
+            "color.warm_cool_balance",
+            "color.warm_highlight_fraction",
+            "color.cool_shadow_fraction",
+            "tone.luminance_p05",
+            "tone.highlight_span",
+            "clarity.detail_share_shadow",
+            "clarity.detail_share_highlight",
+        ),
+        implementation_status="recipe_available",
         calibration_note=(
             "Leiter 的作品横跨彩色 / 黑白、强反射与柔焦；不要把全部作品混成一个子风格。"
-            "建议只挑“彩色层次与反射”样本，并把黑白或高彩样本排除后再校准。"
+            "建议只挑“彩色层次与反射”样本；已提供启发式非生成式配方，真实参考集校准 JSON 仍需用户本地生成。"
         ),
         notes=(
             "Saul Leiter 的 Instagram 分享页是纪念性质、非本人运营；官方基金会是更权威"
@@ -431,11 +528,26 @@ _SUBSTYLES: tuple[SubstyleSpec, ...] = (
             "tone.shadow_span",
             "tone.tonal_entropy_bits",
         ),
+        scene_admission_metrics=(
+            "clarity.mask_coverage",
+            "tone.tonal_entropy_bits",
+        ),
+        adjustable_metrics=(
+            "color.monochrome",
+            "clarity.mask_detail_energy",
+            "clarity.nonmask_detail_energy",
+            "clarity.mask_detail_ratio",
+            "clarity.center_periphery_detail_ratio",
+            "clarity.detail_energy_fine",
+            "clarity.detail_share_shadow",
+            "clarity.detail_share_highlight",
+            "tone.shadow_span",
+        ),
         required_masks=("defined_region",),
+        implementation_status="recipe_available",
         calibration_note=(
             "必须为每张参考图提供“应更清晰区域”的蒙版（可用 --mask-dir 或显式 masks）；"
-            "蒙版不应默认等于人物主体，而应指向画面中真正被分配清晰度的动机。缺少蒙版时"
-            "mask_* 指标不会校准，检查结果会是 partial，而不是假装通过。"
+            "缺少蒙版时 mask_* 指标不会校准，配方也不会对整图盲目锐化；真实参考集校准 JSON 仍需用户本地生成。"
         ),
         notes=(
             "参考 Dario Bonetto 的 Urban Dissociation 系列；公开介绍指出反射 / 屏幕光"
@@ -488,10 +600,27 @@ _SUBSTYLES: tuple[SubstyleSpec, ...] = (
             "color.cool_shadow_fraction",
             "clarity.detail_share_shadow",
         ),
+        scene_admission_metrics=(
+            "tone.shadow_fraction",
+            "color.warm_area_fraction",
+            "color.cool_area_fraction",
+        ),
+        adjustable_metrics=(
+            "tone.luminance_p05",
+            "tone.deep_shadow_fraction",
+            "tone.shadow_span",
+            "tone.luminance_p95",
+            "tone.highlight_span",
+            "color.mean_chroma",
+            "color.warm_cool_balance",
+            "color.warm_highlight_fraction",
+            "color.cool_shadow_fraction",
+            "clarity.detail_share_shadow",
+        ),
+        implementation_status="recipe_available",
         calibration_note=(
             "Hido 的 Homes at Night 包含不同季节 / 天气 / 灯光；暖窗面积与亮度差异大。"
-            "建议按“有窗光 / 少窗光 / 无窗光”分组，先看暖高光与冷阴影关系是否稳定，"
-            "再决定约束；不要把整体平均色温当作唯一指标。"
+            "建议按“有窗光 / 少窗光 / 无窗光”分组；已提供启发式非生成式配方，真实参考集校准 JSON 仍需用户本地生成。"
         ),
         notes=(
             "参考 Todd Hido 的 Homes at Night / Interiors / Landscapes；公开评论指出"
@@ -541,10 +670,27 @@ _SUBSTYLES: tuple[SubstyleSpec, ...] = (
             "color.hue_entropy_bits",
             "clarity.detail_share_highlight",
         ),
+        scene_admission_metrics=(
+            "tone.shadow_fraction",
+            "color.warm_area_fraction",
+            "color.cool_area_fraction",
+            "color.hue_entropy_bits",
+        ),
+        adjustable_metrics=(
+            "tone.luminance_p05",
+            "tone.deep_shadow_fraction",
+            "tone.luminance_p95",
+            "color.mean_chroma",
+            "color.chroma_p95",
+            "color.warm_cool_balance",
+            "color.warm_highlight_fraction",
+            "color.cool_shadow_fraction",
+            "clarity.detail_share_highlight",
+        ),
+        implementation_status="recipe_available",
         calibration_note=(
             "参考以 Instagram 为主，场景（车站 / 街道 / 便利店 / 雨夜 / 雾天）差异大；"
-            "建议分场景收集本地样本，把雨雾反光与纯夜景分开校准，避免把天气效果当作"
-            "调色参数。"
+            "建议分场景收集本地样本；已提供启发式非生成式配方，真实参考集校准 JSON 仍需用户本地生成。"
         ),
         notes=(
             "Lasse Erkola 主要发布于 Instagram；本项目未抓取作品，具体数值需本地参考集"
@@ -596,10 +742,28 @@ _SUBSTYLES: tuple[SubstyleSpec, ...] = (
             "clarity.detail_energy_fine",
             "clarity.center_periphery_detail_ratio",
         ),
+        scene_admission_metrics=(
+            "color.colored_fraction",
+            "color.hue_entropy_bits",
+            "color.hue_entropy_normalized",
+            "color.warm_area_fraction",
+            "color.cool_area_fraction",
+            "tone.shadow_fraction",
+            "tone.tonal_entropy_bits",
+        ),
+        adjustable_metrics=(
+            "color.mean_chroma",
+            "color.chroma_p95",
+            "color.warm_cool_balance",
+            "tone.deep_shadow_fraction",
+            "tone.luminance_p95",
+            "clarity.detail_energy_fine",
+            "clarity.center_periphery_detail_ratio",
+        ),
+        implementation_status="recipe_available",
         calibration_note=(
-            "高复杂度撞色很大程度上依赖现场构图与光线；数值高不代表风格成立。建议"
-            "把“高彩但乱”的样本与目标样本都纳入校准对照，观察稳定区间而不是追求"
-            "单一最大值。"
+            "高复杂度撞色很大程度上依赖现场构图与光线；数值高不代表风格成立。"
+            "已提供启发式非生成式配方，真实参考集校准 JSON 仍需用户本地生成。"
         ),
         notes=(
             "参考 Alex Webb 与 Rebecca Norris Webb 的联合账号及个人网站；账号含展览 / "
@@ -648,6 +812,8 @@ def reference_substyles(reference_id: str) -> tuple[SubstyleSpec, ...]:
 __all__ = [
     "IMPLEMENTATION_STATUSES",
     "MASK_ROLES",
+    "METRIC_ROLES",
+    "METRIC_ROLE_LABELS",
     "OPERATION_DIMENSIONS",
     "OPERATION_LABELS",
     "OperationLogic",

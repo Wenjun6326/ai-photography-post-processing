@@ -11,8 +11,10 @@ import hashlib
 from pathlib import Path
 from typing import Any
 
+from ..adjustments import ALLOWED_BW_PRESETS
 from ..adjustments.base import AdjustmentError
 from ..analysis.image_analyzer import ImageAnalyzer
+from ..auto import AutoMaskPlanner, apply_auto_plan as apply_editor_auto_plan
 from ..core.editor import Editor
 from ..core.pipeline import AdjustmentNode
 from ..looks import (
@@ -24,7 +26,17 @@ from ..looks import (
     list_looks as list_look_presets,
     look_names,
 )
-from ..masks.base import Mask
+from ..masks.base import Mask, MaskError
+from ..masks.directory import DirectoryMaskProvider
+from ..substyles import (
+    DEFAULT_MAX_SIDE,
+    SubstyleError,
+    analyze_style_profile as compute_style_profile,
+    apply_substyle as apply_editor_substyle,
+    check_substyle as run_check_substyle,
+    load_calibration,
+    substyle_names,
+)
 from .catalog import (
     MASK_SPEC_SCHEMA,
     build_adjustment,
@@ -365,6 +377,7 @@ def register_editor_tools(
         look: str,
         strength: float = 1.0,
         preference: dict[str, Any] | None = None,
+        replace_existing_style: bool = True,
     ) -> dict[str, Any]:
         try:
             chosen = get_look_preset(look)
@@ -372,7 +385,11 @@ def register_editor_tools(
                 StylePreference.from_dict(preference) if preference is not None else None
             )
             node_ids = apply_editor_look(
-                editor, chosen, strength=strength, preference=built_preference
+                editor,
+                chosen,
+                strength=strength,
+                preference=built_preference,
+                replace_existing_style=replace_existing_style,
             )
         except AdjustmentError as exc:
             raise ToolValidationError(f"风格预设参数无效：{exc}") from exc
@@ -440,6 +457,11 @@ def register_editor_tools(
                         for name in PREFERENCE_FIELDS
                     },
                     "additionalProperties": False,
+                },
+                "replace_existing_style": {
+                    "type": "boolean",
+                    "default": True,
+                    "description": "是否先替换已有的 style:* 风格基底节点（默认 true），避免重复堆叠",
                 },
             },
             "required": ["look"],
@@ -697,6 +719,347 @@ def register_editor_tools(
         redo,
         read_only=False,
         category="history",
+    )
+
+    def _build_provider(provider_dir: str | None) -> DirectoryMaskProvider | None:
+        if provider_dir is None:
+            return None
+        try:
+            return DirectoryMaskProvider(provider_dir)
+        except MaskError as exc:
+            raise ToolValidationError(f"外部蒙版目录无效：{exc}") from exc
+
+    def preview_auto_plan(
+        strength: float = 1.0,
+        monochrome: bool | None = None,
+        bw_filter: str = "neutral",
+        provider_dir: str | None = None,
+        fallback_to_heuristic: bool = True,
+    ) -> dict[str, Any]:
+        provider = _build_provider(provider_dir)
+        try:
+            planner = AutoMaskPlanner(
+                provider=provider, fallback_to_heuristic=fallback_to_heuristic
+            )
+            plan = planner.plan(
+                editor.original,
+                strength=strength,
+                monochrome=monochrome,
+                bw_filter=bw_filter,
+            )
+        except (AdjustmentError, MaskError, ValueError) as exc:
+            raise ToolValidationError(f"自动蒙版规划参数无效：{exc}") from exc
+        return {"plan": plan.to_dict()}
+
+    registry.register_tool(
+        "preview_auto_plan",
+        "只读预览针对原图的自动蒙版与局部调整计划（不修改编辑器）；可指定黑白覆盖、滤镜或外部蒙版目录。",
+        {
+            "type": "object",
+            "properties": {
+                "strength": {
+                    "type": "number",
+                    "minimum": 0.0,
+                    "maximum": 1.5,
+                    "default": 1.0,
+                    "description": "整体力度 [0, 1.5]，默认 1.0",
+                },
+                "monochrome": {
+                    "type": "boolean",
+                    "description": "可选：true 强制黑白方案，false 强制彩色方案；省略按原图自动判定",
+                },
+                "bw_filter": {
+                    "type": "string",
+                    "enum": list(ALLOWED_BW_PRESETS),
+                    "default": "neutral",
+                    "description": "黑白通道混合滤镜预设，默认 neutral",
+                },
+                "provider_dir": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "可选外部模型或手工蒙版目录路径",
+                },
+                "fallback_to_heuristic": {
+                    "type": "boolean",
+                    "default": True,
+                    "description": "外部提供器缺失类别时是否回退到启发式，默认 true",
+                },
+            },
+            "additionalProperties": False,
+        },
+        preview_auto_plan,
+        read_only=True,
+        category="analysis",
+    )
+
+    def apply_auto_plan_tool(
+        strength: float = 1.0,
+        monochrome: bool | None = None,
+        bw_filter: str = "neutral",
+        provider_dir: str | None = None,
+        fallback_to_heuristic: bool = True,
+        replace_existing_style: bool = True,
+    ) -> dict[str, Any]:
+        provider = _build_provider(provider_dir)
+        try:
+            planner = AutoMaskPlanner(
+                provider=provider, fallback_to_heuristic=fallback_to_heuristic
+            )
+            plan = planner.plan(
+                editor.original,
+                strength=strength,
+                monochrome=monochrome,
+                bw_filter=bw_filter,
+            )
+        except (AdjustmentError, MaskError, ValueError) as exc:
+            raise ToolValidationError(f"自动蒙版规划参数无效：{exc}") from exc
+        node_ids = apply_editor_auto_plan(
+            editor, plan, replace_existing_style=replace_existing_style
+        )
+        return {
+            "plan": plan.to_dict(),
+            "node_ids": list(node_ids),
+            "history_index": editor.history_index,
+            "history_length": len(editor.history_entries),
+            "audit_length": len(editor.audit_entries),
+            "can_undo": editor.can_undo,
+        }
+
+    registry.register_tool(
+        "apply_auto_plan",
+        "自动检测区域蒙版并将局部后期计划应用到编辑器（先经过内容守卫原子预检，默认替换旧 style:* 基底节点）。",
+        {
+            "type": "object",
+            "properties": {
+                "strength": {
+                    "type": "number",
+                    "minimum": 0.0,
+                    "maximum": 1.5,
+                    "default": 1.0,
+                    "description": "整体力度 [0, 1.5]，默认 1.0",
+                },
+                "monochrome": {
+                    "type": "boolean",
+                    "description": "可选：true 强制黑白方案，false 强制彩色方案；省略自动判定",
+                },
+                "bw_filter": {
+                    "type": "string",
+                    "enum": list(ALLOWED_BW_PRESETS),
+                    "default": "neutral",
+                    "description": "黑白通道混合滤镜预设，默认 neutral",
+                },
+                "provider_dir": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "可选外部模型或手工蒙版目录路径",
+                },
+                "fallback_to_heuristic": {
+                    "type": "boolean",
+                    "default": True,
+                    "description": "外部提供器缺失类别时是否回退到启发式，默认 true",
+                },
+                "replace_existing_style": {
+                    "type": "boolean",
+                    "default": True,
+                    "description": "是否先替换已有的 style:* 风格基底节点（默认 true）",
+                },
+            },
+            "additionalProperties": False,
+        },
+        apply_auto_plan_tool,
+        read_only=False,
+        category="editing",
+    )
+
+    def analyze_style_profile_tool(
+        target: str = "current",
+        mask: dict[str, Any] | None = None,
+        max_side: int = DEFAULT_MAX_SIDE,
+    ) -> dict[str, Any]:
+        image = editor.original if target == "original" else editor.render()
+        built_mask = (
+            build_mask_spec(mask, width=image.width, height=image.height)
+            if mask is not None
+            else None
+        )
+        try:
+            profile = compute_style_profile(image, built_mask, max_side=max_side)
+        except SubstyleError as exc:
+            raise ToolValidationError(f"风格度量参数无效：{exc}") from exc
+        return {"target": target, "profile": profile.to_dict()}
+
+    registry.register_tool(
+        "analyze_style_profile",
+        "只读计算原图或当前渲染结果的 52 项风格度量（影调、抗压缩块清晰度分配、OKLab 冷暖面积与色相复杂度）。",
+        {
+            "type": "object",
+            "properties": {
+                "target": {
+                    "type": "string",
+                    "enum": ["original", "current"],
+                    "default": "current",
+                    "description": "分析原图 original 或当前渲染结果 current，默认 current",
+                },
+                "mask": MASK_SPEC_SCHEMA,
+                "max_side": {
+                    "type": "integer",
+                    "minimum": 64,
+                    "maximum": 8192,
+                    "default": DEFAULT_MAX_SIDE,
+                    "description": "分析长边上限（64-8192），默认 1024",
+                },
+            },
+            "additionalProperties": False,
+        },
+        analyze_style_profile_tool,
+        read_only=True,
+        category="analysis",
+    )
+
+    def check_substyle_tool(
+        substyle_id: str,
+        calibration_path: str,
+        target: str = "current",
+        mask: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        image = editor.original if target == "original" else editor.render()
+        built_mask = (
+            build_mask_spec(mask, width=image.width, height=image.height)
+            if mask is not None
+            else None
+        )
+        try:
+            calibration = load_calibration(calibration_path)
+            result = run_check_substyle(substyle_id, calibration, image, built_mask)
+        except SubstyleError as exc:
+            raise ToolValidationError(f"子风格检查失败：{exc}") from exc
+        return {"target": target, "check": result.to_dict()}
+
+    registry.register_tool(
+        "check_substyle",
+        "只读使用本地校准 JSON 检查原图或当前成片与指定子风格的匹配度（输出场景准入与后期可调双层评估及连续偏离度得分）。",
+        {
+            "type": "object",
+            "properties": {
+                "substyle_id": {
+                    "type": "string",
+                    "enum": list(substyle_names()),
+                    "description": "目标子风格 ID",
+                },
+                "calibration_path": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "本地子风格校准 JSON 文件路径",
+                },
+                "target": {
+                    "type": "string",
+                    "enum": ["original", "current"],
+                    "default": "current",
+                    "description": "检查原图 original 或当前渲染结果 current，默认 current",
+                },
+                "mask": MASK_SPEC_SCHEMA,
+            },
+            "required": ["substyle_id", "calibration_path"],
+            "additionalProperties": False,
+        },
+        check_substyle_tool,
+        read_only=True,
+        category="analysis",
+    )
+
+    def apply_substyle_tool(
+        substyle_id: str,
+        strength: float = 1.0,
+        monochrome: bool | None = None,
+        bw_filter: str | None = None,
+        defined_region_mask: dict[str, Any] | None = None,
+        provider_dir: str | None = None,
+        fallback_to_heuristic: bool = True,
+        replace_existing_style: bool = True,
+    ) -> dict[str, Any]:
+        provider = _build_provider(provider_dir)
+        built_mask = (
+            build_mask_spec(
+                defined_region_mask,
+                width=editor.original.width,
+                height=editor.original.height,
+            )
+            if defined_region_mask is not None
+            else None
+        )
+        try:
+            plan, node_ids = apply_editor_substyle(
+                editor,
+                substyle_id,
+                strength=strength,
+                provider=provider,
+                defined_region_mask=built_mask,
+                monochrome=monochrome,
+                bw_filter=bw_filter,
+                fallback_to_heuristic=fallback_to_heuristic,
+                replace_existing_style=replace_existing_style,
+            )
+        except (AdjustmentError, MaskError, SubstyleError, ValueError) as exc:
+            raise ToolValidationError(f"应用子风格参数无效：{exc}") from exc
+        return {
+            "plan": plan.to_dict(),
+            "node_ids": list(node_ids),
+            "history_index": editor.history_index,
+            "history_length": len(editor.history_entries),
+            "audit_length": len(editor.audit_entries),
+            "can_undo": editor.can_undo,
+        }
+
+    registry.register_tool(
+        "apply_substyle",
+        "按指定子风格 ID 驱动自动蒙版并应用非生成式配方到编辑器（默认先替换旧 style:* 基底节点，防重复堆叠并保留手工节点）。",
+        {
+            "type": "object",
+            "properties": {
+                "substyle_id": {
+                    "type": "string",
+                    "enum": list(substyle_names()),
+                    "description": "子风格 ID",
+                },
+                "strength": {
+                    "type": "number",
+                    "minimum": 0.0,
+                    "maximum": 1.5,
+                    "default": 1.0,
+                    "description": "整体力度 [0, 1.5]，默认 1.0",
+                },
+                "monochrome": {
+                    "type": "boolean",
+                    "description": "可选：强制黑白或彩色输出；省略使用子风格默认策略",
+                },
+                "bw_filter": {
+                    "type": "string",
+                    "enum": list(ALLOWED_BW_PRESETS),
+                    "description": "可选黑白通道混合滤镜预设",
+                },
+                "defined_region_mask": MASK_SPEC_SCHEMA,
+                "provider_dir": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "可选外部模型或手工蒙版目录路径",
+                },
+                "fallback_to_heuristic": {
+                    "type": "boolean",
+                    "default": True,
+                    "description": "外部提供器缺失类别时是否回退启发式，默认 true",
+                },
+                "replace_existing_style": {
+                    "type": "boolean",
+                    "default": True,
+                    "description": "是否先替换已有的 style:* 风格基底节点（默认 true）",
+                },
+            },
+            "required": ["substyle_id"],
+            "additionalProperties": False,
+        },
+        apply_substyle_tool,
+        read_only=False,
+        category="editing",
     )
 
     # ------------------------------------------------------------------

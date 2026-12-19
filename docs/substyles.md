@@ -1,11 +1,15 @@
-# 参考驱动的子风格、操作逻辑与训练约束（第九阶段）
+# 参考驱动的子风格、操作逻辑、双层软校准与配方总控（第九 / 十一阶段）
 
-> 本文档记录第九阶段的设计、参考库、可测指标、校准方法和边界。
+> 本文档记录第九阶段参考库 / 度量基础与第十一阶段升级内容（抗 8×8 JPEG 块伪影清晰度、
+> 场景准入 vs 后期可调双层 IQR 软校准、7 个子风格主导的非生成式配方总控与 `TrainingSample 1.1`）。
 > 关联文件：[`NEXT_STEPS.md`](../NEXT_STEPS.md)、[`HANDOFF.md`](../HANDOFF.md)、[`PROGRESS.md`](../PROGRESS.md)、
 > [`CLAUDE.md`](../CLAUDE.md)、`ai_photography/substyles/`、`examples/substyle_workflow.py`。
 >
-> 当前版本：`0.9.0`；测试：**307 个全部通过**（本阶段新增 15 个）。
-> 本阶段**没有**新增风格预设、图像效果或训练代码；`looks/` 仍为 8 个预设。
+> 当前版本：`0.11.0`；测试：**330 个全部通过**。
+> 第十一阶段已为 7 个子风格提供确定性非生成式启发式配方（`implementation_status="recipe_available"`，
+> 入口 `build_substyle_plan` / `apply_substyle` / `main.py substyle apply`），并通过 `AdjustmentNode.group`
+> 在切换风格时替换旧基底防止重复堆叠；真实参考集校准 JSON（`substyle-calibration/1.1`，兼容 `1`）
+> 仍需用户在本地参考图目录上运行 `substyle calibrate` 生成。
 
 ## 1. 为什么做这一层
 

@@ -31,8 +31,9 @@ Agent；"自主"指程序根据图像自动选择蒙版与局部方案，用户�
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from ..adjustments import (
     ALLOWED_BW_PRESETS,
@@ -61,6 +62,9 @@ from ..masks import (
 )
 from ..masks.heuristic import is_monochrome_image
 from ..protection.content_guard import ContentPolicyError
+
+if TYPE_CHECKING:
+    from ..core.editor import Editor
 
 _DEFAULT_MAX_SIDE = 720
 _DEFAULT_MIN_SKY = 0.04
@@ -226,9 +230,16 @@ class AutoEditPlan:
                 lines.append(f"  - {reason}")
         return tuple(lines)
 
-    def apply(self, editor: "Editor") -> tuple[str, ...]:  # noqa: F821
+    def apply(
+        self,
+        editor: "Editor",
+        *,
+        replace_existing_style: bool = True,
+    ) -> tuple[str, ...]:
         """把计划应用到 Editor；等价于 :func:`apply_auto_plan`。"""
-        return apply_auto_plan(editor, self)
+        return apply_auto_plan(
+            editor, self, replace_existing_style=replace_existing_style
+        )
 
 
 class AutoMaskPlanner:
@@ -311,38 +322,70 @@ class AutoMaskPlanner:
         """当前使用的蒙版来源名称。"""
         return self._provider_name
 
-    def _detect_regions(
+    def detect_regions(
         self,
         image: ImageData,
         *,
-        monochrome_override: bool | None = None,
+        subjects: Sequence[str] | None = None,
+        monochrome: bool | None = None,
+        defined_region_mask: Mask | None = None,
     ) -> tuple[tuple[AutoMaskRegion, ...], tuple[str, ...], bool]:
-        if monochrome_override is not None and not isinstance(monochrome_override, bool):
+        """按需检测指定区域蒙版（不生成编辑步骤，供上层子风格或自动方案调用）。"""
+        if not isinstance(image, ImageData):
+            raise TypeError("image 必须是 ImageData。")
+        if monochrome is not None and not isinstance(monochrome, bool):
             raise TypeError("monochrome 必须是 bool 或 None。")
+        if defined_region_mask is not None:
+            if not isinstance(defined_region_mask, Mask):
+                raise TypeError("defined_region_mask 必须是 Mask 或 None。")
+            if (
+                defined_region_mask.width != image.width
+                or defined_region_mask.height != image.height
+            ):
+                raise MaskError(
+                    f"defined_region_mask 尺寸 {defined_region_mask.width}×{defined_region_mask.height} "
+                    f"与图像 {image.width}×{image.height} 不一致。"
+                )
+
+        default_subjects = ("sky", "plant", "foreground", "building")
+        requested = default_subjects if subjects is None else tuple(subjects)
+        allowed_keys = frozenset({"sky", "plant", "foreground", "building", "defined_region"})
+        unknown = [key for key in requested if key not in allowed_keys]
+        if unknown:
+            raise ValueError(f"不支持的区域标识：{unknown!r}；可用：{sorted(allowed_keys)}。")
+
         detected_monochrome = is_monochrome_image(image)
-        monochrome = (
-            detected_monochrome if monochrome_override is None else monochrome_override
+        effective_monochrome = (
+            detected_monochrome if monochrome is None else monochrome
         )
         custom = self.provider is not None
-        specs = (
-            ("sky", "天空", MaskSubject.SKY, True, _HEURISTIC_SKY_METHOD, True),
-            ("plant", "植被", MaskSubject.PLANT, True, _HEURISTIC_PLANT_METHOD, True),
-            (
-                "foreground",
+        spec_map = {
+            "sky": ("天空", MaskSubject.SKY, True, _HEURISTIC_SKY_METHOD, True),
+            "plant": ("植被", MaskSubject.PLANT, True, _HEURISTIC_PLANT_METHOD, True),
+            "foreground": (
                 "前景 / 暗部",
                 MaskSubject.FOREGROUND,
                 False,
                 _HEURISTIC_FOREGROUND_METHOD,
                 True,
             ),
-            ("building", "建筑", MaskSubject.BUILDING, False, "", False),
-        )
+            "building": ("建筑", MaskSubject.BUILDING, False, "", False),
+        }
         regions: list[AutoMaskRegion] = []
         skipped: list[str] = []
 
-        for key, display_name, subject, color_only, heuristic_method, heuristic_supported in specs:
+        for key in dict.fromkeys(requested):
+            if key == "defined_region":
+                region, skip_note = self._detect_defined_region(image, defined_region_mask)
+                if region is not None:
+                    regions.append(region)
+                elif skip_note:
+                    skipped.append(skip_note)
+                continue
+
+            display_name, subject, color_only, heuristic_method, heuristic_supported = spec_map[key]
             minimum, maximum = self._bounds[key]
-            if color_only and monochrome:
+            if color_only and effective_monochrome:
                 skipped.append(
                     f"{display_name}：黑白方案保持黑白，不做彩色局部处理（未使用颜色启发式）"
                     if not detected_monochrome
@@ -423,7 +466,63 @@ class AutoMaskPlanner:
                 )
             )
 
-        return tuple(regions), tuple(skipped), monochrome
+        return tuple(regions), tuple(skipped), effective_monochrome
+
+    def _detect_defined_region(
+        self, image: ImageData, defined_region_mask: Mask | None
+    ) -> tuple[AutoMaskRegion | None, str]:
+        if defined_region_mask is not None:
+            coverage = float(defined_region_mask.weights.mean())
+            if coverage <= 1e-6:
+                return None, "指定清晰区域：传入的 defined_region 蒙版权重全为 0，跳过"
+            return (
+                AutoMaskRegion(
+                    key="defined_region",
+                    display_name="指定清晰区域",
+                    subject=MaskSubject.DEFINED_REGION,
+                    mask=defined_region_mask,
+                    coverage=coverage,
+                    method="explicit:defined_region",
+                ),
+                "",
+            )
+        if self.provider is not None:
+            for candidate_subject in (MaskSubject.DEFINED_REGION, MaskSubject.SUBJECT):
+                try:
+                    mask = MaskManager.from_provider(
+                        image,
+                        self.provider,
+                        candidate_subject,
+                        name="auto_defined_region",
+                    )
+                    coverage = float(mask.weights.mean())
+                    if coverage <= 1e-6:
+                        return None, "指定清晰区域：提供器返回全零蒙版，跳过"
+                    return (
+                        AutoMaskRegion(
+                            key="defined_region",
+                            display_name="指定清晰区域",
+                            subject=candidate_subject,
+                            mask=mask,
+                            coverage=coverage,
+                            method=self._provider_method,
+                        ),
+                        "",
+                    )
+                except MaskError:
+                    continue
+        return (
+            None,
+            "指定清晰区域：未提供 defined_region 蒙版或外部模型主体蒙版；不猜测、不对整图盲目锐化",
+        )
+
+    def _detect_regions(
+        self,
+        image: ImageData,
+        *,
+        monochrome_override: bool | None = None,
+    ) -> tuple[tuple[AutoMaskRegion, ...], tuple[str, ...], bool]:
+        return self.detect_regions(image, monochrome=monochrome_override)
 
     def detect(
         self,
@@ -437,9 +536,7 @@ class AutoMaskPlanner:
             ``(regions, skipped, monochrome)``；``regions`` 只包含覆盖率在阈值内、
             来源可靠的区域。不修改图像。
         """
-        if not isinstance(image, ImageData):
-            raise TypeError("image 必须是 ImageData。")
-        return self._detect_regions(image, monochrome_override=monochrome)
+        return self.detect_regions(image, monochrome=monochrome)
 
     def plan(
         self,
@@ -703,32 +800,21 @@ def auto_plan(
     )
 
 
-def apply_auto_plan(editor: "Editor", plan: AutoEditPlan) -> tuple[str, ...]:  # noqa: F821
-    """把自动计划应用到 Editor：先守卫预检，再逐节点写入历史 / 审计。
-
-    与 ``apply_look`` 一样，任何节点被当前内容策略拒绝时会在修改 Editor 之前
-    整体抛出 :class:`ContentPolicyError`，不留下半套节点 / 审计；通过后每个节点
-    调用 ``Editor.add_adjustment(operation, mask=step.mask)``，蒙版随之进入历史、
-    工程与训练样本。
-
-    Args:
-        editor: 目标 Editor。
-        plan: 由 :class:`AutoMaskPlanner` / :func:`auto_plan` 生成的计划。
-
-    Returns:
-        新增节点 id 元组（按计划顺序）；strength=0 时为空元组。
-
-    Raises:
-        TypeError: 参数类型错误。
-        ValueError: 计划尺寸与编辑器原图不一致。
-        ContentPolicyError: 任一操作被内容守卫拒绝（不产生部分节点）。
-    """
-    from ..core.editor import Editor  # 延迟导入，避免 core <-> auto 循环
+def apply_auto_plan(
+    editor: "Editor",
+    plan: AutoEditPlan,
+    *,
+    replace_existing_style: bool = True,
+) -> tuple[str, ...]:
+    """把自动计划应用到 Editor：先守卫预检，再按需替换已有风格基底并逐节点写入历史 / 审计。"""
+    from ..core.editor import Editor
 
     if not isinstance(editor, Editor):
         raise TypeError("editor 必须是 Editor。")
     if not isinstance(plan, AutoEditPlan):
         raise TypeError("plan 必须是 AutoEditPlan。")
+    if not isinstance(replace_existing_style, bool):
+        raise TypeError("replace_existing_style 必须是 bool。")
     if (
         plan.width != editor.original.width
         or plan.height != editor.original.height
@@ -737,6 +823,8 @@ def apply_auto_plan(editor: "Editor", plan: AutoEditPlan) -> tuple[str, ...]:  #
             f"自动计划尺寸 {plan.width}×{plan.height} 与当前原图 "
             f"{editor.original.width}×{editor.original.height} 不一致。"
         )
+    if not plan.steps:
+        return ()
     for step in plan.steps:
         decision = editor.guard.evaluate(step.operation)
         if not decision.allowed:
@@ -745,9 +833,14 @@ def apply_auto_plan(editor: "Editor", plan: AutoEditPlan) -> tuple[str, ...]:  #
                 f"{decision.reason}",
                 decision=decision,
             )
+    if replace_existing_style:
+        editor.remove_group_nodes("style:")
+    group_tag = f"style:auto:{plan.base}"
     node_ids: list[str] = []
     for step in plan.steps:
-        node_ids.append(editor.add_adjustment(step.operation, mask=step.mask))
+        node_ids.append(
+            editor.add_adjustment(step.operation, mask=step.mask, group=group_tag)
+        )
     return tuple(node_ids)
 
 
