@@ -4,7 +4,7 @@
 
 一个面向真实照片的非生成式、非破坏性 AI 摄影后期系统。它不是 AI 图片生成器：不做生成式重绘、不增删物体、不改变结构；原始图片始终只读，所有修改都是可撤销、可关闭、可重排的独立节点，并可通过蒙版限制作用范围。内容守卫在编辑入口拒绝结构性 / 生成式操作，审计日志记录每次操作的类型、参数与作用区域；工程可持久化到 SQLite 并完整恢复历史、蒙版、审计与导出记录；第五阶段提供**不接入 LLM 的 AI 工具调用接口**；第六阶段加入**大胆但仍写实的风格系统**：程序化阳光光晕、天空色调（配合天空蒙版）、植被增强，以及可调力度与个人偏好的风格预设；第七阶段根据用户反馈（“不够柔和、死黑太多、过于油腻”）与摄影 / 色彩感知调研，重做为**感知友好的柔和写实算法**：胶片柔调（抬黑位、托阴影、高光肩部、高光降彩度）+ OKLab 自然饱和度（低彩多提、高彩克制、保护暖色记忆色）+ 8 个重写预设（含新增的“胶片柔调”）；第八阶段回答“能不能根据照片自主使用蒙版”：实现**自动蒙版与局部规划**——无模型启发式（天空 / 植被 / 前景暗部）+ 可插拔模型 / 外部蒙版（`MaskProvider` / `DirectoryMaskProvider`）+ `AutoMaskPlanner` / `AutoEditPlan`，只对检测到的区域做非生成式局部调整，黑白照片保持中性黑白并只托举前景暗部；第九阶段按用户提供的摄影师 / 平台参考（Rui Palha、Dimpy Bhalotia、Saul Leiter、Dario Bonetto、Todd Hido、Lasse Erkola、Alex Webb / Rebecca Norris Webb）建立**参考驱动的子风格与训练约束层**：参考库 + 7 个操作逻辑子风格 ID + 影调 / 清晰度分配 / 冷暖面积 / 色相复杂度等 52 个可解释度量 + 本地参考集校准与候选检查；**当前只有参考、度量与约束，没有子风格执行配方 / 新效果 / 预设**，不下载或转载参考作品，也不训练模型。
 
-当前版本：`0.9.0`（**第九阶段已完成**：`ai_photography/substyles/`、`main.py substyle`、`examples/substyle_workflow.py`、15 个新测试；总测试 **307 个**；`docs/substyles.md`；`HANDOFF.md` / `PROGRESS.md` 同步。**仍不做生成式重绘、不凭空添加太阳实体或替换天空云层、不接入 LLM、不做审美学习 / 模型训练；没有内置语义分割模型、正式浏览器 / 桌面交互窗口、子风格预设或 clarity / 冷暖分区效果**；参考图只在本地由使用者收集，训练由使用者在 Jetson 等设备上自行实施）。
+当前版本：`0.9.0`（**第九阶段已完成**：`ai_photography/substyles/`、`main.py substyle`、`examples/substyle_workflow.py`、15 个新测试；总测试 **307 个**；`docs/substyles.md`；`HANDOFF.md` / `PROGRESS.md` / `NEXT_STEPS.md` 同步；**后续执行计划见 [NEXT_STEPS.md](NEXT_STEPS.md)**）。**仍不做生成式重绘、不凭空添加太阳实体或替换天空云层、不接入 LLM、不做审美学习 / 模型训练；没有内置语义分割模型、正式浏览器 / 桌面交互窗口、子风格预设或 clarity / 冷暖分区效果**；参考图只在本地由使用者收集，训练由使用者在 Jetson 等设备上自行实施）。
 
 ---
 
@@ -418,7 +418,7 @@ python main.py auto build/flower/DSC09080.webp build/auto_flower.jpg
 > 自动规划是**确定性规则**，不是 LLM / 审美模型；启发式**不是语义分割**（亮山脊可能
 > 被并入天空、绿色墙面可能被当植被、暗部前景包含深色背景、建筑 / 人物无启发式）。
 > 详细算法、阈值、模型接入、验证与局限见 [docs/auto-masks.md](docs/auto-masks.md)。
-> 交接 / 进度文档：[HANDOFF.md](HANDOFF.md)、[PROGRESS.md](PROGRESS.md)。
+> 交接 / 进度 / 后续计划：[HANDOFF.md](HANDOFF.md)、[PROGRESS.md](PROGRESS.md)、[NEXT_STEPS.md](NEXT_STEPS.md)（先做哪一步、参数建议、验收与默认决策看它）。
 
 ### 3.10 第九阶段：参考驱动的子风格与训练约束
 
@@ -1164,6 +1164,7 @@ print("\n".join(check.describe_lines()))
 ├── CLAUDE.md                    # 项目规则、阶段提交流程与阶段状态
 ├── HANDOFF.md                   # 交接文档（给 Codex / Grok Bot / 后续代理）
 ├── PROGRESS.md                  # 进度文档（阶段、反馈、待办、已知问题）
+├── NEXT_STEPS.md                # 后续执行计划（Stage 10 原语 → Stage 11 校准配方 → Stage 12 UI/Agent/mono）
 ├── README.md
 └── .gitignore
 ```
@@ -1639,10 +1640,15 @@ SQLite 表：
 | 第六阶段 | ✅ 已完成 | 大胆但写实的风格系统：7 个风格预设 + 6 维用户偏好 + 力度；`SunlightEffect`（程序化阳光光晕）、`SkyToneEffect`（天空调色，需蒙版）、`FoliageEffect`（植被增强）；`looks/`、`apply_look`、`list_looks`、CLI `looks` / `style`、18 个基础 Agent 工具；训练样本自动记录新节点；`MaskProvider` 接入新效果的测试链路（不训练模型） |
 | 第七阶段 | ✅ 已完成 | 感知友好的柔和写实重构：`FilmicToneEffect`（抬黑位 / 托阴影 / 高光肩部 / 高光降彩度，无光晕）、`VibranceAdjustment`（OKLab 自然饱和度 + 暖色保护）、`core/oklab.py`；8 个预设（旧 7 个重构 + 新增 `filmic` 胶片柔调），偏好映射改为自然饱和度 / 胶片柔调；调研文档 `docs/research/perceptual-soft-looks.md` 与新旧指标；269 个测试 |
 | 第八阶段 | ✅ 已完成 | 自动蒙版与局部规划：`HeuristicMaskProvider`（无模型：天空 / 植被 / 前景暗部）、`DirectoryMaskProvider`（外部模型 / 手工蒙版）、`AutoMaskPlanner` / `AutoEditPlan` / `apply_auto_plan`；黑白保持中性、只托举前景；`main.py auto`、`examples/auto_mask_workflow.py`；23 个新测试（总 292）；`docs/auto-masks.md`、`HANDOFF.md`、`PROGRESS.md`；真实黑白建筑 / 花照 / 合成风景验证；仍无内置分割模型、正式交互窗口、Agent 自动蒙版工具或 `mono` 预设 |
-| 第九阶段 | ✅ 已完成 | 参考驱动的子风格与约束：9 个参考来源（账号类型区分）、7 个子风格 ID + 四类操作逻辑、`StyleProfile` 52 个可解释度量、本地参考集校准 `substyle-calibration/1`、候选检查（pass / fail / partial / unknown）、`main.py substyle`、`examples/substyle_workflow.py`、15 个新测试（总 307）、`docs/substyles.md`；**只有参考 + 度量 + 约束，没有执行配方 / clarity / split-tone / 预设**；不下载参考作品；未在真实参考集上校准；`HANDOFF` / `PROGRESS` 同步 |
-| 后续阶段 | 计划中 | **正式交互窗口（浏览器或桌面；当前只有未入库的本地命令行交互台）**；用户确认 `mono` 预设与黑白方案默认值；**收集本地参考集校准子风格；实现 clarity / 局部微对比与 split-tone / 冷暖分区等非生成式原语，再在已校准约束下设计子风格配方**；自动蒙版接入 `AgentToolbox`；在 Jetson 等设备上训练天空 / 植被 / 建筑 / 前景分割模型并接回 `MaskProvider` / `--provider-dir`；更多真实场景（人像肤色 / 夜景 / 霓虹 / 雪景）评估；LLM 实际接入与自动 Agent 编排（用户明确要求后）；个人审美学习（按用户安排靠后）；可选更高级光照 / 内容编辑（**只有用户明确同意放宽核心原则后才考虑，且必须单独设计、验证与审计**）；像素级结构检测、授权区域 / 多用户权限、防篡改审计与工程同步 |
+| 第九阶段 | ✅ 已完成 | 参考驱动的子风格与约束：9 个参考来源（账号类型区分）、7 个子风格 ID + 四类操作逻辑、`StyleProfile` 52 个可解释度量、本地参考集校准 `substyle-calibration/1`、候选检查（pass / fail / partial / unknown）、`main.py substyle`、`examples/substyle_workflow.py`、15 个新测试（总 307）、`docs/substyles.md`；**只有参考 + 度量 + 约束，没有执行配方 / clarity / split-tone / 预设**；不下载参考作品；未在真实参考集上校准；`HANDOFF` / `PROGRESS` / `NEXT_STEPS` 同步 |
+| 第十阶段（建议下一阶段） | 计划中（默认先做） | **非生成式原语**：`ClarityEffect`（局部微对比 / 清晰度分配，支持蒙版；严控光晕 / 裁切 / 噪点）与 `SplitToneEffect`（高光暖 / 阴影冷；OKLab 保亮度；不生成光源 / 内容）；注册 + Agent catalog + 测试 + 真实照片 sanity；**不做子风格配方 / 预设 / 训练**；详见 `NEXT_STEPS.md` §4 |
+| 第十一阶段（待参考集） | 计划中（依赖第十阶段 + 本地参考集） | 用用户本地参考集校准并判断稳定性；在已校准约束下实现子风格配方 / `apply_substyle`；先做 `clarity_asymmetry` / `night_*` 等，只有完成检查 + 真实照片 / 反例验证的子风格才 `recipe_available`；其余保持 `constraints_only`；参考集未到不伪造校准；详见 `NEXT_STEPS.md` §5 |
+| 第十二阶段（可并行 / 待确认） | 计划中 | **正式交互窗口**（推荐本地浏览器调色台；标准库 + 原生前端，无新依赖；选图 / 预设 / 自动蒙版 / 子风格 profile·校准·check / 蒙版叠加 / 前后对比 / 导出，不覆盖原图）；Agent 工具（自动蒙版 / 子风格，不接 LLM）；`mono` 预设（待用户确认）；详见 `NEXT_STEPS.md` §6 |
+| 后续 / 长期 | 计划中 | 用户 Jetson 分割模型接入（`MaskProvider` / `--provider-dir`）；更多真实场景（人像肤色 / 夜景 / 霓虹 / 雪景 / 建筑细边缘）；性能 / 缓存 / Jetson 基准；训练衔接（校准 JSON / `substyle:<id>`；schema 变更需确认）；LLM 实际接入 / 自动 Agent 编排（用户明确要求后）；个人审美学习（按用户安排靠后）；更高级光照 / 内容编辑（**只有用户明确同意放宽核心原则后才考虑，且必须单独设计、验证与审计**）；像素级结构检测、授权区域 / 多用户权限、防篡改审计与工程同步 |
 
 > 第六阶段完成的是**确定性的风格与光照 / 色彩能力**；第七阶段是在此基础上依据摄影 / 调色与视觉感知调研重做的**确定性柔和写实算法与预设**；第八阶段完成的是**确定性的自动蒙版与局部规划**（启发式 + 外部模型蒙版桥接），不是 LLM 自主 Agent、不是语义分割模型、不包含训练代码或权重；第九阶段完成的是**参考驱动的子风格定义、风格度量、本地校准与检查**，不是子风格执行配方、不是 clarity / 冷暖分区效果、不是训练或审美评分。不包含 LLM 客户端、自动 Agent 编排、审美学习、模型训练或真正的天空替换 / 生成式内容编辑。训练数据、工程与训练样本桥接已经可用；**模型训练本身由使用者在 Jetson 等设备上自行实施**。正式交互窗口（浏览器 / 桌面）尚未实现；本地 `build/console/cli_studio.py` 只是未入库的临时命令行交互台。
+>
+> **下一步执行顺序（2026-12-19 起；详见 [NEXT_STEPS.md](NEXT_STEPS.md)，可按用户最新优先级调整）**：默认先做**第十阶段：`ClarityEffect` + `SplitToneEffect` 两个非生成式原语**（不依赖参考集，立即可以开始）→ 用户并行准备本地参考集（8–20 张 / 子风格，`clarity_asymmetry` 需“应更清晰区域”蒙版）→ **第十一阶段：校准 + 子风格配方**（参考集未到不写配方、不伪造校准，保持 `constraints_only`）→ **第十二阶段：正式交互窗口 / Agent 工具 / `mono`**（可并行、按用户确认；浏览器优先、`mono` 待确认）。没有原语或没有参考集时，不用现有全局预设冒充 `clarity_asymmetry` / `night_*` 配方；不把未验证配方标成 `recipe_available`。
 
 ---
 

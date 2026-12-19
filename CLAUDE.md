@@ -60,7 +60,7 @@
 - **`experiment/<topic>`**：算法 / 风格 / 内容编辑 / 模型接入等**实验分支**；可大胆尝试当前 `main` 尚未采纳的方案，但默认不合并到 `main`，必须在实验分支或说明文档中明确标注实验性质；合并或带入 `main` 前需用户明确同意、补齐测试与真实感 / 原则评估。实验分支也要推送到 `origin` 作为备份。
 - **原则边界**：涉及"真正替换天空 / 凭空添加太阳实体 / 生成式内容编辑 / 放宽核心原则"的实验，**只能**放在单独的 `experiment/*` 分支，采用显式 opt-in（不能悄悄改默认 `ContentGuard` / `main` 原则）；在用户明确批准前不得合并到 `main`。在现行原则内的大胆风格 / 参数 / 光照实验可以直接在 `experiment/bolder-style` 等分支进行。
 - **当前分支 / 实验分支**：`feat/stage-9-substyles`（第九阶段参考驱动的子风格、度量与校准，已合入 `main` 并推送；保留分支作为记录）；`feat/stage-8-auto-masks`（第八阶段自动蒙版与局部规划，已 fast-forward 合入 `main` 并推送；按用户要求**一次提交**，含实现 / 测试 / 文档 / 交接与进度文件）；`feat/stage-7-perceptual-soft`（第七阶段，已合入 `main`，保留历史）；`experiment/bolder-style`（第六阶段后更狠风格 / 参数 / 光照候选；其偏硬候选在用户反馈后被第七阶段柔和写实方案取代，分支仅保留实验记录，不合并 `main`）；`experiment/content-edits`（仅设计 / 原型，涉及放宽内容原则，等待用户明确确认；不合并 `main`）。
-- **交接 / 进度文档（第八阶段起）**：`HANDOFF.md` 与 `PROGRESS.md` 位于仓库根目录，供用户交给 Codex / Grok Bot 或后续代理；每次阶段完成或重要用户反馈后必须同步更新（保持事实与推断分离、写真实验证 / 失败案例 / 待确认事项）；用户照片、临时脚本与 `build/` 产物不得写入或提交。
+- **交接 / 进度 / 后续计划文档（第八阶段起）**：`HANDOFF.md`、`PROGRESS.md` 与 [NEXT_STEPS.md](NEXT_STEPS.md) 位于仓库根目录，供用户交给 Codex / Grok Bot 或后续代理；每次阶段完成或重要用户反馈后必须同步更新（保持事实与推断分离、写真实验证 / 失败案例 / 待确认事项）；用户照片、临时脚本与 `build/` 产物不得写入或提交。`NEXT_STEPS.md` 是后续执行计划的单一来源（先做哪一步、参数建议、验收、默认决策）；改优先级时先改它并同步 HANDOFF / PROGRESS / README。
 - 任何分支都不要提交 `__pycache__`、临时产物、密钥、个人照片或与实验无关的凭据；实验脚本与说明应可复现；实验分支若引入新代码，应保持主包导入 / 全部测试的基线不被破坏，或明确说明只用于实验、不合并。
 
 ### 阶段状态
@@ -76,7 +76,7 @@
 | 第七阶段 | 感知友好的柔和写实重构（响应用户“不够柔和 / 太多死黑 / 过于油腻”的反馈）：`FilmicToneEffect`（抬黑位 / 托阴影 / 高光肩部 / 高光降彩度，逐像素无光晕）、`VibranceAdjustment`（OKLab 自然饱和度 / 暖色保护）、`core/oklab.py`；旧 7 个预设重构 + 新增 `filmic` 胶片柔调（共 8 个），偏好映射改为自然饱和度 / 胶片柔调；调研文档 `docs/research/perceptual-soft-looks.md`、合成对照图与 269 个测试 | 已完成并提交（`feat/stage-7-perceptual-soft`，合入 `main`） | 实现提交 `8e40258`；文档提交 `c5be8e1`；合并提交 `083a025`（`merge(stage-7): perceptual soft-realistic looks, filmic tone, and OKLab vibrance`）；记录见下方“第七阶段记录” |
 | **第八阶段** | 自动蒙版与局部规划（用户问“能不能根据照片，自主使用蒙版”，选“两者都做”）：`HeuristicMaskProvider`（无模型：天空 / 植被 / 前景暗部；黑白只用暗部前景）、`DirectoryMaskProvider`（外部模型 / 手工蒙版）、`AutoMaskPlanner` / `AutoEditPlan` / `apply_auto_plan`；黑白中性基底 + 前景局部托举（+ 模型建筑保护）；`main.py auto`、`examples/auto_mask_workflow.py`；23 个新测试（总 292）；`docs/auto-masks.md`、`HANDOFF.md`、`PROGRESS.md`；真实黑白建筑 / 花照 / 合成风景验证；**没有内置语义分割模型、正式交互窗口、Agent 自动蒙版工具或 `mono` 预设** | 已完成并提交（`feat/stage-8-auto-masks`，fast-forward 合入 `main`） | 用户要求“做好提交一次”：实现 + 测试 + 文档 + 交接 / 进度在同一提交（`feat(stage-8): add auto masks, local planning, and handoff docs`，哈希见 `git log -1`）；已推送 `origin/main` 与 `origin/feat/stage-8-auto-masks`；记录见下方“第八阶段记录” |
 | **第九阶段** | 参考驱动的子风格与训练约束（用户提供 Rui Palha / Dimpy Bhalotia / Saul Leiter / Dario Bonetto / Todd Hido / Lasse Erkola / Alex Webb 等参考，强调“视觉参考库，不是参数标签源”）：9 个参考来源、7 个子风格 ID（`mono_quiet` / `mono_light_street` / `color_reflective_layers` / `clarity_asymmetry` / `night_cold_warm` / `night_cyan_orange` / `complex_color_layers`）、四类操作逻辑、`StyleProfile` 52 个可解释度量、本地参考集校准 `substyle-calibration/1`、候选检查（pass / fail / partial / unknown）、`main.py substyle`、`examples/substyle_workflow.py`、15 个新测试（总 307）、`docs/substyles.md`；**只有参考 + 度量 + 校准约束，没有执行配方 / clarity / split-tone / 预设**；不下载参考作品；未在真实参考集上校准 | 已完成并提交（`feat/stage-9-substyles`，合入 `main`；哈希见 `git log`） | 详见下方“第九阶段记录”；`HANDOFF.md` / `PROGRESS.md` 同步 |
-| 后续阶段 | 正式交互窗口（浏览器 / 桌面；当前只有未入库的本地命令行交互台）；用户确认 `mono` 预设 / 黑白方案默认值；**本地参考集校准子风格；实现 clarity / 局部微对比与 split-tone / 冷暖分区等非生成式原语，再在已校准约束下设计子风格配方**；自动蒙版接入 Agent 工具；Jetson 上训练天空 / 植被 / 建筑 / 前景分割并接回 `MaskProvider` / `--provider-dir`；更多真实场景（人像 / 夜景 / 霓虹 / 雪景）评估；用户明确要求后再做 LLM 实际接入与自动 Agent 编排；个人审美学习（**按用户安排靠后**）；可选更高级光照 / 内容编辑（只有用户明确同意放宽核心原则后才考虑）；像素级结构检测、授权区域 / 多用户权限、防篡改审计与工程同步 | 未开始 / 待确认 | 见 README 路线图与 `PROGRESS.md` |
+| 后续阶段（Stage 10–12 + 长期） | **Stage 10（默认先做，无外部依赖）**：`ClarityEffect`（局部微对比 / 清晰度分配）+ `SplitToneEffect`（暖高光 / 冷阴影；非生成式；支持蒙版；不生成光源 / 内容）；**Stage 11（待本地参考集）**：校准 + 稳定性报告 + `apply_substyle` / 子风格配方（只有验证通过才 `recipe_available`）；**Stage 12（可并行 / 待确认）**：正式交互窗口（浏览器优先）+ Agent 工具 + `mono` 预设；**长期**：Jetson 分割模型 / 更多场景 / 性能 / 训练衔接 / LLM（用户明确要求后）/ 内容编辑（需明确批准） | 计划中；**当前默认下一步 = Stage 10** | **执行计划单一来源：[NEXT_STEPS.md](NEXT_STEPS.md)**（WP0 参考集 / WP1 Stage 10 / WP2 Stage 11 / WP3 Stage 12 / WP4；参数建议、验收、默认决策）；`HANDOFF.md` §0.1 / §8、`PROGRESS.md` §5、README 路线图摘要；用户改优先级时先改 `NEXT_STEPS.md` |
 
 > **用户约定（第四阶段确认，第五阶段延续）**：后续模型训练由用户自行实施；本仓库只负责预留训练数据格式、模型接口、工程 → 训练样本导出桥与必要的文档，不实现训练脚本、训练循环或模型权重。除非用户明确要求，不要把训练流程加入本仓库。
 >
@@ -135,7 +135,7 @@
 - **入口 / 测试**：`main.py substyle`（list / profile / calibrate / check）；`examples/substyle_workflow.py`（与 CLI 共用 run 函数，也可独立运行）；`ai_photography/tests/test_substyles_stage9.py` 15 个测试（总 307）；`docs/substyles.md` 记录参考链接 / 操作逻辑 / 度量 / 稳定性 / 训练衔接 / 局限；未新增依赖；未改 `TrainingSample` schema / `Editor` / `ContentGuard` / `looks/` / `auto/`。
 - **本地验证**：黑白建筑原图 / 自动方案 / 旧全局方案用 `StyleProfile` 分析（长边 1024）：P05 0.0084 → 0.0783 → 0.0431；死黑 0.3427 → 0 → 0；暗部细节占比 0.402 → 0.352 → 0.284；均 `monochrome=true`；证明度量能反映已有方案变化，**不是** `mono_quiet` 校准结果。详细数值见 `docs/substyles.md` §6。
 - **保留边界**：没有生成式重绘 / 天空替换 / 物体增删 / 参考作品下载 / 内置分割模型 / LLM / 训练 / 审美学习；没有子风格配方；没有 clarity 效果 / split-tone / 冷暖分区；没有 Agent / UI 接入；`constraints_only` 与“未在真实参考集校准”必须保持明示。
-- **后续建议**：用户本地收集 8–20 张 / 子风格的参考图 → 校准并看 p25/p75、std、布尔一致性、失败案例 → 决定哪些指标进入训练约束；下一阶段实现 clarity / split-tone 等非生成式原语并做真实照片验证；在已校准约束下设计子风格配方；考虑把校准 / 标签接入训练与 UI；详见 `PROGRESS.md` 与 `docs/substyles.md`。
+- **后续建议**：用户本地收集 8–20 张 / 子风格的参考图 → 校准并看 p25/p75、std、布尔一致性、失败案例 → 决定哪些指标进入训练约束；下一阶段实现 clarity / split-tone 等非生成式原语并做真实照片验证；在已校准约束下设计子风格配方；考虑把校准 / 标签接入训练与 UI；**具体执行顺序 / 参数建议 / 验收 / 默认决策见 [NEXT_STEPS.md](NEXT_STEPS.md)**（默认立即开始 Stage 10；参考集未到不写配方；详见 `PROGRESS.md` 与 `docs/substyles.md`）。
 
 ## 技术约束
 
@@ -290,8 +290,9 @@ docs/
   images/auto_masks_demo.jpg         # 合成风景自动蒙版对照
   images/auto_masks_bw_demo.jpg      # 合成黑白建筑自动蒙版对照
 main.py                    # CLI：edit / demo / analyze / tools / looks / style / auto / substyle（edit/demo/analyze 无状态；tools 只读列出工具）
-HANDOFF.md                 # 交接文档（给 Codex / Grok Bot / 后续代理；与 PROGRESS.md 同步维护）
+HANDOFF.md                 # 交接文档（给 Codex / Grok Bot / 后续代理；与 PROGRESS.md / NEXT_STEPS.md 同步维护）
 PROGRESS.md                # 进度文档（阶段、用户反馈、待办、已知问题）
+NEXT_STEPS.md              # 后续执行计划（Stage 10 原语 → Stage 11 校准/配方 → Stage 12 UI/Agent/mono；参数建议 / 验收 / 默认决策）
 README.md                  # 项目说明、指标定义、性能记录、限制、路线图
 CLAUDE.md                  # 本文件：长期规则与阶段状态
 ```

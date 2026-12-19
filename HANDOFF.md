@@ -1,11 +1,14 @@
 # 交接文档（HANDOFF）
 
 > 面向接手的编码代理 / 开发者（Codex、Grok Bot 或其他）。先读本文件，再读
+> [`NEXT_STEPS.md`](NEXT_STEPS.md)（**后续执行计划，先做哪一步看它**）、
 > [`CLAUDE.md`](CLAUDE.md)、[`README.md`](README.md)、[`PROGRESS.md`](PROGRESS.md)、
 > [`docs/auto-masks.md`](docs/auto-masks.md) 与 [`docs/substyles.md`](docs/substyles.md)。
 >
-> 交接时间：2026-12-18（Asia/Shanghai）。当前阶段：**第九阶段（参考驱动的子风格与训练约束）已完成**。
+> 交接时间：2026-12-19（Asia/Shanghai）。当前阶段：**第九阶段（参考驱动的子风格与训练约束）已完成**；
+> 后续执行计划见 [`NEXT_STEPS.md`](NEXT_STEPS.md)。
 > 仓库：<https://github.com/Wenjun6326/ai-photography-post-processing>（公开）；默认分支 `main`。
+> 第九阶段基线提交：`974177e`；后续 docs 提交会更新 `main`，以 `git log` 为准。
 
 ## 0. 接手先做这三件事
 
@@ -25,6 +28,39 @@ python -m unittest discover -s ai_photography/tests -t . -v
 - 第八阶段曾按用户“做好提交一次”要求只做一次提交（`ccce900`）；第九阶段恢复为
   实现 + 测试 + 文档同一次阶段提交，后续是否拆分以用户最新指示为准。
 - 开始改动前先确认 `git status` 干净；不要 force push `main`。
+
+### 0.1 接下来做什么（先看这里）
+
+**完整执行计划、参数建议、验收标准与默认决策见 [`NEXT_STEPS.md`](NEXT_STEPS.md)。**
+摘要如下（默认顺序；用户明确改优先级时以用户为准）：
+
+1. **立即开始：Stage 10 / WP1 —— 两个非生成式原语**（不需要用户参考集）：
+   - `ClarityEffect`（清晰度 / 局部微对比分配；支持蒙版；严控光晕 / 裁切 / 噪点）；
+   - `SplitToneEffect`（暖高光 / 冷阴影色彩分级；保持亮度；不生成光源 / 内容）；
+   - 完成注册、Agent catalog、测试、真实照片 sanity、README / CLAUDE / docs；
+     **不做**子风格预设 / 配方、不改 `constraints_only`、不做训练 / UI；
+   - 分支建议 `feat/stage-10-primitives`，版本建议 `0.10.0`。
+2. **并行（用户做）：WP0 参考集** —— 每目标子风格 8–20 张本地参考图；多场景、按变体
+   分组；`clarity_asymmetry` 准备“应更清晰区域”蒙版；放 `build/references/`，**不入库**。
+3. **参考集到位后：Stage 11 / WP2 —— 校准 + 子风格配方**：
+   - `substyle calibrate` → 看 P25–P75 / std / 布尔一致性 / 缺失蒙版 / 失败案例；
+   - 在 `substyles/recipes.py`（或等价模块）实现 `apply_substyle`：普通节点 + 蒙版 +
+     两个原语；先 `guard.evaluate` 预检再写入；`clarity_asymmetry` 必须提供
+     `defined_region` 蒙版；只有完成校准 + 检查 + 真实照片 / 反例验证的子风格才把
+     `implementation_status` 改成 `recipe_available`；其余保持 `constraints_only`；
+   - 不按摄影师名字命名，不复制作品，不生成反射 / 雨雾 / 霓虹 / 窗光 / 遮挡。
+4. **可并行 / 用户确认后：Stage 12 / WP3 —— 正式交互窗口 + Agent + `mono`**：
+   - 优先推荐本地浏览器调色台（标准库 + 原生前端，无新依赖，loopback）；显示预设 /
+     自动蒙版 / 子风格 profile / 校准 / check / 蒙版叠加 / 前后对比 / 导出；
+   - Agent：`preview_auto_plan` / `apply_auto_plan`、子风格只读 / 应用工具；不接 LLM；
+   - `mono` 预设：等用户确认黑白偏好后再加；当前 `looks/` 仍 8 个预设。
+5. **长期：WP4** —— 用户 Jetson 分割模型接入、更多真实场景、性能、训练衔接、
+   schema 评估；内容编辑 / 天空替换需用户明确批准并另行设计，当前不做。
+
+**默认决策（用户未回复时）**：无特别指示 → 先做 Stage 10；参考集未到 → 不写配方、
+不伪造校准，可先做 Stage 12 UI；浏览器优先；不加 `mono`；不改 `TrainingSample`
+schema；不抓取 / 下载参考作品；不做自动审美 / LLM。详细表格见
+[`NEXT_STEPS.md`](NEXT_STEPS.md) §8。
 
 ## 1. 用户要什么 / 不要什么
 
@@ -57,7 +93,7 @@ python -m unittest discover -s ai_photography/tests -t . -v
   `experiment/content-edits`（仅设计，等待用户明确批准）保持原样，不要动。
 - 当前阶段分支：`feat/stage-9-substyles`（已合入 `main` 并推送）。
 
-## 2. 最新用户意图（2026-12-18）
+## 2. 最新用户意图（2026-12-18，2026-12-19 补充）
 
 按时间顺序：
 
@@ -82,8 +118,14 @@ python -m unittest discover -s ai_photography/tests -t . -v
    → 第九阶段（本次）：参考库 + 7 个子风格 ID + 四类操作逻辑 + 52 个风格度量 +
    本地参考集校准 / 候选检查；**没有**直接做摄影师风格预设、没有下载 / 转载参考
    作品、没有训练模型、没有真实参考集校准结果、没有子风格执行配方。
+7. 用户问“**交接文件怎么样了，请你写好后面要干什么**”。
+   → 2026-12-19：新增 [`NEXT_STEPS.md`](NEXT_STEPS.md)（WP0 参考集 / Stage 10 原语 /
+   Stage 11 校准配方 / Stage 12 UI·Agent·mono / WP4；参数建议、验收、默认决策），
+   并在 HANDOFF §0.1 / §8、PROGRESS §5、README 路线图、CLAUDE 后续阶段中同步。
+   **默认下一步：Stage 10（`ClarityEffect` + `SplitToneEffect`）立即开始**；参考集由
+   用户并行准备；未到参考集不写配方、不伪造校准。
 
-**用户尚未确认的偏好 / 待问事项**：
+**用户尚未确认的偏好 / 待问事项**（用户未回复时的默认见 [`NEXT_STEPS.md`](NEXT_STEPS.md) §8）：
 
 - 黑白建筑照更喜欢哪一版：全局黑白柔调（旧 `build/architecture/..._soft_mono.jpg`）、
   自动蒙版方案（`build/auto_stage8/arch_auto.jpg`）、还是更通透 / 保留对比 / 微暖？
@@ -96,8 +138,9 @@ python -m unittest discover -s ai_photography/tests -t . -v
   让校准结果更可验证；
 - 是否允许把子风格 `substyle_id` 变成 `TrainingSample` 一等字段（需要升级 schema）；
   当前约定是 `Feedback.tags` 的 `substyle:<id>` 或外部 manifest；
-- 是否要在下一阶段实现 `clarity`（清晰度分配）、split-tone / 冷暖分区等非生成式
-  原语，再做子风格配方；还是先做正式交互窗口。
+- 下一步优先级：默认先做 Stage 10（`clarity` + `split-tone` 原语）→ 参考集校准 /
+  Stage 11 配方 → Stage 12 UI；若要先做正式交互窗口 / `mono`，请明确（建议顺序与默认
+  见 [`NEXT_STEPS.md`](NEXT_STEPS.md) §2 / §8）。
 
 ## 3. 本次交付（第九阶段）一览
 
@@ -297,65 +340,80 @@ P95 等与第八阶段全分辨率指标略有差异。
 12. **文档历史**：README / CLAUDE 保留旧阶段记录；以最新第九阶段章节 + `docs/substyles.md`
     + 代码为准；发现遗漏请修正并测试。
 
-## 8. 下一步（按优先级）
+## 8. 下一步要干什么（执行计划摘要）
 
-### P0 — 用户最可能马上要的
+> **完整版（含参数建议、API 草案、验收标准、风险、默认决策）见
+> [`NEXT_STEPS.md`](NEXT_STEPS.md)。** 本节只保留交接时必须立刻知道的部分。
 
-- [ ] **用户本地收集参考集并校准**：每个子风格 8–20 张多场景参考图（本地、不入库）；
-  用 `substyle calibrate` 看 p25/p75、std、布尔一致性、失败案例；决定哪些指标进入
-  训练约束；`clarity_asymmetry` 准备“应更清晰区域”蒙版（同名主干）。这比直接写配方
-  更符合用户“视觉参考库不是参数标签源 / 看稳定性再决定训练约束”的意图。
-- [ ] **与用户确认下一步方向**：是继续子风格（clarity / 冷暖分区原语 + 已校准配方），
-  还是先做正式交互窗口 / `mono` 预设 / 自动方案默认值。
-- [ ] **正式交互窗口**（用户此前已两次问及）：浏览器本地调色台（推荐，标准库
-  `http.server` + 原生 HTML/JS，无新依赖，Jetson 可远程访问）或 Tkinter；可把
-  `substyle profile/calibrate/check` 做成预览面板；CPU 预览缩小图、导出用原图；
-  需正式模块 + 测试 + 文档。
-- [ ] **用户确认黑白建筑偏好 / `mono` 预设**：自动方案 / 旧全局 / 更通透 / 保留对比 /
-  微暖；是否将黑白柔调固化为第 9 个预设。
+### 8.1 默认顺序
 
-### P1 — 明显增强
+| 顺序 | 工作包 | 谁做 | 依赖 | 核心交付 |
+| --- | --- | --- | --- | --- |
+| 1 | **Stage 10 / WP1：非生成式原语** | 编码代理 | 无，**立即开始** | `ClarityEffect` + `SplitToneEffect` + 测试 + 真实照片 sanity |
+| 0（并行） | **WP0：本地参考集** | 用户 | 无 | 每目标子风格 8–20 张 + `clarity_asymmetry` 蒙版；`build/references/` |
+| 2 | **Stage 11 / WP2：校准 + 子风格配方** | 编码代理 + 用户参考 | WP1 + WP0 | 校准 JSON、稳定性报告、`apply_substyle`、部分子风格 `recipe_available` |
+| 3 | **Stage 12 / WP3：交互窗口 + Agent + `mono`** | 编码代理 | 用户确认 / 可在 WP2 前做 UI | 浏览器本地调色台、Agent 工具、可能的第 9 个预设 |
+| 4 | **WP4：模型 / 场景 / 性能 / 训练衔接** | 用户 + 编码代理 | 用户模型 / 数据 | 分割模型接入、更多场景、性能、schema 评估 |
 
-- [ ] **实现非生成式原语**（建议单独阶段）：`ClarityEffect`（局部微对比 / 清晰度
-  分配，支持蒙版，必须控白边 / 光晕 / 噪点）与 `SplitToneEffect`（高光暖 / 阴影冷
-  或颜色分级；不改内容、不生成光源）；更新测试、Agent catalog（新增操作必须同步）、
-  README / CLAUDE；真实照片与失败案例验证。
-- [ ] **在已校准约束下设计子风格配方**：用普通节点 + 蒙版 + 新原语实现
-  `mono_quiet` / `night_cold_warm` / `complex_color_layers` 等；不按摄影师名字命名，
-  不复制具体作品；用 `substyle check` + 人工审阅 + 失败案例；`constraints_only` 才能
-  改成 `recipe_available`；不要生成反射 / 雨雾 / 光源 / 遮挡。
-- [ ] **Agent 工具**：`preview_auto_plan` / `apply_auto_plan`；`substyle profile` /
-  `check` 只读工具（校准可能涉及本地路径，确认门控要谨慎）；同步工具数量测试 /
-  README / CLAUDE。
-- [ ] **交互台正式化**：把自动蒙版方案 / `mono` / 子风格工具 / 参考校准整理为正式入口
-  或并入浏览器 UI；不要提交 `build/console/`。
-- [ ] **更多真实参考与场景评估**：不同场景 / 失败案例 / 蒙版质量（IoU）/ 人工对照；
-  记录稳定区间与反例。
+**为什么先做 Stage 10**：`clarity_asymmetry` 需要 `ClarityEffect`，`night_cold_warm` /
+`night_cyan_orange` 需要 `SplitToneEffect`；没有这两个原语，任何相关配方都会变成
+“用现有全局预设冒充”。Stage 10 不依赖用户参考集，可立即做。
 
-### P2 — 后续 / 研究
+**为什么不能跳过参考集写配方**：用户明确这些作品是“视觉参考库”不是“参数标签源”；
+`constraints_only` 与 `docs/substyles.md` 的阈值都是待校准假设。没有参考集就写死参数
+会违背用户意图，也会把“参考观测包络”当艺术标准。参考集不到位时，保持
+`constraints_only`，先做 Stage 10 / Stage 12。
 
-- [ ] 子风格与训练衔接：把校准 JSON / `substyle:<id>` 接入用户 Jetson 训练 / 数据
-  筛选；如需 `substyle_id` 字段，升级 `TrainingSample` schema 并兼容 1.0；
-- [ ] 性能基准与缓存（风格分析、批量校准、Jetson）；`max_side` 对指标影响；
-- [ ] 蒙版质量评估（与模型 / 人工蒙版 IoU、边缘误差、失败案例）；置信度 / 不确定
-  性；阈值学习；
-- [ ] 真实分割模型接入（用户 Jetson）→ `MaskProvider` / `--provider-dir`；
-- [ ] LLM 实际接入 / 自动 Agent 编排（用户明确要求后）；个人审美学习（按用户安排靠后）；
-- [ ] 高级光照 / 内容编辑（**只有用户明确同意放宽核心原则后才考虑**）；
-  `experiment/content-edits` 仍等待批准。
+### 8.2 每一阶段的“完成标准”（简版）
+
+- **Stage 10**：两个效果经 `Editor` 可用（蒙版 / 历史 / 审计 / 训练样本 / Agent catalog），
+  测试覆盖强度 = 0、确定性、局部细节变化、亮度 / 色相保护、halo / 裁切、蒙版局部化、
+  参数校验、真实照片 sanity；**没有**子风格配方 / 预设 / `recipe_available` / 训练；
+  不做生成式 / 背景虚化 / 光源生成；全套测试通过；文档同步。
+- **WP2 / Stage 11**：至少 2–3 个目标子风格有本地参考集校准 + 稳定性记录；
+  `apply_substyle` 守卫预检 / 蒙版必需 / 历史审计 / 训练样本 / 反例验证；只有真正
+  实现的子风格才 `recipe_available`；其余保持 `constraints_only`；不复制作品 /
+  不生成内容；`substyle check` + 真实照片 + 失败案例记录。
+- **Stage 12**：浏览器本地调色台（推荐）可实际选图 / 预设 / 自动蒙版 / 子风格
+  profile / 校准 / check / 蒙版叠加 / 前后对比 / 导出；不覆盖原图；无新依赖；不绕过
+  Editor / 守卫；Agent 工具（不接 LLM）与 `mono`（用户确认后）按规则落地。
+- **WP4**：按用户模型 / 数据推进；内容编辑 / 天空替换需明确批准并另立实验；不默认。
+
+### 8.3 用户未回复时的默认决策
+
+- 先做 **Stage 10**；WP0 参考集由用户并行准备；参考集未到不写配方、不伪造校准；
+- 用户要求先看界面 → 先做 **Stage 10**，再做 **Stage 12**（或与 Stage 10 紧接），
+  WP2 等参考集；
+- 交互窗口默认 **浏览器本地调色台**；`mono` 预设默认**先不加**（等用户确认）；
+  `TrainingSample` schema **不改**；不抓取 / 不下载参考作品；不做自动审美 / LLM；
+- 明确禁止：把现有 `natural` / `filmic` 冒充 `clarity_asymmetry` / `night_*` 配方；
+  为了“显得完整”把未验证配方标成 `recipe_available`；用参考作品训练 / 入库；
+  生成反射 / 雨雾 / 霓虹 / 窗光 / 遮挡。
+
+### 8.4 需要立刻向用户确认的问题
+
+1. 是否有本地参考图 / 何时能提供；先做哪些子风格（建议 `mono_quiet`、
+   `clarity_asymmetry`、`night_cold_warm` 起步）；
+2. 下一步优先级：默认 Stage 10 → 参考集校准 → Stage 11 → UI；若想先看界面请明确；
+3. 黑白建筑偏好 / 是否添加 `mono` 预设；
+4. 交互窗口浏览器 vs 桌面。
 
 ## 9. 给接手者的最短路径
 
 1. 跑测试（期望 307 通过）；确认 `git status` 干净、`main` 与 `origin/main` 同步；
-2. 读本文件 §2 / §3 / §6 / §7；读 `docs/substyles.md`；读 `docs/auto-masks.md`；
+2. 读本文件 §0.1 / §2 / §3 / §6 / §7、[`NEXT_STEPS.md`](NEXT_STEPS.md) 与
+   `docs/substyles.md`；读 `docs/auto-masks.md`；
 3. 跑 `python main.py substyle list --json` 与 `substyle profile` 本地一张图，
    理解参考 / 约束 / 度量的边界；
-4. 如用户提供本地参考图：按 `docs/substyles.md` §5 校准，记录 p25/p75、std、布尔
-   一致性、缺失蒙版、失败案例；**不要**把校准结果直接说成审美标准；
-5. 向用户确认 P0：参考集 / 下一步方向（子风格原语 vs 交互窗口 vs `mono`）；
+4. 向用户确认参考集 / 优先级 / `mono` / 窗口；**没有特别指示 → 立即开始 Stage 10
+   （`ClarityEffect` + `SplitToneEffect`，按 `NEXT_STEPS.md` §4）**，同时请用户准备
+   `build/references/`；
+5. 如用户提供本地参考图：按 `docs/substyles.md` §5 校准，记录 p25/p75、std、布尔
+   一致性、缺失蒙版、失败案例；**不要**把校准结果直接说成审美标准；参考集未到 →
+   不写配方、不伪造校准，保持 `constraints_only`；
 6. 若实现新效果 / 配方：先明确属于现行非生成式原则内，独立阶段、真实照片验证、
-   更新测试 / Agent catalog / README / CLAUDE / HANDOFF / PROGRESS；不复制具体作品、
-   不生成内容；
+   更新测试 / Agent catalog / README / CLAUDE / HANDOFF / PROGRESS / NEXT_STEPS；
+   不复制具体作品、不生成内容、不把未验证配方标成 `recipe_available`；
 7. 保持 `build/` / 用户照片 / 参考作品不入库；不 force push `main`；阶段完成后
    提交并推送。
 
@@ -376,6 +434,7 @@ python main.py style build/flower/DSC09080.webp build/flower/DSC09080_soft_golde
 
 | 文档 | 用途 |
 | --- | --- |
+| **`NEXT_STEPS.md`** | **下一步执行计划：Stage 10 原语 / Stage 11 校准配方 / Stage 12 UI；参数建议、验收、默认决策** |
 | `CLAUDE.md` | 长期规则、阶段状态、架构约定、测试 / 版本 |
 | `README.md` | 功能、限制、API、CLI、结构、路线图 |
 | `PROGRESS.md` | 时间线、验收、待办、已知问题、本地产物 |

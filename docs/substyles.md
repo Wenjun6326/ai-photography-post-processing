@@ -1,7 +1,7 @@
 # 参考驱动的子风格、操作逻辑与训练约束（第九阶段）
 
 > 本文档记录第九阶段的设计、参考库、可测指标、校准方法和边界。
-> 关联文件：[`HANDOFF.md`](../HANDOFF.md)、[`PROGRESS.md`](../PROGRESS.md)、
+> 关联文件：[`NEXT_STEPS.md`](../NEXT_STEPS.md)、[`HANDOFF.md`](../HANDOFF.md)、[`PROGRESS.md`](../PROGRESS.md)、
 > [`CLAUDE.md`](../CLAUDE.md)、`ai_photography/substyles/`、`examples/substyle_workflow.py`。
 >
 > 当前版本：`0.9.0`；测试：**307 个全部通过**（本阶段新增 15 个）。
@@ -453,22 +453,30 @@ python main.py substyle profile examples/output/demo_synthetic_source.jpg --json
 
 ### 8.2 下一步建议（按顺序）
 
-1. **收集并校准参考集**：每个子风格 8–20 张本地参考图，按场景 / 变体分组；
-   用 `substyle calibrate` 观察稳定性；只有稳定指标才进入训练约束；
-2. **实现非生成式原语**（建议单独阶段）：`ClarityEffect`（局部微对比 / 清晰度
-   分配，支持蒙版，需验证无白边 / 光晕）与 `SplitToneEffect` / 颜色分级（高光暖、
-   阴影冷不改变内容）；仍不生成任何内容；
-3. **在已校准约束下设计子风格配方**：用普通节点 + 蒙版 + 上述新效果，经
-   `substyle check`、真实照片与失败案例验证后再决定是否上预设；不按摄影师名字
-   命名预设，不复制具体作品；
+> 完整执行计划、参数建议、验收标准与默认决策见 [`NEXT_STEPS.md`](../NEXT_STEPS.md)；
+> 默认顺序为 Stage 10 原语 → （用户并行）参考集 → Stage 11 校准 / 配方 → Stage 12
+> UI / Agent / `mono`。参考集未到不写配方、不伪造校准。
+
+1. **先实现非生成式原语（Stage 10，可立即开始）**：`ClarityEffect`（局部微对比 /
+   清晰度分配，支持蒙版，需验证无白边 / 光晕 / 裁切 / 噪点）与 `SplitToneEffect`
+   （高光暖 / 阴影冷；OKLab 保亮度；不生成光源 / 内容）；这是 `clarity_asymmetry` /
+   `night_*` 配方的先决条件；**不**在本阶段做子风格配方 / 预设；
+2. **收集并校准参考集（用户并行）**：每个目标子风格 8–20 张本地参考图，按场景 /
+   变体分组；`clarity_asymmetry` 准备“应更清晰区域”蒙版；用 `substyle calibrate`
+   观察稳定性；只有稳定指标才进入训练约束；
+3. **在已校准约束下设计子风格配方（Stage 11）**：用普通节点 + 蒙版 + 上述新效果，
+   经 `substyle check`、真实照片与失败案例验证后再决定是否上预设；先做
+   `clarity_asymmetry` / `night_*`；只有验证通过的才 `recipe_available`；不按摄影师
+   名字命名预设，不复制具体作品，不生成反射 / 雨雾 / 光源 / 遮挡；
 4. **训练衔接**：把校准 JSON 与子风格标签接入你的训练 / 筛选流程（可先用
    `Feedback.tags` 的 `substyle:<id>` 或外部 manifest）；如需 schema 字段，单独
    升级并保持兼容；
-5. **UI / Agent**：将 `substyle list/profile/calibrate/check` 接入未来的交互窗口；
-   自动选子风格 / 自动审美仍是后续且需要用户明确要求；
-6. **真实参考作品上的验证**：目前只有逻辑与工具验证；下一步需要在真实本地
-   参考集上记录 `p25/p75`、场景分组、失败案例与稳定性，再决定约束。
+5. **UI / Agent（Stage 12，可并行 / 待确认）**：将 `substyle list/profile/calibrate/check`
+   与自动蒙版接入正式的浏览器 / 桌面交互窗口；Agent 工具不接 LLM；`mono` 预设等
+   用户确认；自动选子风格 / 自动审美仍是后续且需要用户明确要求；
+6. **真实参考作品上的验证**：目前只有逻辑与工具验证；需要在真实本地参考集上记录
+   `p25/p75`、场景分组、失败案例与稳定性，再决定约束。
 
 ---
 
-*最后更新：2026-12-18（Asia/Shanghai），第九阶段完成时。*
+*最后更新：2026-12-19（Asia/Shanghai；第九阶段完成 + 后续执行计划同步）。*
