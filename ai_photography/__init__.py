@@ -66,8 +66,10 @@ from .core import (
     ImageLoadError,
     ImageSaveError,
     NodeNotFoundError,
+    PREVIEW_MAX_EDGE,
     Pipeline,
     PipelineError,
+    ProxyPreviewSession,
     SourceOverwriteError,
     UnsupportedImageFormatError,
     compress_linear_rgb_to_srgb_gamut,
@@ -254,7 +256,7 @@ from .agent import (
     validate_schema_definition,
 )
 
-__version__ = "0.11.0"
+__version__ = "0.12.0"
 
 __all__ = [
     "ALLOWED_BW_PRESETS",
@@ -319,6 +321,8 @@ __all__ = [
     "MaskSubject",
     "MistEffect",
     "NodeNotFoundError",
+    "PREVIEW_MAX_EDGE",
+    "ProxyPreviewSession",
     "OperationSpec",
     "PREFERENCE_FIELDS",
     "PREFERENCE_LIMIT",

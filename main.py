@@ -13,6 +13,7 @@
     python main.py substyle profile 输入照片 [--mask 蒙版] [--json]
     python main.py substyle calibrate 子风格 参考图目录 [--mask-dir DIR] [--output 校准.json]
     python main.py substyle check 子风格 校准.json 候选成片 [--mask 蒙版] [--json]
+    python main.py studio [可选图片路径] [--host 127.0.0.1] [--port 8765] [--dataset-dir build/studio_training] [--store build/studio_projects]
 
 ``edit`` 读取照片、添加可选的非破坏性调整 / 效果并导出新文件。默认包含曝光、
 对比度、饱和度三个基础调整；其他选项仅在传入非中性值时添加：
@@ -42,6 +43,10 @@ saturation 驱动自然饱和度、contrast 驱动柔和对比；可用 --look f
 度量与校准约束，无执行配方 / 新效果），计算风格度量，用本地参考图集校准子风格
 观测包络，并检查候选成片；不训练模型、不抓取参考作品、不做审美评分。
 ``check`` 的退出码：0 通过，2 未通过，3 部分评估 / 无法判断；其他错误为 1。
+``studio`` 启动本地零构建 Web 交互调色台（Python 标准库 http.server + 原生
+HTML/CSS/JS）：默认绑定 127.0.0.1，1024px 实时预览代理缓存，滑块松手提交，
+支持 7 子风格 / 9 预设 / 自动蒙版、Before/After、归一化蒙版画笔、双层软 IQR
+校准检查、A/B 多候选打分导出 TrainingSample 1.1 与全尺寸无损导出。
 """
 
 from __future__ import annotations
@@ -95,6 +100,7 @@ from examples.substyle_workflow import (
     run_list as run_substyle_list,
     run_profile as run_substyle_profile,
 )
+from ai_photography.studio import StudioError, format_startup_message, run_studio
 
 
 def _add_adjustment_arguments(parser: argparse.ArgumentParser) -> None:
@@ -552,6 +558,19 @@ def _command_substyle(args: argparse.Namespace) -> int:
     raise ValueError(f"未知的 substyle 子命令：{action!r}")  # pragma: no cover
 
 
+def _command_studio(args: argparse.Namespace) -> int:
+    """启动本地零构建 Web 交互调色台。"""
+    return run_studio(
+        args.image,
+        host=args.host,
+        port=args.port,
+        dataset_dir=args.dataset_dir,
+        store_dir=args.store,
+        export_dir=args.export_dir,
+        calibration_path=args.calibration,
+    )
+
+
 def _command_demo(args: argparse.Namespace) -> int:
     output_dir = Path(args.output_dir)
     source_path = output_dir / "demo_synthetic_source.jpg"
@@ -870,6 +889,41 @@ def build_parser() -> argparse.ArgumentParser:
     substyle_apply_parser.set_defaults(handler=_command_substyle)
     substyle_parser.set_defaults(handler=_command_substyle)
 
+    studio_parser = subparsers.add_parser(
+        "studio",
+        help="启动本地零构建 Web 交互调色台（1024px 预览代理 + A/B 打分导出）",
+    )
+    studio_parser.add_argument(
+        "image", nargs="?", default=None, help="可选：启动时加载的本地图片路径"
+    )
+    studio_parser.add_argument(
+        "--host", default="127.0.0.1", help="绑定地址，默认 127.0.0.1（本机 loopback）"
+    )
+    studio_parser.add_argument(
+        "--port", type=int, default=8765, help="监听端口，默认 8765"
+    )
+    studio_parser.add_argument(
+        "--dataset-dir",
+        default="build/studio_training",
+        help="A/B 成对训练样本输出目录，默认 build/studio_training",
+    )
+    studio_parser.add_argument(
+        "--store",
+        default="build/studio_projects",
+        help="本地工程存储目录，默认 build/studio_projects",
+    )
+    studio_parser.add_argument(
+        "--export-dir",
+        default=None,
+        help="可选：成片导出目录（默认 build/studio_exports；服务端会拒绝写到该目录之外或覆盖原图）",
+    )
+    studio_parser.add_argument(
+        "--calibration",
+        default=None,
+        help="可选：启动时加载的本地子风格校准 JSON 路径",
+    )
+    studio_parser.set_defaults(handler=_command_studio)
+
     return parser
 
 
@@ -885,6 +939,7 @@ def main(argv: list[str] | None = None) -> int:
         ContentPolicyError,
         EditorError,
         MaskError,
+        StudioError,
         SubstyleError,
         OSError,
         ValueError,

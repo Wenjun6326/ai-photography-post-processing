@@ -5,16 +5,16 @@
 > [`docs/substyles.md`](docs/substyles.md) 同步维护；冲突时以用户最新指示为准。
 >
 > 最近更新：2026-12-20（Asia/Shanghai）。
-> 当前基线：**第十一阶段已完成**（版本 `0.11.0`，测试 **330 个全部通过**）：包含第十阶段色彩/RAW/16-bit 底座与三大非生成式原语（`bw_mix` / 正向 `clarity` / OKLab `split_tone` / `mono` 预设），以及第十一阶段抗 8×8 JPEG 块伪影清晰度、双层软 IQR 校准（`substyle-calibration/1.1` + `deviation_score`）、7 个子风格主导非生成式配方（`recipe_available`，替换基底防重复堆叠）、`TrainingSample 1.1` 成对偏好导出、`AgentToolbox` 30 个工具与 `main.py substyle apply`。
-> 当前待做核心：**Stage 12（归一化 `[0, 1]` 蒙版 + 1024px 实时预览代理管线 + 本地零构建 Web 交互调色台）**；同时由用户并行准备本地参考图集（WP0）以产出真实校准 JSON。
+> 当前基线：**第十二阶段已完成**（版本 `0.12.0`，测试 **352 个全部通过**；工作区在 `feat/stage-12-web-studio-and-proxy`，按本次任务要求未 commit / push / merge）：包含第十阶段色彩/RAW/16-bit 底座与三大非生成式原语（`bw_mix` / 正向 `clarity` / OKLab `split_tone` / `mono` 预设），第十一阶段抗 8×8 JPEG 块伪影清晰度、双层软 IQR 校准（`substyle-calibration/1.1` + `deviation_score`）、7 个子风格主导非生成式配方（`recipe_available`，替换基底防重复堆叠）、`TrainingSample 1.1` 成对偏好导出、`AgentToolbox` 30 个工具与 `main.py substyle apply`，以及第十二阶段归一化 `[0, 1]` 蒙版 / `MaskManager.resize`、`ProxyPreviewSession` 1024px 实时预览代理（前缀节点缓存 + 滑块暂态预览 / 一次 `commit` + 全尺寸导出）、本地零构建 Web 调色台 `main.py studio`（Before/After、蒙版叠图 / 归一化画笔、节点管理、实时参数滑块、StyleProfile 与双层软 IQR 检查、A/B 2–4 候选评分排名导出 `TrainingSample 1.1`、8/16-bit 全尺寸导出与原图 / 任意路径保护）。
+> 当前待做核心：代码阶段 Stage 10–12 已全部完成；下一步由用户推进 **WP0 本地参考集与真实校准**（产出真实校准 JSON，不伪造数据），长期推进 **WP4 Jetson 训练接入与更多场景 / 性能评估**。
 
 ## 0. 一句话计划
 
-**Stage 10 与 Stage 11 已全部完成并合入 `main`。下一步默认立即推进 Stage 12：先把 1024px 实时预览代理与归一化 `[0, 1]` 蒙版做出来，再基于 Python 标准库 + 原生前端交付本地零构建 Web 调色台（含 Before/After、蒙版叠图/画笔、实时双层校准检查和 A/B 多方案打分导出 `TrainingSample 1.1`）；用户可并行准备本地参考图集（WP0）并在 Jetson 上开展后续训练（WP4）。**
+**Stage 10、Stage 11 与 Stage 12 已全部完成（当前版本 `0.12.0`，352 个测试通过）。代码侧下一步优先：本地调色台已可用，等待用户并行推进 WP0 本地参考图集校准（产出真实校准 JSON 并微调 7 个启发式配方）与 WP4 Jetson 训练 / 模型接入、多场景真实照片评估与性能基准。**
 
 ## 1. 当前基线 / 不可破坏的红线
 
-- 版本 `0.11.0`；测试 **330 个全过**；`main` 干净并与 `origin/main` 同步（合并提交 `496fa37`）；运行依赖仅 `numpy`、`opencv-python-headless`、`rawpy`。
+- 版本 `0.12.0`；测试 **352 个全过**；基于 `origin/main` `dcad365`（Stage 11 `0.11.0`），当前工作区在 `feat/stage-12-web-studio-and-proxy`（按本次任务要求未 commit / push / merge）；运行依赖仍仅 `numpy`、`opencv-python-headless`、`rawpy`（Web 调色台只用 Python 标准库 `http.server`）。
 - **摄影后期六大底线**：非生成式、非破坏性、原图只读、不覆盖原图、不增删物体、不改结构纹理；所有编辑必须经 `Editor` + `ContentGuard` + 只追加 `AuditLog`；`ClarityEffect` 严格仅正向（不做假景深模糊）；切换风格时按 `AdjustmentNode.group` 替换旧 `style:*` 基底，不重复堆叠多个 `FilmicToneEffect`。
 - **工程新红线（2026-12-19 用户确认）**：
   - **禁止 99% 代码注释**（见 `CLAUDE.md`）：靠清晰代码、严格类型注解、Lint 规则和测试堵死问题，不写叙述性行内注释，不用 `# noqa` / `# pragma: no cover` 糊弄；
@@ -28,13 +28,13 @@
 | --- | --- | --- | --- | --- | --- |
 | — | **Stage 10：色彩/RAW/16-bit 底座 + 三大原语 + `mono`** | 编码代理 | ✅ 已完成（`04160c2`） | — | 高光余量保留、16-bit PNG/TIFF、ICC、RAW、`bw_mix`、`clarity`、`split_tone`、`mono` |
 | — | **Stage 11：双层软 IQR 校准 + 子风格总控 + `TrainingSample 1.1` + Agent 闭环** | 编码代理 | ✅ 已完成（`496fa37`） | — | 抗 8×8 块清晰度、`substyle-calibration/1.1`、7 子风格配方与基底替换、`TrainingSample 1.1` 成对导出、30 Agent 工具、`substyle apply` |
-| **1（立即开始）** | **Stage 12：1024px 实时预览代理 + 归一化蒙版 + 本地零构建 Web 调色台** | 编码代理 | ⏳ **下一步默认开始** | 无 | 归一化 `[0, 1]` 蒙版、`ProxyPreviewSession` 节点缓存与滑块防抖、`main.py studio` Web 调色台 + A/B 打分导出 |
-| 0（并行） | **WP0：用户本地参考集与真实校准** | 用户 | ⏳ 待用户 | 无 | 每目标子风格 8–20 张放 `build/references/`；产出真实校准 JSON 并微调启发式配方 |
+| — | **Stage 12：1024px 实时预览代理 + 归一化蒙版 + 本地零构建 Web 调色台** | 编码代理 | ✅ 已完成（`0.12.0`，工作区待提交） | 无 | 归一化 `[0, 1]` 蒙版 + `MaskManager.resize`、`ProxyPreviewSession` 前缀节点缓存与滑块暂态预览 / 一次 `commit`、`main.py studio` Web 调色台 + A/B 导出 `TrainingSample 1.1` + 22 新测试（总 352） |
+| **1（下一步）** | **WP0：用户本地参考集与真实校准** | 用户 | ⏳ 待用户 | 无 | 每目标子风格 8–20 张放 `build/references/`；产出真实校准 JSON 并微调启发式配方；Web 调色台加载本地校准 JSON 查看双层软 IQR 与 `deviation_score` |
 | 2（长期） | **WP4：Jetson 模型训练与接入 / 更多场景 / 性能基准** | 用户 + 编码代理 | ⏳ 长期 | 用户模型与数据 | 分割模型接 `MaskProvider` / `--provider-dir`、`AdjustmentRecommender` 与 Pairwise 排序模型、多场景实拍验证 |
 
-## 3. Stage 12：1024px 预览代理 + 归一化蒙版 + 本地零构建 Web 调色台（默认立即开始）
+## 3. Stage 12：1024px 预览代理 + 归一化蒙版 + 本地零构建 Web 调色台（✅ 已完成，`0.12.0`）
 
-**分支**：`feat/stage-12-web-studio-and-proxy`；目标版本 `0.12.0`；**不新增第三方运行依赖**（使用 Python 标准库 `http.server` + 原生 HTML/CSS/JS，零前端构建步骤）。
+**分支**：`feat/stage-12-web-studio-and-proxy`；版本 `0.12.0`；**未新增第三方运行依赖**（使用 Python 标准库 `http.server` + 原生 HTML/CSS/JS，零前端构建步骤）；按本次任务要求未 commit / push / merge。实现文件：`ai_photography/masks/mask_manager.py`、`ai_photography/core/proxy.py`、`ai_photography/studio/`、`main.py`、`ai_photography/tests/test_stage12_normalized_masks_and_proxy.py`、`ai_photography/tests/test_stage12_studio_http.py`；全套 **352 个测试通过**。
 
 ### 3.1 归一化 `[0, 1]` 蒙版坐标与跨分辨率重采样（`ai_photography/masks/mask_manager.py`）
 
@@ -66,11 +66,12 @@
 
 ### 3.4 Stage 12 完成标准（Definition of Done）
 
-- [ ] 归一化 `[0, 1]` 蒙版、1024px `ProxyPreviewSession` 缓存与防抖、本地 Web 调色台与 `main.py studio` 全部真实可用；
-- [ ] 新增 Stage 12 完整测试，全套 `unittest` 100% 通过；
-- [ ] 预览拖动不污染 `History` / `AuditLog`，导出走全尺寸原图且禁止覆盖原图；
-- [ ] 零新增第三方依赖；遵循 99% 代码注释禁令（用类型、结构与测试代替注释）；
-- [ ] 同步更新 `README.md`、`CLAUDE.md`、`HANDOFF.md`、`PROGRESS.md`、`NEXT_STEPS.md` 与 `.cursor/skills/ai-photo-post-processing/SKILL.md`，版本号升至 `0.12.0`，合入 `main` 并推送。
+- [x] 归一化 `[0, 1]` 蒙版、1024px `ProxyPreviewSession` 缓存与防抖、本地 Web 调色台与 `main.py studio` 全部真实可用；
+- [x] 新增 Stage 12 完整测试（22 个），全套 `unittest` 100% 通过（**352 个**）；
+- [x] 预览拖动不污染 `History` / `AuditLog`，导出走全尺寸原图且禁止覆盖原图；
+- [x] 零新增第三方依赖；遵循 99% 代码注释禁令（用类型、结构与测试代替注释）；
+- [x] 同步更新 `README.md`、`CLAUDE.md`、`HANDOFF.md`、`PROGRESS.md`、`NEXT_STEPS.md` 与 `.cursor/skills/ai-photo-post-processing/SKILL.md`，版本号升至 `0.12.0`；
+- [ ] 合入 `main` 并推送（按本次任务要求未执行 commit / push / merge，保留工作区改动待用户决定）。
 
 ## 4. WP0：用户本地参考集与真实校准（与 Stage 12 并行）
 
@@ -102,8 +103,9 @@ python3 main.py substyle calibrate clarity_asymmetry build/references/clarity_as
 
 | 问题 | 默认策略 |
 | --- | --- |
-| 下一步做什么？ | 立即启动 **Stage 12**（归一化蒙版 + 1024px 预览代理 + 本地零构建 Web 调色台） |
-| Web 调色台绑定地址？ | 默认 `127.0.0.1` loopback；显式 `--host 0.0.0.0` 时才开放局域网（便于 Jetson 场景） |
+| 下一步做什么？ | Stage 10–12 代码阶段已完成；优先推进 **WP0**（本地参考集校准）与 **WP4**（Jetson 模型训练 / 多场景 / 性能），不伪造校准数据 |
+| Web 调色台绑定地址？ | 默认 `127.0.0.1` loopback；显式 `--host 0.0.0.0` 时才开放局域网（便于 Jetson 场景）并打印访问提示 |
 | 参考集未到如何处理子风格？ | 保留当前 7 个确定性启发式配方（`recipe_available`），不伪造真实校准 JSON，等用户本地参考集到位后再按数据微调 |
+| 调色台导出路径？ | 只允许写到调色台导出目录（默认 `build/studio_exports`，可 `--export-dir` 配置），默认拒绝覆盖已有文件、绝不覆盖原图；不开放任意路径写盘 |
 | 发现 bug 或优化点怎么处理？ | 依用户授权，直接开 GitHub Issue、切分支修完并提 PR；禁止对 `main` 强推 |
 | 注释规范？ | 严格执行 `CLAUDE.md` 的 99% 代码注释禁令（用清晰结构、类型注解与测试表达约束） |

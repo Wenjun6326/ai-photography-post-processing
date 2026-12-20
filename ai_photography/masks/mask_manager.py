@@ -101,6 +101,40 @@ def _coordinate_grid(width: int, height: int) -> tuple[np.ndarray, np.ndarray]:
     return xs.astype(np.float32), ys.astype(np.float32)
 
 
+def _require_bool(name: str, value: object) -> bool:
+    if not isinstance(value, bool):
+        raise MaskError(f"{name} 必须是 bool，实际得到 {value!r}。")
+    return value
+
+
+def _require_normalized_value(name: str, value: object) -> float:
+    result = _require_finite(name, value)
+    if not 0.0 <= result <= 1.0:
+        raise MaskError(f"{name} 必须在 [0, 1] 范围内，实际得到 {result}。")
+    return result
+
+
+def _normalized_point(name: str, point: object) -> tuple[float, float]:
+    x, y = _require_point(name, point)
+    return (
+        _require_normalized_value(f"{name}.x", x),
+        _require_normalized_value(f"{name}.y", y),
+    )
+
+
+def _normalized_coordinate(value: float, size: int) -> float:
+    return min(float(size - 1), value * float(size))
+
+
+def _normalized_index(value: float, size: int) -> int:
+    bounded = min(float(size - 1), max(0.0, value * float(size)))
+    return int(math.floor(bounded + 0.5))
+
+
+def _normalized_extent(value: float, size: int) -> float:
+    return min(float(size), max(0.0, value * float(size)))
+
+
 @dataclass(frozen=True)
 class BrushStroke:
     """画笔蒙版中的一条笔触。
@@ -152,18 +186,20 @@ class MaskManager:
     def create_rectangular(
         width: int,
         height: int,
-        left: int,
-        top: int,
-        right: int,
-        bottom: int,
+        left: int | float,
+        top: int | float,
+        right: int | float,
+        bottom: int | float,
         *,
         feather: float = 0.0,
         name: str = "",
+        normalized: bool = False,
     ) -> Mask:
         """创建矩形蒙版。
 
-        坐标使用像素单位，区域为 ``[left, right) × [top, bottom)``；矩形必须完全
-        位于图像范围内。``feather`` 为高斯羽化标准差（像素）。
+        ``normalized=False`` 时坐标使用像素单位，区域为 ``[left, right) × [top, bottom)``；
+        ``normalized=True`` 时坐标使用 ``[0, 1]`` 相对比例。``feather`` 为高斯羽化
+        标准差（像素）。
 
         Returns:
             矩形内权重为 1、外部为 0 的蒙版；羽化后边缘平滑过渡。
@@ -173,10 +209,41 @@ class MaskManager:
         """
         canvas_width = _require_positive_int("width", width)
         canvas_height = _require_positive_int("height", height)
-        x0 = _require_int("left", left)
-        y0 = _require_int("top", top)
-        x1 = _require_int("right", right)
-        y1 = _require_int("bottom", bottom)
+        is_normalized = _require_bool("normalized", normalized)
+        if is_normalized:
+            norm_left = _require_normalized_value("left", left)
+            norm_top = _require_normalized_value("top", top)
+            norm_right = _require_normalized_value("right", right)
+            norm_bottom = _require_normalized_value("bottom", bottom)
+            if not norm_left < norm_right:
+                raise MaskError(
+                    f"归一化矩形必须满足 0 <= left < right <= 1，实际为 [{norm_left}, {norm_right}]。"
+                )
+            if not norm_top < norm_bottom:
+                raise MaskError(
+                    f"归一化矩形必须满足 0 <= top < bottom <= 1，实际为 [{norm_top}, {norm_bottom}]。"
+                )
+            x0 = _normalized_index(norm_left, canvas_width)
+            y0 = _normalized_index(norm_top, canvas_height)
+            x1 = min(
+                canvas_width,
+                int(math.floor(norm_right * canvas_width + 0.5)),
+            )
+            y1 = min(
+                canvas_height,
+                int(math.floor(norm_bottom * canvas_height + 0.5)),
+            )
+            if not max(1, x0) <= x1:
+                raise MaskError("归一化矩形在目标分辨率下宽度不足一个像素。")
+            if not max(1, y0) <= y1:
+                raise MaskError("归一化矩形在目标分辨率下高度不足一个像素。")
+            x0 = min(x0, canvas_width - 1)
+            y0 = min(y0, canvas_height - 1)
+        else:
+            x0 = _require_int("left", left)
+            y0 = _require_int("top", top)
+            x1 = _require_int("right", right)
+            y1 = _require_int("bottom", bottom)
         if not (0 <= x0 < x1 <= canvas_width):
             raise MaskError(
                 f"矩形水平范围必须满足 0 <= left < right <= width，实际为 [{x0}, {x1})，宽度 {canvas_width}。"
@@ -198,26 +265,42 @@ class MaskManager:
         end: tuple[float, float],
         *,
         name: str = "",
+        normalized: bool = False,
     ) -> Mask:
         """创建线性渐变蒙版。
 
         权重在 ``start`` 处为 0，沿 ``start -> end`` 方向线性增加到 ``end`` 处的 1；
         投影超出线段两端的像素分别保持 0 和 1。常用于"从天空顶部渐变到地平线"。
+        ``normalized=True`` 时坐标为 ``[0, 1]`` 相对比例。
 
         Args:
             width: 图像宽度（像素，正整数）。
             height: 图像高度（像素，正整数）。
-            start: 权重为 0 的起点坐标 ``(x, y)``（像素）。
-            end: 权重为 1 的终点坐标 ``(x, y)``（像素），不能与 ``start`` 重合。
+            start: 权重为 0 的起点坐标 ``(x, y)``（像素或归一化比例）。
+            end: 权重为 1 的终点坐标 ``(x, y)``（像素或归一化比例），不能与 ``start`` 重合。
             name: 蒙版名称。
+            normalized: 是否使用 ``[0, 1]`` 相对坐标。
 
         Raises:
             MaskError: 宽高、坐标或羽化参数非法。
         """
         canvas_width = _require_positive_int("width", width)
         canvas_height = _require_positive_int("height", height)
-        start_point = _require_point("start", start)
-        end_point = _require_point("end", end)
+        is_normalized = _require_bool("normalized", normalized)
+        if is_normalized:
+            norm_start = _normalized_point("start", start)
+            norm_end = _normalized_point("end", end)
+            start_point = (
+                _normalized_coordinate(norm_start[0], canvas_width),
+                _normalized_coordinate(norm_start[1], canvas_height),
+            )
+            end_point = (
+                _normalized_coordinate(norm_end[0], canvas_width),
+                _normalized_coordinate(norm_end[1], canvas_height),
+            )
+        else:
+            start_point = _require_point("start", start)
+            end_point = _require_point("end", end)
         dx = end_point[0] - start_point[0]
         dy = end_point[1] - start_point[1]
         length_squared = dx * dx + dy * dy
@@ -239,17 +322,31 @@ class MaskManager:
         radius: float,
         *,
         name: str = "",
+        normalized: bool = False,
     ) -> Mask:
         """创建径向渐变蒙版。
 
         中心权重为 1，随距离平滑下降，到 ``radius`` 处降为 0，之外保持 0。
+        ``normalized=True`` 时中心使用 ``[0, 1]`` 相对坐标，半径按短边比例。
         """
         canvas_width = _require_positive_int("width", width)
         canvas_height = _require_positive_int("height", height)
-        center_point = _require_point("center", center)
-        circle_radius = _require_finite("radius", radius)
-        if circle_radius <= 0.0:
-            raise MaskError(f"radius 必须大于 0，实际得到 {circle_radius}。")
+        is_normalized = _require_bool("normalized", normalized)
+        if is_normalized:
+            norm_center = _normalized_point("center", center)
+            center_point = (
+                _normalized_coordinate(norm_center[0], canvas_width),
+                _normalized_coordinate(norm_center[1], canvas_height),
+            )
+            norm_radius = _require_finite("radius", radius)
+            if norm_radius <= 0.0:
+                raise MaskError(f"radius 必须大于 0，实际得到 {norm_radius}。")
+            circle_radius = norm_radius * float(min(canvas_width, canvas_height))
+        else:
+            center_point = _require_point("center", center)
+            circle_radius = _require_finite("radius", radius)
+            if circle_radius <= 0.0:
+                raise MaskError(f"radius 必须大于 0，实际得到 {circle_radius}。")
         xs, ys = _coordinate_grid(canvas_width, canvas_height)
         distance = np.sqrt(
             (xs - np.float32(center_point[0])) ** 2
@@ -268,21 +365,24 @@ class MaskManager:
         *,
         feather: float = 0.0,
         name: str = "",
+        normalized: bool = False,
     ) -> Mask:
         """创建多边形蒙版。
 
         Args:
             width / height: 图像尺寸（像素）。
-            points: 多边形顶点序列 ``[(x, y), ...]``，至少 3 个点；坐标需位于
-                ``0 <= x <= width``、``0 <= y <= height`` 范围内（允许落在画布边界上）。
+            points: 多边形顶点序列 ``[(x, y), ...]``，至少 3 个点；``normalized=False``
+                时坐标需位于画布像素范围内，``normalized=True`` 时为 ``[0, 1]`` 相对比例。
             feather: 高斯羽化标准差（像素，>= 0）。
             name: 蒙版名称。
+            normalized: 是否使用 ``[0, 1]`` 相对坐标。
 
         Raises:
             MaskError: 宽高、顶点数量、坐标或羽化参数非法。
         """
         canvas_width = _require_positive_int("width", width)
         canvas_height = _require_positive_int("height", height)
+        is_normalized = _require_bool("normalized", normalized)
         sigma = _require_feather(feather)
         if isinstance(points, (str, bytes)):
             raise MaskError("多边形 points 必须是顶点序列。")
@@ -292,16 +392,21 @@ class MaskManager:
             raise MaskError("多边形 points 必须是顶点序列。") from exc
         if len(raw_points) < 3:
             raise MaskError("多边形至少需要 3 个顶点。")
-        normalized: list[tuple[float, float]] = []
+        resolved_points: list[tuple[float, float]] = []
         for index, point in enumerate(raw_points):
-            x, y = _require_point(f"points[{index}]", point)
-            if not (0.0 <= x <= canvas_width and 0.0 <= y <= canvas_height):
-                raise MaskError(
-                    f"多边形顶点 points[{index}]={{{x}, {y}}} 超出图像范围 "
-                    f"0 <= x <= {canvas_width}, 0 <= y <= {canvas_height}。"
-                )
-            normalized.append((x, y))
-        vertices = np.rint(np.asarray(normalized, dtype=np.float64)).astype(np.int32)
+            if is_normalized:
+                nx, ny = _normalized_point(f"points[{index}]", point)
+                x = _normalized_extent(nx, canvas_width)
+                y = _normalized_extent(ny, canvas_height)
+            else:
+                x, y = _require_point(f"points[{index}]", point)
+                if not (0.0 <= x <= canvas_width and 0.0 <= y <= canvas_height):
+                    raise MaskError(
+                        f"多边形顶点 points[{index}]={{{x}, {y}}} 超出图像范围 "
+                        f"0 <= x <= {canvas_width}, 0 <= y <= {canvas_height}。"
+                    )
+            resolved_points.append((x, y))
+        vertices = np.rint(np.asarray(resolved_points, dtype=np.float64)).astype(np.int32)
         canvas = np.zeros((canvas_height, canvas_width), dtype=np.uint8)
         cv2.fillPoly(canvas, [vertices.reshape((-1, 1, 2))], 255, lineType=cv2.LINE_AA)
         weights = canvas.astype(np.float32) / 255.0
@@ -315,23 +420,27 @@ class MaskManager:
         *,
         feather: float = 0.0,
         name: str = "",
+        normalized: bool = False,
     ) -> Mask:
         """创建画笔蒙版。
 
         每条 :class:`BrushStroke` 由若干中心点和半径定义，沿折线绘制圆头笔触，
         多条笔触取并集（逐像素最大值）。``feather`` 对最终并集整体做高斯羽化。
+        ``normalized=True`` 时笔触中心使用 ``[0, 1]`` 相对坐标，半径按短边比例。
 
         Args:
             width / height: 图像尺寸（像素）。
             strokes: 一条 :class:`BrushStroke` 或其可迭代集合。
             feather: 高斯羽化标准差（像素，>= 0）。
             name: 蒙版名称。
+            normalized: 是否使用 ``[0, 1]`` 相对坐标与短边比例半径。
 
         Raises:
             MaskError: 参数、笔触列表或坐标非法。
         """
         canvas_width = _require_positive_int("width", width)
         canvas_height = _require_positive_int("height", height)
+        is_normalized = _require_bool("normalized", normalized)
         sigma = _require_feather(feather)
         if isinstance(strokes, BrushStroke):
             stroke_list = (strokes,)
@@ -353,16 +462,25 @@ class MaskManager:
         for stroke in stroke_list:
             pixels = []
             for index, (x, y) in enumerate(stroke.points):
-                px = int(round(x))
-                py = int(round(y))
-                if not (0 <= px < canvas_width and 0 <= py < canvas_height):
-                    raise MaskError(
-                        f"画笔中心点 points[{index}]=({x}, {y}) 超出图像范围 "
-                        f"0 <= x < {canvas_width}, 0 <= y < {canvas_height}。"
-                    )
+                if is_normalized:
+                    nx, ny = _normalized_point(f"points[{index}]", (x, y))
+                    px = _normalized_index(nx, canvas_width)
+                    py = _normalized_index(ny, canvas_height)
+                else:
+                    px = int(round(x))
+                    py = int(round(y))
+                    if not (0 <= px < canvas_width and 0 <= py < canvas_height):
+                        raise MaskError(
+                            f"画笔中心点 points[{index}]=({x}, {y}) 超出图像范围 "
+                            f"0 <= x < {canvas_width}, 0 <= y < {canvas_height}。"
+                        )
                 pixels.append((px, py))
-            radius_px = max(1, int(round(stroke.radius)))
-            thickness = max(1, int(round(stroke.radius * 2.0)))
+            if is_normalized:
+                scaled_radius = stroke.radius * float(min(canvas_width, canvas_height))
+            else:
+                scaled_radius = stroke.radius
+            radius_px = max(1, int(round(scaled_radius)))
+            thickness = max(1, int(round(scaled_radius * 2.0)))
             layer = np.zeros((canvas_height, canvas_width), dtype=np.uint8)
             if len(pixels) == 1:
                 cv2.circle(layer, pixels[0], radius_px, 255, -1, lineType=cv2.LINE_AA)
@@ -375,6 +493,34 @@ class MaskManager:
 
         weights = canvas.astype(np.float32) / 255.0
         return Mask(weights=_feather_mask(weights, sigma), name=name)
+
+    @staticmethod
+    def resize(mask: Mask, width: int, height: int) -> Mask:
+        """把已有位图蒙版重采样到指定分辨率。
+
+        用于在 1024px 预览代理与全尺寸原图之间平滑转换蒙版；缩小使用面积插值，
+        放大使用双线性插值，权重保持 ``[0, 1]`` 和只读。
+
+        Raises:
+            TypeError: ``mask`` 不是 :class:`Mask`。
+            MaskError: 目标宽高不是正整数。
+        """
+        if not isinstance(mask, Mask):
+            raise TypeError("mask 必须是 Mask。")
+        target_width = _require_positive_int("width", width)
+        target_height = _require_positive_int("height", height)
+        if mask.width == target_width and mask.height == target_height:
+            return Mask(weights=mask.weights, name=mask.name)
+        weights = np.asarray(mask.weights, dtype=np.float32)
+        shrinking = target_width * target_height <= mask.width * mask.height
+        interpolation = cv2.INTER_AREA if shrinking else cv2.INTER_LINEAR
+        resized = cv2.resize(
+            weights,
+            (target_width, target_height),
+            interpolation=interpolation,
+        )
+        resized = np.clip(resized, 0.0, 1.0).astype(np.float32, copy=False)
+        return Mask(weights=resized, name=mask.name)
 
     # ------------------------------------------------------------------
     # 预留：自动主体识别接口适配

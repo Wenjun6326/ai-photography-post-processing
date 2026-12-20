@@ -22,6 +22,7 @@ from .image import (
     save_image,
 )
 from .pipeline import AdjustmentNode, Pipeline, PipelineError
+from .proxy import PREVIEW_MAX_EDGE, ProxyPreviewSession
 
 __all__ = [
     "AdjustmentNode",
@@ -36,6 +37,8 @@ __all__ = [
     "NodeNotFoundError",
     "Pipeline",
     "PipelineError",
+    "PREVIEW_MAX_EDGE",
+    "ProxyPreviewSession",
     "RAW_READ_SUFFIXES",
     "SourceOverwriteError",
     "UnsupportedImageFormatError",

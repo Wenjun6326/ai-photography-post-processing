@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AI Photography Studio · 本地调色台</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <strong>AI Photography Studio</strong>
+      <span class="tag">真实照片 · 真实后期 · 非生成式 · 1024px 实时预览代理</span>
+    </div>
+    <div id="status" class="status">就绪</div>
+  </header>
+
+  <main class="workspace">
+    <aside class="panel left-panel">
+      <section class="card">
+        <h2>加载本地图片 / 工程</h2>
+        <label>本地图片路径
+          <input id="imagePath" type="text" placeholder="/path/to/photo.jpg" autocomplete="off">
+        </label>
+        <button id="loadImageBtn">加载图片</button>
+        <div class="row">
+          <select id="projectSelect"></select>
+          <button id="refreshProjectsBtn" title="刷新工程列表">刷新</button>
+        </div>
+        <div class="row">
+          <button id="loadProjectBtn">加载工程</button>
+        </div>
+        <div class="row">
+          <input id="projectName" type="text" placeholder="新工程名称">
+          <button id="saveProjectBtn">保存工程</button>
+        </div>
+        <div id="imageInfo" class="hint">未加载照片</div>
+      </section>
+
+      <section class="card">
+        <h2>7 个子风格（apply_substyle）</h2>
+        <div id="substyleList" class="chips"></div>
+        <label>力度 <span id="strengthValue">1.00</span>
+          <input id="substyleStrength" type="range" min="0" max="1.5" step="0.05" value="1">
+        </label>
+        <button id="applySubstyleBtn">应用所选子风格</button>
+        <p class="hint">切换风格会自动替换旧 style:* 基底，保留手工节点。</p>
+      </section>
+
+      <section class="card">
+        <h2>9 个风格预设（apply_look）</h2>
+        <select id="lookSelect"></select>
+        <label>力度 <span id="lookStrengthValue">1.00</span>
+          <input id="lookStrength" type="range" min="0" max="1.5" step="0.05" value="1">
+        </label>
+        <button id="applyLookBtn">应用预设</button>
+      </section>
+
+      <section class="card">
+        <h2>自动蒙版（apply_auto_plan）</h2>
+        <label class="inline"><input id="autoMonochrome" type="checkbox"> 强制黑白局部方案</label>
+        <select id="autoBwFilter">
+          <option value="neutral">neutral</option>
+          <option value="red_filter">red_filter</option>
+          <option value="orange_filter">orange_filter</option>
+          <option value="yellow_filter">yellow_filter</option>
+          <option value="green_filter">green_filter</option>
+        </select>
+        <button id="applyAutoBtn">自动检测并应用</button>
+      </section>
+
+      <section class="card">
+        <h2>本地校准 JSON</h2>
+        <label>校准文件路径
+          <input id="calibrationPath" type="text" placeholder="build/calibrations/mono_quiet.json" autocomplete="off">
+        </label>
+        <button id="loadCalibrationBtn">加载校准 JSON</button>
+        <div class="row">
+          <select id="checkSubstyleSelect"></select>
+          <button id="checkBtn">运行双层软 IQR 检查</button>
+        </div>
+        <div id="calibrationHint" class="hint">尚未加载本地校准 JSON（不会伪造校准数据）</div>
+      </section>
+    </aside>
+
+    <section class="center-panel">
+      <div class="canvas-toolbar">
+        <label class="inline">Before/After 对比
+          <input id="compareRange" type="range" min="0" max="100" value="50">
+          <span id="compareValue">50%</span>
+        </label>
+        <label class="inline"><input id="overlayToggle" type="checkbox" checked> 蒙版半透明叠图</label>
+        <input id="overlayOpacity" type="range" min="0" max="1" step="0.05" value="0.65">
+        <label class="inline"><input id="brushMode" type="checkbox" checked> 画笔模式（归一化 [0,1]）</label>
+      </div>
+      <div id="canvasWrap" class="canvas-wrap">
+        <img id="beforeImg" class="stage-img" alt="原图预览" draggable="false">
+        <img id="afterImg" class="stage-img after" alt="处理预览" draggable="false">
+        <img id="maskOverlayImg" class="stage-img overlay" alt="蒙版叠图" draggable="false">
+        <div class="compare-handle" id="compareHandle"></div>
+        <div id="emptyCanvas" class="empty-canvas">请先在左侧加载一张本地照片</div>
+      </div>
+      <div class="brush-toolbar">
+        <label>画笔目标
+          <select id="maskTarget">
+            <option value="defined_region">defined_region（应更清晰区域）</option>
+            <option value="selected_node">当前选中节点的局部蒙版</option>
+          </select>
+        </label>
+        <label>半径（短边比例）
+          <input id="brushRadius" type="range" min="0.01" max="0.25" step="0.01" value="0.06">
+          <span id="brushRadiusValue">0.06</span>
+        </label>
+        <label>羽化（像素）
+          <input id="brushFeather" type="range" min="0" max="30" step="1" value="4">
+        </label>
+        <button id="clearMaskBtn">清除蒙版</button>
+      </div>
+    </section>
+
+    <aside class="panel right-panel">
+      <section class="card">
+        <h2>节点列表</h2>
+        <div class="row">
+          <button id="undoBtn">撤销</button>
+          <button id="redoBtn">重做</button>
+          <button id="resetBtn">恢复原图</button>
+        </div>
+        <div class="row">
+          <select id="addNodeType"></select>
+          <button id="addNodeBtn">添加节点</button>
+        </div>
+        <div id="nodeList" class="node-list"></div>
+        <p class="hint">拖动滑块走 1024px 预览代理缓存，不写历史 / 审计；松手 commit 才正式记录一次。</p>
+      </section>
+
+      <section class="card">
+        <h2>实时 StyleProfile 摘要</h2>
+        <div id="profileSummary" class="metrics"></div>
+      </section>
+
+      <section class="card">
+        <h2>双层软 IQR 检查</h2>
+        <div id="checkPanel" class="check-panel">尚未加载校准 JSON</div>
+      </section>
+    </aside>
+  </main>
+
+  <section class="bottom-panel">
+    <div class="card">
+      <h2>底部 A/B 多候选对比与训练数据导出</h2>
+      <div class="row">
+        <input id="candidateName" type="text" placeholder="候选名称（可选）">
+        <button id="saveCandidateBtn">保存当前方案为候选</button>
+        <button id="clearCandidatesBtn">清空候选</button>
+        <select id="comparisonSplit">
+          <option value="train">train</option>
+          <option value="validation">validation</option>
+          <option value="test">test</option>
+          <option value="unspecified">unspecified</option>
+        </select>
+        <button id="exportComparisonBtn">导出 A/B 成对 TrainingSample 1.1</button>
+      </div>
+      <div id="candidateList" class="candidate-list"></div>
+      <p class="hint">保存 2–4 个同原图候选，打 1–5 星并排定名次（candidate_rank），导出带 comparison_group_id 的 TrainingSample 1.1。</p>
+    </div>
+    <div class="card">
+      <h2>无损导出（全尺寸原图，不覆盖原图）</h2>
+      <div class="row">
+        <input id="exportFilename" type="text" value="studio_export.png">
+        <select id="exportFormat">
+          <option value="png:8">8-bit PNG</option>
+          <option value="png:16">16-bit PNG</option>
+          <option value="jpg:8">8-bit JPG</option>
+          <option value="tiff:16">16-bit TIFF</option>
+        </select>
+        <label>质量 <input id="exportQuality" type="number" min="1" max="100" value="95"></label>
+        <button id="exportBtn">导出成片</button>
+      </div>
+      <div id="exportResult" class="hint"></div>
+    </div>
+  </section>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

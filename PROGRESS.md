@@ -3,13 +3,13 @@
 > 活文档：记录项目进度、用户反馈、验收结果、待办与已知问题。接手前请同时读
 > [`HANDOFF.md`](HANDOFF.md)、[`NEXT_STEPS.md`](NEXT_STEPS.md)、[`CLAUDE.md`](CLAUDE.md)、[`README.md`](README.md)。
 >
-> 最近更新：2026-12-20（Asia/Shanghai，第十一阶段完成并同步全套交接文档）。
-> 当前版本：`0.11.0`；测试：**330 个全部通过**；当前阶段：**第十一阶段（抗压缩块清晰度 + 双层软 IQR 校准 + 子风格主导配方总控 + `TrainingSample 1.1` + Agent 闭环）已完成**。
+> 最近更新：2026-12-20（Asia/Shanghai，第十二阶段完成并同步全套交接文档）。
+> 当前版本：`0.12.0`；测试：**352 个全部通过**；当前阶段：**第十二阶段（归一化 `[0, 1]` 蒙版 + 1024px 实时预览代理 + 本地零构建 Web 调色台）已完成**（工作区在 `feat/stage-12-web-studio-and-proxy`，按本次任务要求未提交）。
 > 下一步执行计划见 [`NEXT_STEPS.md`](NEXT_STEPS.md)；交接优先读 [`HANDOFF.md`](HANDOFF.md)。
 
 ## 1. 一句话状态
 
-在第十阶段打好色彩 / RAW / 16-bit 与三大非生成式原语底座后，**第十一阶段（`0.11.0`）**完成了子风格主导工作流与训练数据 Schema 闭环：`StyleProfileAnalyzer` 升级为抗 8×8 JPEG 块伪影的中频带通清晰度；7 个子风格全部划分 `scene_admission_metrics`（场景准入）与 `adjustable_metrics`（后期可调目标），`substyle-calibration/1.1`（向后兼容 `1`）新增 `p10`/`p90`、双层 `TierSummary` 与连续 `deviation_score`；拆分 `AutoMaskPlanner.detect_regions` 并新增 `substyles/applier.py` 实现 7 个确定性非生成式子风格配方（通过 `AdjustmentNode.group` 与 `replace_existing_style=True` 替换旧基底防重复堆叠）；`TrainingSample` 升级至向后兼容 Schema `1.1`（`substyle_id`、`style_profile`、`comparison_group_id`、`candidate_rank`、蒙版角色与来源）并支持成对偏好对比组导出；`AgentToolbox` 补齐 5 个 Stage 8–11 工具（23 基础 + 7 可选 = 30 个），CLI 新增 `main.py substyle apply`。下一阶段（**Stage 12**）将推进归一化 `[0, 1]` 蒙版坐标、1024px 实时预览代理管线 + 节点缓存与本地零构建 Web 交互调色台。
+在第十阶段打好色彩 / RAW / 16-bit 与三大非生成式原语底座、第十一阶段完成子风格主导配方 / 双层软 IQR 校准 / `TrainingSample 1.1` / Agent 闭环之后，**第十二阶段（`0.12.0`）**完成交互调色闭环：`MaskManager` 五类蒙版支持 `normalized=True` `[0,1]` 相对坐标并新增 `MaskManager.resize`；新增 `ProxyPreviewSession`（1024px 只读预览代理、按节点列表前缀缓存 float32 中间缓冲、`preview_nodes` / `preview_adjustment` 暂态预览不写历史与审计、`commit` 经 Editor 公开 API 写入一次、导出始终全尺寸原图）；新增本地零构建 Web 调色台 `ai_photography/studio/` 与 `main.py studio`（Python 标准库 `http.server` + 原生 HTML/CSS/JS；Before/After、蒙版叠图与归一化画笔、节点管理、实时参数滑块、StyleProfile 摘要、双层软 IQR 校准检查、A/B 2–4 候选评分排名导出 `TrainingSample 1.1`、8/16-bit 全尺寸导出与路径保护），新增 22 个测试（总 **352**）。
 
 ## 2. 阶段进度
 
@@ -25,10 +25,10 @@
 | 第八阶段 | ✅ | 自动蒙版 + 局部规划（启发式 + 模型 / 外部蒙版）+ CLI + 示例 + 23 测试 + 交接 / 进度 | `ccce900` |
 | 第九阶段 | ✅ | 参考库 + 7 个子风格 ID + 四类操作逻辑 + 52 度量 + 本地参考集校准 / 候选检查 + CLI + 示例 + 15 测试 | `974177e` |
 | 第十阶段 | ✅ | 高光余量保留 + 16-bit PNG/TIFF 导出 + Display P3/AdobeRGB ICC 转 sRGB + `rawpy` RAW 直读 + `BlackAndWhiteMixAdjustment` + 正向 `ClarityEffect` + OKLab `SplitToneEffect` + 第 9 预设 `mono` + `AutoMaskPlanner(monochrome=True)` + 12 新测试（共 319） | `04160c2`（功能 `0813efe`）；版本 `0.10.0` |
-| **第十一阶段** | ✅ **本次** | **抗 8×8 块伪影清晰度 + 场景准入/后期可调双层软 IQR 校准（`substyle-calibration/1.1` + `deviation_score`）+ `AutoMaskPlanner.detect_regions` + 7 个子风格主导非生成式配方（替换基底不堆叠）+ `TrainingSample 1.1` 成对偏好导出 + `AgentToolbox` 5 新工具 + `main.py substyle apply` + 11 新测试（共 330）** | `496fa37`（功能 `eb3a0f5`）；分支 `feat/stage-11-substyle-driver-and-schema`；版本 `0.11.0` |
-| **第十二阶段** | ⏳ **下一阶段** | **归一化 `[0, 1]` 蒙版坐标、1024px 实时预览代理管线 + 节点缓存 + 滑块防抖、本地零构建 Web 交互调色台（Before/After 对比、蒙版叠图/画笔、实时双层校准、A/B 多方案对比打分与成对训练样本导出）** | 见第 5 节与 [`NEXT_STEPS.md`](NEXT_STEPS.md) |
+| 第十一阶段 | ✅ | 抗 8×8 块伪影清晰度 + 场景准入/后期可调双层软 IQR 校准（`substyle-calibration/1.1` + `deviation_score`）+ `AutoMaskPlanner.detect_regions` + 7 个子风格主导非生成式配方（替换基底不堆叠）+ `TrainingSample 1.1` 成对偏好导出 + `AgentToolbox` 5 新工具 + `main.py substyle apply` + 11 新测试（共 330） | `496fa37`（功能 `eb3a0f5`）；分支 `feat/stage-11-substyle-driver-and-schema`；版本 `0.11.0` |
+| **第十二阶段** | ✅ **本次** | **归一化 `[0, 1]` 蒙版五类几何/画笔 + `MaskManager.resize`；`ProxyPreviewSession` 1024px 预览代理 + 前缀节点缓存 + 暂态 `preview_nodes` / `preview_adjustment` 不写历史审计 + `commit` 一次写入 + 全尺寸 8/16-bit 导出；本地零构建 Web 调色台 `main.py studio`（7 子风格/9 预设/自动蒙版、Before/After、蒙版叠图与归一化画笔、节点管理、实时参数滑块、StyleProfile 摘要、双层软 IQR 校准检查、A/B 2–4 候选评分排名导出 `TrainingSample 1.1`、8/16-bit 全尺寸导出与原图/任意路径保护）+ 22 新测试（共 352）** | 工作区 `feat/stage-12-web-studio-and-proxy`（基于 `dcad365`）；版本 `0.12.0`；按任务要求未 commit / push |
 
-## 3. 第十与第十一阶段验收记录
+## 3. 第十至第十二阶段验收记录
 
 ### 3.1 第十阶段验收（`0.10.0`，已合入 `main`）
 
@@ -48,15 +48,26 @@
 - [x] **Agent 闭环与 CLI**：`AgentToolbox` 补齐 `preview_auto_plan`、`apply_auto_plan`、`analyze_style_profile`、`check_substyle`、`apply_substyle`（基础工具 18 → 23，含工程/训练共 30 个），`record_training_sample` 接入 Schema 1.1 字段；CLI 新增 `main.py substyle apply`；
 - [x] **质量与 `pstack` 验证**：全套 **330 个测试**通过（新增 `test_stage11_substyle_driver_and_schema.py` 11 个）；运行 `pstack` 的 `comment-sicko` 审计并清除 4 处 `# noqa` / `# pragma: no cover` 抑制，实跑 `blast-radius` 证明脚本验证所有关键不变量。
 
-### 3.3 验证命令
+### 3.3 第十二阶段验收（`0.12.0`，工作区实现）
+
+- [x] **归一化 `[0, 1]` 蒙版与跨分辨率重采样**：矩形 / 线性渐变 / 径向渐变 / 多边形 / 画笔均支持 `normalized: bool = False`；`normalized=True` 接受 `[0, 1]` 相对坐标（画笔 / 径向半径按短边比例），`normalized=False` 保持原像素坐标行为；`MaskManager.resize(mask, width, height)` 支持预览代理与全尺寸原图之间平滑重采样；
+- [x] **1024px 实时预览代理**：`ProxyPreviewSession(editor)` 从只读原图生成只读长边 ≤ 1024px 预览（不放大、不改原图）；按节点列表前缀缓存中间 float32 缓冲，修改单节点只重算后缀（测试断言前缀 apply 次数不增加且与全新渲染一致）；全尺寸蒙版在预览中按代理尺寸重采样；
+- [x] **滑块防抖 / 暂态预览与提交**：`preview_nodes` / `preview_adjustment` 多次调用不写 `History` / `AuditLog`，`commit` 经 `Editor.set_adjustment` / `add_adjustment` 正式写入一次；重复 commit 相同参数不产生多余历史 / 审计；
+- [x] **全尺寸导出与覆盖保护**：`ProxyPreviewSession.export` / Studio 导出始终调用全尺寸 `Editor.export(..., bit_depth=8|16)`（1400×1050 测试输出仍是 1400×1050 而非 1024×768；16-bit PNG 为 uint16）；覆盖原图抛 `SourceOverwriteError` / 服务端 403，原图字节不变；
+- [x] **本地零构建 Web 调色台**：`ai_photography/studio/` + `main.py studio [image] [--host 127.0.0.1] [--port 8765] [--dataset-dir build/studio_training] [--store build/studio_projects]`；标准库 `http.server` + 原生 HTML/CSS/JS，无 React/Vite/npm / 新依赖；默认绑定 `127.0.0.1`，`--host 0.0.0.0` 打印访问提示；HTTP 端点覆盖加载、预览 / commit、风格切换替换旧 `style:*` 基底、节点启停 / 删除 / 撤销重做、本地校准 JSON 加载与双层软 IQR 检查（`scene_admission` / `adjustable_targets` / `deviation_score`）、归一化画笔蒙版与叠图、8/16-bit 导出与覆盖原图 / 目录外 / 路径穿越拒绝、A/B 2–4 候选评分排名经 `TrainingDataset.add_comparison_group` 导出 `TrainingSample 1.1`（`comparison_group_id` / `candidate_rank`）、工程保存 / 列表 / 加载；
+- [x] **测试与文档**：新增 `test_stage12_normalized_masks_and_proxy.py` 12 个 + `test_stage12_studio_http.py` 10 个；全套 **352 个测试通过**；版本 `0.12.0`；同步 `README.md`、`CLAUDE.md`、`HANDOFF.md`、`PROGRESS.md`、`NEXT_STEPS.md`、`.cursor/skills/ai-photo-post-processing/SKILL.md`；
+- [x] **边界**：所有像素修改仍走 `Editor` 公开 API 与 `ContentGuard`；预览不写历史 / 审计；未新增生成式 / LLM / 训练循环 / 内置分割模型；未伪造参考集校准数据；未新增第三方依赖；未修改原图；未 commit / push / merge（按任务指示）。
+
+### 3.4 验证命令
 
 ```bash
-python3 -m unittest discover -s ai_photography/tests -t . -v   # 330 个通过
-python3 main.py substyle list --json
-python3 main.py substyle apply mono_quiet examples/output/demo_synthetic_source.jpg build/out_mono.png --bit-depth 16
-python3 main.py substyle profile examples/output/demo_synthetic_source.jpg --json
-python3 main.py substyle calibrate mono_quiet build/references/mono_quiet --output build/calibrations/mono_quiet.json
-python3 main.py substyle check mono_quiet build/calibrations/mono_quiet.json build/out_mono.png
+/workspace/writecould/.venv/bin/python -m unittest discover -s ai_photography/tests -t . -v   # 352 个通过
+/workspace/writecould/.venv/bin/python main.py substyle list --json
+/workspace/writecould/.venv/bin/python main.py substyle apply mono_quiet examples/output/demo_synthetic_source.jpg build/out_mono.png --bit-depth 16
+/workspace/writecould/.venv/bin/python main.py substyle profile examples/output/demo_synthetic_source.jpg --json
+/workspace/writecould/.venv/bin/python main.py substyle calibrate mono_quiet build/references/mono_quiet --output build/calibrations/mono_quiet.json
+/workspace/writecould/.venv/bin/python main.py substyle check mono_quiet build/calibrations/mono_quiet.json build/out_mono.png
+/workspace/writecould/.venv/bin/python main.py studio examples/output/demo_synthetic_source.jpg --port 8765
 ```
 
 ## 4. 用户反馈 / 决策时间线
@@ -69,25 +80,26 @@ python3 main.py substyle check mono_quiet build/calibrations/mono_quiet.json bui
 | 2026-12-19 | 深度架构复盘并拍板 8 项定案（子风格主导、高光余量/16-bit/ICC/RAW、`bw_mix`+`mono`、仅正向 `clarity`、高彩保护 `split_tone`、双层软 IQR 校准、`TrainingSample 1.1`、Stage 12 本地 Web 调色台） | 先落地 **Stage 10（`0.10.0`，319 测试）**，全部原语与色彩/RAW/16-bit I/O 合入 `main` |
 | 2026-12-19 | 明确 3 项工程偏好：大白话实用风格、**禁止 99% 代码注释**（靠类型系统/Lint/测试）、授权直接开 GitHub Issue/PR；并要求结合 `pstack` 推进 Stage 11 并推送 | 更新 `CLAUDE.md`（提交 `dba3961`）、新增项目技能手册（提交 `dd6d8f6`）；使用 `pstack`（Feature Playbook + `comment-sicko` + `blast-radius`）完成 **Stage 11（`0.11.0`，330 测试）** 并合入推送（`496fa37`） |
 | 2026-12-20 | 检查并要求全面同步 4 份交接/进度/计划/技能文档至 Stage 11（`0.11.0`） | 全文同步 `HANDOFF.md`、`PROGRESS.md`、`NEXT_STEPS.md` 与 `.cursor/skills/ai-photo-post-processing/SKILL.md` 并推送 `origin/main` |
+| 2026-12-20 | 按 `NEXT_STEPS.md` 第 3 节实现 Stage 12（归一化蒙版、1024px 预览代理缓存、本地零构建 Web 调色台），要求完整测试与同步文档、版本 `0.12.0`、不 commit / push / merge | 完成 22 个 Stage 12 测试（总 352 通过）；同步 6 份文档；版本 `0.12.0`；工作区保留在 `feat/stage-12-web-studio-and-proxy` |
 
 ## 5. 后续计划（摘要；完整执行清单见 [`NEXT_STEPS.md`](NEXT_STEPS.md)）
 
 | 顺序 | 工作包 | 谁做 | 依赖 | 交付 / 备注 |
 | --- | --- | --- | --- | --- |
-| 1（默认立即开始） | **Stage 12：本地零构建 Web 调色台 + 1024px 实时预览代理** | 编码代理 | 无 | 归一化 `[0, 1]` 蒙版、`ProxyPreviewSession`（1024px 代理 + 节点缓存 + 滑块防抖）、`main.py studio`（Before/After、蒙版叠图/画笔、实时双层校准、A/B 多方案打分导出 `TrainingSample 1.1`） |
-| 0（并行） | **WP0：本地参考集与真实校准** | 用户 | 无 | 每目标子风格 8–20 张放 `build/references/`；运行 `substyle calibrate` 产出真实校准 JSON 并据此微调启发式配方参数 |
+| 已完成 | **Stage 12：归一化蒙版 + 1024px 预览代理 + 本地零构建 Web 调色台** | 编码代理 | 无 | 已在工作区完成（`0.12.0`，352 测试通过）；`main.py studio` 可用；按任务要求未提交 |
+| 1（下一步） | **WP0：本地参考集与真实校准** | 用户 | 无 | 每目标子风格 8–20 张放 `build/references/`；运行 `substyle calibrate` 产出真实校准 JSON，在 Web 调色台加载查看双层检查并据此微调启发式配方参数 |
 | 2（长期） | **WP4：模型接入 / 真实场景 / Jetson 训练衔接** | 用户 + 编码代理 | 用户模型 / 数据 | Jetson 分割模型接入 `MaskProvider` / `--provider-dir`、参数推荐器与 Pairwise 审美排序训练、人像/夜景/雪景评估、性能基准 |
 
-### 5.1 下一步默认动作（Stage 12）
+### 5.1 下一步默认动作（WP0 / WP4）
 
-- [ ] **归一化 `[0, 1]` 蒙版坐标与跨分辨率重采样**（`masks/mask_manager.py`）：几何与画笔蒙版支持 `normalized: bool = False`，确保 1024px 预览画布绘制的蒙版精确映射到全尺寸原图；
-- [ ] **1024px 实时预览代理管线 + 节点缓存 + 滑块防抖**（`core/pipeline.py`、`core/editor.py`）：新增 `ProxyPreviewSession`，拖动滑块实时跑 1024px 预览并复用前置未改节点缓存（延迟压至 ~100–250ms），拖动不写历史/审计、松手 `commit` 才写正式节点，导出跑全尺寸原图；
-- [ ] **本地零构建 Web 交互调色台**（`studio/`、`main.py studio`）：Python 标准库 `http.server` + 原生单页前端，支持本机 `127.0.0.1` 与 Jetson 局域网调图、Before/After 滑动画布、蒙版半透明叠图与画笔、实时 `StyleProfile` 与双层软 IQR 校准检查、A/B 多候选并排打分并一键导出为 `TrainingSample 1.1` 成对样本。
+- [ ] **WP0**：用户在本地收集参考图并运行 `substyle calibrate`，产出真实校准 JSON（不伪造数据、不下载作品入库）；
+- [ ] **WP0 复核**：用真实校准结果与失败案例复核 7 个启发式配方；在 `python3 main.py studio --calibration <json>` 中查看 `scene_admission` / `adjustable_targets` 与 `deviation_score`；
+- [ ] **WP4**：在 Jetson 侧使用 `TrainingSample 1.1`（含 A/B `comparison_group_id` / `candidate_rank`）训练分割 / 推荐 / Pairwise 排序模型并接回 `MaskProvider` / `AdjustmentRecommender` 接口；补充多场景真实照片与性能基准。
 
 ## 6. 已知问题 / 风险（请保留，不要隐藏）
 
-1. **尚未在真实本地参考集上校准**：7 个子风格目前提供的均为确定性非生成式启发式配方（`recipe_available`），尚未用用户本地 8–20 张真实参考图校准；真实参考集校准 JSON 需用户本地运行 `substyle calibrate` 生成，操作逻辑与配方参数届时应按真实样本与反例微调。
-2. **正式交互窗口与 1024px 实时预览代理尚未实现**：全尺寸原图（4MP+）CPU 渲染仍需数秒，拖动调参体验待 Stage 12 落地解决；本地 `build/console/cli_studio.py` 仅为未入库的临时命令行脚本。
+1. **尚未在真实本地参考集上校准**：7 个子风格目前提供的均为确定性非生成式启发式配方（`recipe_available`），尚未用用户本地 8–20 张真实参考图校准；真实参考集校准 JSON 需用户本地运行 `substyle calibrate` 生成，操作逻辑与配方参数届时应按真实样本与反例微调。Web 调色台只读取本地校准 JSON，不伪造数据。
+2. **Web 调色台 / 预览代理范围**：第十二阶段已交付本地零构建 Web 调色台与 1024px 预览代理缓存，但它是单用户本机工具：默认只监听 `127.0.0.1`，无登录 / 权限 / HTTPS / 多用户隔离；没有桌面原生窗口；导出只允许写到调色台导出目录且默认不覆盖已有文件；未做浏览器 E2E 自动化与系统基准，全尺寸导出仍需按原图节点数等待数秒。
 3. **无内置训练好的语义分割模型**：`HeuristicMaskProvider` 仅覆盖天空 / 植被 / 暗部前景；建筑、人物、精细 `defined_region` 仍需 `DirectoryMaskProvider` 或用户训练的 `MaskProvider`。
 4. **度量仍是代理量**：`StyleProfile` 的 52 项度量与 `deviation_score` 是可解释工程代理，不是审美评分；`pass` 不代表“像某位摄影师”。
 5. **`clarity_asymmetry` 依赖 `defined_region` 蒙版**：未提供该蒙版时配方会诚实跳过局部 `ClarityEffect`（不退化为全图锐化，也不生成背景虚化）。
@@ -98,25 +110,26 @@ python3 main.py substyle check mono_quiet build/calibrations/mono_quiet.json bui
 
 - 用户照片与历史本地输出：`build/architecture/`、`build/flower/`、`build/auto_stage8/`；
 - 临时命令行交互台：`build/console/cli_studio.py`、`build/console_out/`（未入库）；
+- Web 调色台默认本地目录：`build/studio_training/`（A/B 训练样本）、`build/studio_projects/`（工程）、`build/studio_exports/`（全尺寸导出）；
 - 建议本地参考图与校准路径：`build/references/<substyle_id>/`、`build/calibrations/<substyle_id>.json`（均不入库）。
 
 ## 8. 交接前检查（2026-12-20 已刷新）
 
-- [x] 全套测试通过（**330 个**）
-- [x] `main` 工作区干净、与 `origin/main` 同步
+- [x] 全套测试通过（**352 个**）
+- [x] 当前工作区在 `feat/stage-12-web-studio-and-proxy`，Stage 12 改动按本次任务要求未 commit / push / merge
 - [x] 用户照片 / 参考作品 / 临时脚本 / `build/` 未入库
-- [x] `README.md` / `CLAUDE.md` / `HANDOFF.md` / `PROGRESS.md` / `NEXT_STEPS.md` / `docs/substyles.md` / `.cursor/skills/ai-photo-post-processing/SKILL.md` 全面同步至 `0.11.0`（Stage 11，330 测试，Stage 12 为下一步）
-- [x] Stage 10（`04160c2`）与 Stage 11（`496fa37`）均已合入 `main` 并推送
-- [x] `CLAUDE.md` 已写入“禁止 99% 代码注释”规则，Stage 11 代码已过 `pstack` `comment-sicko` 审计
-- [x] 运行依赖保持精简（`numpy` + `opencv-python-headless` + `rawpy`；标准库 `sqlite3` / `unittest`）
+- [x] `README.md` / `CLAUDE.md` / `HANDOFF.md` / `PROGRESS.md` / `NEXT_STEPS.md` / `.cursor/skills/ai-photo-post-processing/SKILL.md` 全面同步至 `0.12.0`（Stage 12，352 测试）
+- [x] Stage 10（`04160c2`）、Stage 11（`496fa37`）已合入 `main` 并推送（基线 `dcad365`）
+- [x] `CLAUDE.md` 已写入“禁止 99% 代码注释”规则，Stage 12 新代码未使用叙述性注释或 Lint 抑制
+- [x] 运行依赖保持精简（`numpy` + `opencv-python-headless` + `rawpy`；Web 调色台用标准库 `http.server`，无新第三方依赖）
 - [x] 未加入训练循环 / 模型权重 / LLM / 参考作品图像；核心原则与 `ContentGuard` 未放宽
-- [ ] **Stage 12**：1024px 实时预览代理 + 归一化 `[0, 1]` 蒙版 + 本地零构建 Web 调色台 — **下一步立即开始**
-- [ ] **WP0**：用户提供本地参考集并运行 `substyle calibrate` 校准真实阈值 — **待用户（与 Stage 12 并行）**
-- [ ] **WP4**：Jetson 分割模型 / 参数推荐器 / Pairwise 审美排序模型训练与接入 — **待用户模型与数据**
+- [x] **Stage 12**：归一化 `[0, 1]` 蒙版 + 1024px 实时预览代理缓存/防抖 + 本地零构建 Web 调色台 — **已完成**
+- [ ] **WP0**：用户提供本地参考集并运行 `substyle calibrate` 校准真实阈值 — **下一步，待用户**
+- [ ] **WP4**：Jetson 分割模型 / 参数推荐器 / Pairwise 审美排序模型训练与接入 — **长期，待用户模型与数据**
 
 ## 9. 给接手者的最短路径
 
-1. 跑全套测试（期望 **330 个全过**）；确认 `git status` 干净、`main` 与 `origin/main` 同步；
+1. 跑全套测试（期望 **352 个全过**）；确认当前分支与工作区状态；
 2. 读 [`NEXT_STEPS.md`](NEXT_STEPS.md)、[`HANDOFF.md`](HANDOFF.md) 与 [`.cursor/skills/ai-photo-post-processing/SKILL.md`](.cursor/skills/ai-photo-post-processing/SKILL.md)；
-3. 按 `NEXT_STEPS.md` 直接切 `feat/stage-12-web-studio-and-proxy` 开始 **Stage 12**（归一化 `[0, 1]` 蒙版 → `ProxyPreviewSession` 1024px 预览与节点缓存 → 标准库零构建本地 Web 调色台）；
-4. 严守 `CLAUDE.md` 原则（非生成式、原图只读、禁止 99% 代码注释、不提交 `build/` 或私图）；阶段完成后跑全量测试、同步全部文档并推送。
+3. 本地试用 `python3 main.py studio`（默认 `127.0.0.1:8765`），并推进 **WP0** 本地参考集校准（真实校准 JSON 仍需用户生成，不伪造数据）；
+4. 严守 `CLAUDE.md` 原则（非生成式、原图只读、禁止 99% 代码注释、不提交 `build/` 或私图）；若用户要求提交本阶段，再按流程 commit / push。
