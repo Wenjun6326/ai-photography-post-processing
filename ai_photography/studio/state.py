@@ -52,6 +52,9 @@ from ..substyles.profile import StyleProfile, StyleProfileAnalyzer
 from ..training.dataset import TrainingDataset
 from ..training.schema import SPLITS, Feedback, TrainingDataError, TrainingSample
 from .errors import StudioError
+from .recommend import GROUP, protection_mask, recommend
+from .requests import Taste, parse_request
+from .upload import read_upload
 
 _STYLE_RETURN_LIMIT = 4
 _EXPORT_SUFFIXES = frozenset({".jpg", ".jpeg", ".png", ".tif", ".tiff"})
@@ -209,6 +212,9 @@ class StudioState:
         self._session: ProxyPreviewSession | None = None
         self._original_preview_url: str | None = None
         self._defined_region_mask: Mask | None = None
+        self._limits: frozenset[str] = frozenset()
+        self._recommendations: dict[str, tuple[Taste, str]] = {}
+        self._protection: dict[bool, Mask] = {}
         self._calibrations: dict[str, tuple[str, SubstyleCalibration]] = {}
         self._candidates: list[StudioCandidate] = []
         self._candidate_serial = 0
@@ -268,6 +274,9 @@ class StudioState:
         self._session = ProxyPreviewSession(editor, max_edge=self._max_edge)
         self._original_preview_url = None
         self._defined_region_mask = None
+        self._limits = frozenset()
+        self._recommendations.clear()
+        self._protection.clear()
         if clear_candidates:
             self._candidates.clear()
             self._candidate_serial = 0
@@ -292,6 +301,56 @@ class StudioState:
             raise StudioError(f"无法加载工程：{exc}", status=400) from exc
         self._load_editor(editor)
         return self.snapshot()
+
+    def upload(self, data: bytes) -> dict[str, Any]:
+        """只在解码成功后切换照片。"""
+        self._load_editor(Editor(read_upload(data)))
+        return self.snapshot()
+
+    def _current_recommendation(self) -> tuple[Taste, str]:
+        for node in self.editor.nodes:
+            if node.group == GROUP and node.id in self._recommendations:
+                return self._recommendations[node.id]
+        return Taste(), ""
+
+    def optimize(self, text: str = "") -> dict[str, Any]:
+        """按本图偏好重新试调，每次正式修改只写一条历史。
+
+        Args:
+            text: 短句或空字符串。限制持续到恢复原图或换图。
+        Returns:
+            是否修改、原因与调色台快照。
+        Raises:
+            StudioError: 未加载图像或请求格式错误。
+            ContentPolicyError: 内容守卫拒绝候选。
+        """
+        taste, _ = self._current_recommendation()
+        request = parse_request(text, taste, self._limits)
+        self._limits = request.limits
+        changed = False
+        message = request.pause
+        if not request.pause:
+            keep_dark = "保留暗部" in self._limits
+            if keep_dark not in self._protection:
+                self._protection[keep_dark] = protection_mask(self.original, keep_dark)
+            mask = self._protection[keep_dark]
+            plan = recommend(self.editor, request, mask)
+            message = plan.message
+            replacing_recommendation = any(node.group == GROUP for node in self.editor.nodes)
+            if plan.operations or (plan.operations == () and replacing_recommendation):
+                changed = self.editor.replace_style(plan.operations, group=GROUP, mask=mask)
+                if changed:
+                    if taste.color and request.taste.color == 0:
+                        message = "颜色已回到默认建议。" + message
+                    for node in self.editor.nodes:
+                        if node.group == GROUP:
+                            self._recommendations[node.id] = (request.taste, message)
+                else:
+                    message = "已是当前建议，画面没变。" + message
+        return {
+            "ok": True, "changed": changed, "clarify": request.clarify,
+            "message": message, "state": self.snapshot(),
+        }
 
     def list_projects(self) -> dict[str, Any]:
         manager = self._project_manager_instance()
@@ -607,6 +666,7 @@ class StudioState:
     def reset(self) -> dict[str, Any]:
         self._require_loaded()
         self.editor.reset()
+        self._limits = frozenset()
         return {"ok": True, "state": self.snapshot()}
 
     def _mask_from_spec(self, spec: Mapping[str, Any]) -> Mask:
@@ -1025,6 +1085,8 @@ class StudioState:
                 else None
             ),
             "current_substyle_id": self._current_substyle_id(),
+            "recommendation": self._current_recommendation()[1],
+            "limits": sorted(self._limits),
             "candidates": [candidate.summary() for candidate in self._candidates],
             "dataset_dir": str(self.dataset_dir),
             "store_dir": str(self.store_dir),

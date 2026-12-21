@@ -381,7 +381,7 @@ class TrainingSchemaV11AndPairwiseExportTests(unittest.TestCase):
 
 class AgentToolsAndCliStage11Tests(unittest.TestCase):
     def test_agent_toolbox_stage8_to_11_tools_and_version(self) -> None:
-        self.assertEqual(__version__, "0.12.0")
+        self.assertEqual(__version__, "0.12.1")
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             scene = generate_sample_image(width=96, height=64)

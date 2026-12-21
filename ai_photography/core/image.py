@@ -406,9 +406,14 @@ def load_image(path: str | os.PathLike[str]) -> ImageData:
     if encoded.size == 0:
         raise ImageLoadError(f"图片文件为空：{source}")
 
+    return decode_image(encoded, suffix, source=source)
+
+
+def decode_image(encoded: np.ndarray, suffix: str, *, source: Path | None = None) -> ImageData:
+    """复用文件解码、ICC 转换及透明通道处理；浏览器传入的字节没有本地路径。"""
     decoded = cv2.imdecode(encoded, cv2.IMREAD_UNCHANGED)
     if decoded is None:
-        raise ImageLoadError(f"OpenCV 无法解码图片，文件可能已损坏：{source}")
+        raise ImageLoadError(f"OpenCV 无法解码图片，文件可能已损坏：{source or '所选照片'}")
 
     if decoded.dtype.type not in _BIT_DEPTH_SCALE:
         raise ImageLoadError(
@@ -443,7 +448,7 @@ def load_image(path: str | os.PathLike[str]) -> ImageData:
     return ImageData(
         pixels=rgb,
         alpha=alpha,
-        source_path=str(source.resolve()),
+        source_path=str(source.resolve()) if source is not None else None,
         source_format=suffix.lstrip("."),
         source_dtype=dtype_name,
         color_space=color_space,

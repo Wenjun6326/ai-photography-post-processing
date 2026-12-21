@@ -6,16 +6,43 @@
   <title>AI Photography Studio · 本地调色台</title>
   <link rel="stylesheet" href="/static/style.css">
 </head>
-<body>
+<body class="simple">
   <header class="topbar">
     <div class="brand">
-      <strong>AI Photography Studio</strong>
-      <span class="tag">真实照片 · 真实后期 · 非生成式 · 1024px 实时预览代理</span>
+      <svg width="28" height="28" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+        <circle cx="14" cy="14" r="12"/><path d="M9 3l6 8m9-4-7 8M26 16l-11 2m3 7-6-8M4 21l7-8M2 11l11-2"/>
+      </svg>
+      <strong>本地调色台</strong>
+      <span class="tag">AI Photography Studio</span>
     </div>
-    <div id="status" class="status">就绪</div>
+    <div id="status" class="status" role="status"></div>
+    <button id="modeBtn" aria-pressed="false">自己细调</button>
   </header>
 
   <main class="workspace">
+    <aside class="quick-panel">
+      <div class="quick-heading">
+        <h1>帮我调一张</h1>
+        <p>不用选风格。直接优化，或说说你的想法。</p>
+      </div>
+      <form id="requestForm">
+        <label for="requestText">想怎么调？<span>选填</span></label>
+        <input id="requestText" placeholder="比如：好看一点，但别变暖" maxlength="120" autocomplete="off">
+        <button id="optimizeBtn" class="primary" disabled>帮我优化</button>
+      </form>
+      <div id="feedback" class="quick-options">
+        <button disabled>浓一点</button><button disabled>淡一点</button>
+        <button disabled>亮一点</button><button disabled>暖一点</button>
+      </div>
+      <div class="quick-notes" role="status">
+        <div id="quickMessage"></div>
+        <div id="quickLimits"></div>
+      </div>
+      <div class="quick-save">
+        <button id="saveCopyBtn" disabled>另存成片</button>
+        <p>原尺寸 · 16 位 PNG · 不覆盖原图</p>
+      </div>
+    </aside>
     <aside class="panel left-panel">
       <section class="card">
         <h2>加载本地图片 / 工程</h2>
@@ -84,6 +111,11 @@
     </aside>
 
     <section class="center-panel">
+      <div class="quick-bar">
+        <input id="filePicker" type="file" accept="image/png,image/jpeg" hidden>
+        <button id="openPhotoBtn">打开照片</button>
+        <div id="quickPhotoInfo"></div>
+      </div>
       <div class="canvas-toolbar">
         <label class="inline">Before/After 对比
           <input id="compareRange" type="range" min="0" max="100" value="50">
@@ -98,7 +130,22 @@
         <img id="afterImg" class="stage-img after" alt="处理预览" draggable="false">
         <img id="maskOverlayImg" class="stage-img overlay" alt="蒙版叠图" draggable="false">
         <div class="compare-handle" id="compareHandle"></div>
-        <div id="emptyCanvas" class="empty-canvas">请先在左侧加载一张本地照片</div>
+        <div id="emptyCanvas" class="empty-canvas">
+          <button id="emptyOpenBtn">
+            <svg width="38" height="38" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+              <rect x="3" y="5" width="26" height="22" rx="4"/><circle cx="11" cy="12" r="2.5"/>
+              <path d="m4 24 7-6 5 4 6-8 7 8"/>
+            </svg>
+            选择一张照片
+            <span>JPG / PNG · 最大 32 MiB</span>
+          </button>
+        </div>
+      </div>
+      <div class="quick-actions">
+        <button id="holdOriginalBtn" disabled>按住看原图</button>
+        <button id="quickUndo" disabled>撤销</button>
+        <button id="quickRedo" disabled>重做</button>
+        <button id="quickReset" disabled>恢复原图</button>
       </div>
       <div class="brush-toolbar">
         <label>画笔目标

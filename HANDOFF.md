@@ -5,20 +5,21 @@
 > [`CLAUDE.md`](CLAUDE.md)、[`README.md`](README.md)、[`PROGRESS.md`](PROGRESS.md)、
 > [`docs/auto-masks.md`](docs/auto-masks.md) 与 [`docs/substyles.md`](docs/substyles.md)。
 >
-> 交接时间：2026-12-20（Asia/Shanghai）。当前阶段：**第十二阶段（归一化 `[0, 1]` 蒙版 + 1024px 实时预览代理 + 本地零构建 Web 调色台）已完成**。
+> 交接时间：2026-12-21（北京时间）。当前阶段：**第十二阶段增量：简易模式首版**。
 > 仓库：<https://github.com/Wenjun6326/ai-photography-post-processing>（公开）；默认分支 `main`。
-> 当前分支：`feat/stage-12-web-studio-and-proxy`（基于 `origin/main` `dcad365` / Stage 11 `0.11.0`）；版本 `0.12.0`。按本次任务要求未执行 commit / push / merge，改动保留在工作区。
+> 当前分支：`feat/beginner-edit-f40d`；版本 `0.12.1`。共同代码在 `grokbot-main` 的 `5b34c1c`，直接继承 `main` 的 `dcad365`。旧 Studio 分支是另一套实现，不要重复移植或把它的测试数相加。
 
 ## 0. 接手先做这三件事
 
 ```bash
 git status --short --branch
 git log --oneline --decorate -8
-/workspace/writecould/.venv/bin/python -m unittest discover -s ai_photography/tests -t . -v
+python3 -m unittest discover -s ai_photography/tests -t . -v
 ```
 
-- 当前预期：测试 **352 个全过**，版本 `0.12.0`，工作区包含本阶段未提交改动。
+- 当前预期：测试 **366 个全过**，版本 `0.12.1`。
 - 已完成底座与闭环：
+  - **简易模式**：`python3 main.py studio` → 打开照片 → 留空“帮我优化”或输入“好看一点，但别变暖” → 按住看原图 → 继续用短句反馈、撤销、原尺寸另存。`POST /api/upload` 接 JPEG / PNG 字节，`POST /api/optimize` 接 `{"text":"浓一点"}`，`POST /api/download` 返回原尺寸 16 位 PNG。“自己细调”保留原功能。详见 [README](README.md#quick-edit)。
   - **第十阶段**：高光 `>1.0` 余量保留、16-bit PNG/TIFF 无损导出、Display P3 / Adobe RGB ICC 自动转 sRGB、`rawpy` 相机 RAW 直读、`BlackAndWhiteMixAdjustment`、`ClarityEffect`（仅正向）、`SplitToneEffect`（OKLab 高彩保护）、第 9 预设 `mono`、`AutoMaskPlanner(monochrome=True)`。
   - **第十一阶段**：抗 8×8 JPEG 块伪影中频清晰度、`substyle-calibration/1.1`（向后兼容 `1`）场景准入 vs 后期可调双层软 IQR 校准与连续 `deviation_score`、`AutoMaskPlanner.detect_regions` + `MaskSubject.DEFINED_REGION`、全部 7 个确定性非生成式子风格配方（`recipe_available`，切换风格时按 `AdjustmentNode.group` 替换旧 `style:*` 基底防重复堆叠）、`TrainingSample 1.1` 成对偏好导出、`AgentToolbox` 补齐 5 个 Stage 8–11 工具（23 基础 + 7 工程/训练 = 30 个）以及 `main.py substyle apply`。
   - **第十二阶段**：`MaskManager` 五类几何 / 画笔蒙版支持 `normalized=True` `[0, 1]` 相对坐标与 `MaskManager.resize(mask, width, height)`；`core/proxy.py` 新增 `ProxyPreviewSession`（只读长边 ≤ 1024px 预览代理、按节点列表前缀缓存 float32 中间缓冲、`preview_nodes` / `preview_adjustment` 暂态预览不写历史 / 审计、`commit` 经 Editor 公开 API 写入一次、导出始终全尺寸 `Editor.export(..., bit_depth=8|16)`）；新增 `ai_photography/studio/` 与 `main.py studio` 本地零构建 Web 调色台（标准库 `http.server` + 原生 HTML/CSS/JS；Before/After、蒙版叠图与归一化画笔、节点管理、实时参数滑块、StyleProfile 摘要、双层软 IQR 校准检查、2–4 候选 A/B 打分排名导出 `TrainingSample 1.1`、8/16-bit 全尺寸导出与路径保护）；新增 22 个测试。
@@ -36,7 +37,7 @@ git log --oneline --decorate -8
    - 分割模型 → 实现 `MaskProvider` 或导出蒙版目录经 `DirectoryMaskProvider` / `--provider-dir` 接回 `AutoMaskPlanner.detect_regions`；
    - 参数推荐器 → 接回 `AdjustmentRecommender` 接口；Pairwise 审美排序模型 → 基于 `TrainingSample 1.1` 的 `comparison_group_id` / `candidate_rank`（含 Web 调色台 A/B 导出）训练；
    - 更多真实场景（人像肤色 / 夜景 / 霓虹 / 雪景 / 强逆光）评估与 CPU / Jetson 性能基准。
-3. **维护动作**：若用户要求提交本阶段，按仓库流程提交并推送 `feat/stage-12-web-studio-and-proxy` 后再处理合入 `main`；当前任务明确禁止 commit / push / merge。
+3. **新手验收**：优先在有授权的真实照片上复测，盲选对照旧自动方案与原图。合成图只证明可操作、调整方向与保护边界，不证明更好看。限制和反馈在内存中，工程保存的是节点与蒙版，不记录原话。
 
 ## 1. 核心原则、新工程红线与授权
 
@@ -57,7 +58,7 @@ git log --oneline --decorate -8
 ### 分支约定
 
 - `main`：稳定、全部测试通过的阶段历史；禁止 force push。
-- `feat/*` / `stage-*`：阶段开发分支，完成后测试全过、同步文档、合入 `main` 并双分支推送（当前开发分支 `feat/stage-12-web-studio-and-proxy`；历史保留 `feat/stage-7-perceptual-soft` … `feat/stage-11-substyle-driver-and-schema`）。
+- `feat/*` / `stage-*`：阶段开发分支，完成后测试全过、同步文档、合入 `main` 并双分支推送（本次只推独立分支 `feat/beginner-edit-f40d`，不合并；历史保留 `feat/stage-7-perceptual-soft` … `feat/stage-11-substyle-driver-and-schema`）。
 - `experiment/*`：实验分支，不自动合入 `main`；涉及放宽核心原则（如 `experiment/content-edits`）必须经用户明确批准。
 
 ## 2. 最新用户决策时间线（至 2026-12-20）
@@ -70,7 +71,7 @@ git log --oneline --decorate -8
    - 完成 **Stage 10（`0.10.0`，319 测试）** 与 **Stage 11（`0.11.0`，330 测试）**，期间结合 `pstack` 插件清理 Lint/覆盖率抑制并实跑验证。
 4. **2026-12-20（Stage 12）**：按 `NEXT_STEPS.md` 第 3 节实现归一化 `[0, 1]` 蒙版与 `MaskManager.resize`、`ProxyPreviewSession` 1024px 预览代理 / 前缀缓存 / 滑块暂态预览与 `commit`、本地零构建 Web 调色台 `main.py studio`、22 个 Stage 12 测试与全套文档更新；版本 `0.12.0`，总测试 **352 个**。
 
-## 3. 当前已交付能力总览（版本 `0.12.0`，Stage 1–12）
+## 3. 当前已交付能力总览（版本 `0.12.1`，Stage 1–12）
 
 | 模块 / 文件 | 当前真实能力 |
 | --- | --- |
@@ -84,7 +85,7 @@ git log --oneline --decorate -8
 | `ai_photography/training/` & `storage/` | `TrainingSample` Schema **`1.1`**（向后兼容 `1.0`；含 `substyle_id`、`style_profile`、`comparison_group_id`、`candidate_rank` 及 `MaskAsset.subject_role`/`source_type`）；`TrainingDataset.add_comparison_group` 与 `ProjectManager.export_comparison_group`；SQLite 持久化 `AdjustmentNode.group` |
 | `ai_photography/agent/` | `AgentToolbox` 共 **30 个工具**（23 基础 + 6 工程 + 1 训练记录，覆盖 19 种操作与 9 预设，含 `preview_auto_plan`、`apply_auto_plan`、`analyze_style_profile`、`check_substyle`、`apply_substyle`；不接 LLM） |
 | `main.py` & `examples/` | CLI `edit` / `demo` / `analyze` / `tools` / `looks` / `style` / `auto` / `substyle`（`list` / `profile` / `calibrate` / `check` / `apply`）/ **`studio [可选图片] [--host 127.0.0.1] [--port 8765] [--dataset-dir build/studio_training] [--store build/studio_projects]`** 与各阶段示例 |
-| `ai_photography/tests/` | **352 个** `unittest` 测试全过（含 Stage 10 12 个、Stage 11 11 个、Stage 12 22 个）；运行依赖仍仅 `numpy`、`opencv-python-headless`、`rawpy`（Web 调色台仅用标准库 `http.server`） |
+| `ai_photography/tests/` | **366 个** `unittest` 测试全过（含 Stage 10 12 个、Stage 11 11 个、Stage 12 36 个）；运行依赖仍仅 `numpy`、`opencv-python-headless`、`rawpy`（Web 调色台仅用标准库 `http.server`） |
 
 ## 4. 关键架构约束（接手切勿破坏）
 
@@ -99,33 +100,33 @@ git log --oneline --decorate -8
 
 1. **无真实参考集校准结果**：7 个子风格已有确定性启发式配方，但真实参考图需用户本地收集到 `build/references/` 并运行 `substyle calibrate` 生成，仓库不下载 / 不入库参考作品；Web 调色台只读取用户提供的本地校准 JSON，不会伪造校准。
 2. **无内置语义分割模型 / 训练代码 / LLM**：`HeuristicMaskProvider` 仅支持天空 / 植被 / 暗部前景，建筑 / 人物 / 精细 `defined_region` 仍依赖 `DirectoryMaskProvider` 或用户 Jetson 分割模型；训练脚本与权重不在本仓库。
-3. **Web 调色台范围**：本地单用户零构建工具，默认 `127.0.0.1`；不是多用户 / 认证 / HTTPS 服务器，没有桌面原生窗口；导出必须指定到调色台导出目录（可 `--export-dir` / `StudioState(export_dir=...)` 配置），默认不覆盖已存在文件；浏览器端交互未做自动化浏览器 E2E 测试，但 HTTP API、静态资源与前端关键功能已由 22 个 Stage 12 `unittest` 覆盖。
+3. **Web 调色台范围**：单进程共享一个会话，默认 `127.0.0.1`，没有认证、多用户隔离或 HTTPS。浏览器选图不保留本地路径；细调导出限制到调色台输出目录，简易模式用目录内临时文件下载。已用 Chrome 实测桌面与 375px 布局，未引入浏览器测试依赖。肤色保护只按暖色色相，要求不改脸时保留当前版。
 4. **性能**：全尺寸（4MP+）CPU 渲染仍需数秒；`ProxyPreviewSession` 以 1024px 预览代理 + 节点前缀缓存降低交互延迟，但仓库尚未做系统化 Jetson / 基准计时；导出仍按全尺寸原图计算，等待时间取决于节点数。
 5. **本地产物（不入库）**：用户照片、本地参考图、校准 JSON、`build/studio_training`、`build/studio_projects`、`build/studio_exports` 等只存放在本地 `build/`（已 `.gitignore`），永不提交。
 
 ## 6. 给接手者的最短路径
 
-1. 运行 `git status --short --branch` 与 `/workspace/writecould/.venv/bin/python -m unittest discover -s ai_photography/tests -t . -v`（确认 **352 个测试全过**，版本 `0.12.0`）。
+1. 运行 `git status --short --branch` 与 `python3 -m unittest discover -s ai_photography/tests -t . -v`（确认 **366 个测试全过**，版本 `0.12.1`）。
 2. 阅读 [`NEXT_STEPS.md`](NEXT_STEPS.md)、[`CLAUDE.md`](CLAUDE.md) 与 [`.cursor/skills/ai-photo-post-processing/SKILL.md`](.cursor/skills/ai-photo-post-processing/SKILL.md)。
 3. 本地试用 Web 调色台：
    ```bash
-   /workspace/writecould/.venv/bin/python main.py studio path/to/photo.jpg --port 8765
+   python3 main.py studio path/to/photo.jpg --port 8765
    ```
    然后让用户并行推进 **WP0**（本地参考集校准）；若用户提供本地参考图，先跑 `substyle calibrate` 与 `check`，记录稳定性与失败案例，再按实测数据微调对应子风格配方，并可在 `studio` 中加载校准 JSON 查看双层检查。
-4. 如果用户要求提交本阶段，按仓库流程提交并推送 `feat/stage-12-web-studio-and-proxy`（当前任务明确要求不 commit / push / merge）。
+4. 本轮只提交推送上述独立分支，不开 PR、不合并、不部署。
 
 ## 7. 常用验证命令速查
 
 ```bash
-/workspace/writecould/.venv/bin/python -m unittest discover -s ai_photography/tests -t . -v    # 352 个通过
-/workspace/writecould/.venv/bin/python main.py looks
-/workspace/writecould/.venv/bin/python main.py substyle list --json
-/workspace/writecould/.venv/bin/python main.py substyle apply mono_quiet examples/output/demo_synthetic_source.jpg build/out_mono.png --bit-depth 16
-/workspace/writecould/.venv/bin/python main.py substyle profile examples/output/demo_synthetic_source.jpg --json
-/workspace/writecould/.venv/bin/python main.py substyle calibrate mono_quiet build/references/mono_quiet --output build/calibrations/mono_quiet.json
-/workspace/writecould/.venv/bin/python main.py substyle check mono_quiet build/calibrations/mono_quiet.json build/out_mono.png
-/workspace/writecould/.venv/bin/python main.py tools examples/output/demo_synthetic_source.jpg --format openai
-/workspace/writecould/.venv/bin/python main.py studio examples/output/demo_synthetic_source.jpg --port 8765
+python3 -m unittest discover -s ai_photography/tests -t . -v    # 366 个通过
+python3 main.py looks
+python3 main.py substyle list --json
+python3 main.py substyle apply mono_quiet examples/output/demo_synthetic_source.jpg build/out_mono.png --bit-depth 16
+python3 main.py substyle profile examples/output/demo_synthetic_source.jpg --json
+python3 main.py substyle calibrate mono_quiet build/references/mono_quiet --output build/calibrations/mono_quiet.json
+python3 main.py substyle check mono_quiet build/calibrations/mono_quiet.json build/out_mono.png
+python3 main.py tools examples/output/demo_synthetic_source.jpg --format openai
+python3 main.py studio examples/output/demo_synthetic_source.jpg --port 8765
 ```
 
 | 必读文档 | 用途 |

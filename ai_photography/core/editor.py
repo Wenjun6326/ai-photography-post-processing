@@ -226,6 +226,51 @@ class Editor:
         )
         return node_id
 
+    def replace_style(
+        self, adjustments: Sequence[Adjustment], *, group: str, mask: Mask | None = None
+    ) -> bool:
+        """一次撤销整个推荐方案，保留手工节点；按节点分别审计。
+
+        Args:
+            adjustments: 新的风格操作；空序列仅移除旧风格。
+            group: 以 ``style:`` 开头的分组名。
+            mask: 整组共用的保护蒙版。
+        Returns:
+            节点实际改变时为 True。
+        Raises:
+            ContentPolicyError: 预检不通过时不提交任何节点。
+        """
+        if not isinstance(group, str) or not group.startswith("style:"):
+            raise ValueError("风格组名必须以 style: 开头。")
+        if mask is not None:
+            self._validate_mask(mask)
+        removed = [n for n in self.nodes if (n.group or "").startswith("style:")]
+        retained = [n for n in self.nodes if not (n.group or "").startswith("style:")]
+        added = []
+        for adjustment in adjustments:
+            if not isinstance(adjustment, Adjustment):
+                raise TypeError("风格操作必须为 Adjustment。")
+            adjustment.validate()
+            decision = self.guard.evaluate(adjustment)
+            if not decision.allowed:
+                raise ContentPolicyError(decision.reason, decision=decision)
+            added.append(AdjustmentNode(f"adj-{uuid4().hex}", adjustment, group=group, mask=mask))
+        if (
+            tuple(retained + removed) == self.nodes
+            and all(n.group == group and n.enabled and n.mask == mask for n in removed)
+            and [n.adjustment for n in removed] == [n.adjustment for n in added]
+        ):
+            return False
+        action = f"替换风格 [{group}]"
+        self._history.record(action, retained + added)
+        for verb, nodes in (("remove_adjustment", removed), ("add_adjustment", added)):
+            for node in nodes:
+                self._audit_event(
+                    verb, allowed=True, node_id=node.id, adjustment=node.adjustment,
+                    mask=node.mask, detail=action,
+                )
+        return True
+
     def remove_group_nodes(self, group_prefix: str) -> tuple[AdjustmentNode, ...]:
         """按分组前缀移除节点（可撤销并逐节点写审计），保留其他手工节点。"""
         if not isinstance(group_prefix, str) or not group_prefix.strip():

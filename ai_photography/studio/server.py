@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 import mimetypes
+import shutil
+import tempfile
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from typing import Any, Mapping
@@ -18,6 +20,7 @@ from ..protection.content_guard import ContentPolicyError
 from ..substyles.errors import SubstyleError
 from .errors import StudioError
 from .state import StudioState
+from .upload import MAX_UPLOAD
 
 _STATIC_DIR = Path(__file__).with_name("static")
 _MAX_BODY_BYTES = 8 * 1024 * 1024
@@ -31,6 +34,9 @@ _CONTENT_TYPES = {
 }
 
 _POST_ROUTES: dict[str, str] = {
+    "/api/upload": "upload",
+    "/api/optimize": "optimize",
+    "/api/download": "download",
     "/api/load": "load",
     "/api/project/load": "project_load",
     "/api/project/save": "project_save",
@@ -98,7 +104,7 @@ def format_startup_message(host: str, port: int) -> str:
 class StudioRequestHandler(BaseHTTPRequestHandler):
     """调色台 HTTP 请求处理器。"""
 
-    server_version = "AIStudio/0.12"
+    server_version = "AIStudio/0.12.1"
 
     @property
     def studio_state(self) -> StudioState:
@@ -128,17 +134,20 @@ class StudioRequestHandler(BaseHTTPRequestHandler):
             status=status,
         )
 
-    def _read_json(self) -> dict[str, Any]:
+    def _read_body(self, limit: int) -> bytes:
         content_length_header = self.headers.get("Content-Length")
         if content_length_header is None:
-            return {}
+            return b""
         try:
             length = int(content_length_header)
         except ValueError as exc:
             raise StudioError("Content-Length 无效。", status=400) from exc
-        if length < 0 or length > _MAX_BODY_BYTES:
+        if length < 0 or length > limit:
             raise StudioError("请求体过大或长度无效。", status=400)
-        raw = self.rfile.read(length) if length else b""
+        return self.rfile.read(length)
+
+    def _read_json(self) -> dict[str, Any]:
+        raw = self._read_body(_MAX_BODY_BYTES)
         if not raw.strip():
             return {}
         try:
@@ -148,6 +157,21 @@ class StudioRequestHandler(BaseHTTPRequestHandler):
         if not isinstance(payload, dict):
             raise StudioError("请求体必须是 JSON 对象。", status=400)
         return payload
+
+    def _download(self) -> None:
+        state = self.studio_state
+        session = state.session
+        state.export_dir.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=state.export_dir) as folder:
+            path = session.export(Path(folder) / "optimized.png", bit_depth=16)
+            with path.open("rb") as output:
+                self.send_response(200)
+                self.send_header("Content-Type", "image/png")
+                self.send_header("Content-Disposition", 'attachment; filename="optimized.png"')
+                self.send_header("Content-Length", str(path.stat().st_size))
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                shutil.copyfileobj(output, self.wfile)
 
     def _serve_static(self, relative: str) -> bool:
         if relative in ("", "/"):
@@ -221,7 +245,15 @@ class StudioRequestHandler(BaseHTTPRequestHandler):
             self._send_error_payload(f"未知接口：{route}", 404, error_type="NotFound")
             return
         try:
+            if action == "upload":
+                if self.headers.get_content_type() != "application/octet-stream":
+                    raise StudioError("请用文件选择器打开照片。", status=415)
+                self._send_json(self.studio_state.upload(self._read_body(MAX_UPLOAD)))
+                return
             payload = self._read_json()
+            if action == "download":
+                self._download()
+                return
             result = self._dispatch_post(action, payload)
             self._send_json(result)
         except StudioError as exc:
@@ -239,6 +271,8 @@ class StudioRequestHandler(BaseHTTPRequestHandler):
 
     def _dispatch_post(self, action: str, payload: dict[str, Any]) -> dict[str, Any]:
         state = self.studio_state
+        if action == "optimize":
+            return state.optimize(payload.get("text", ""))
         if action == "load":
             project_id = payload.get("project_id") or payload.get("project")
             if project_id is not None:

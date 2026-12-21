@@ -7,6 +7,7 @@ const studio = {
   previewPayload: null,
   drawing: false,
   strokePoints: [],
+  fileName: '',
 };
 
 const $ = (id) => document.getElementById(id);
@@ -271,6 +272,7 @@ function schedulePreview(nodeId) {
         method: 'POST',
         body: JSON.stringify({ node_id: payload.node_id, params: payload.params }),
       });
+      if (studio.previewPayload !== payload) return;
       if (data.preview) $('afterImg').src = data.preview.data_url;
       renderProfile(data.profile, data.summary);
       renderCheck(data.check);
@@ -455,6 +457,8 @@ async function refreshOverlay() {
 }
 
 function renderState(state) {
+  studio.previewPayload = null;
+  clearTimeout(studio.previewTimer);
   studio.state = state;
   renderImageInfo();
   renderSubstyles();
@@ -471,6 +475,7 @@ function renderState(state) {
     renderNodes();
   }
   renderCandidates();
+  renderQuick(state);
   refreshOverlay();
 }
 
@@ -479,6 +484,121 @@ async function loadInitialState() {
   if (state) renderState(state);
   const projects = await runAction('读取工程列表', () => api('/api/projects'));
   if (projects) renderProjectList(projects.projects || []);
+  if (state && projects) setStatus(state.loaded ? '继续本机当前会话' : '就绪');
+}
+
+function renderQuick(state) {
+  const { loaded, original, history } = state;
+  $('quickPhotoInfo').textContent = loaded
+    ? `${original.source_name || studio.fileName || '当前照片'}　${original.width} × ${original.height}`
+    : '还没有打开照片';
+  $('quickMessage').textContent = loaded
+    ? state.recommendation || '可以直接点“帮我优化”。'
+    : '打开一张照片后再开始。';
+  $('quickLimits').textContent = state.limits?.length
+    ? `本次优化会记住：${state.limits.join('、')}。恢复原图可清除。` : '';
+  $('quickUndo').disabled = !history?.can_undo;
+  $('quickRedo').disabled = !history?.can_redo;
+  document.querySelectorAll('#feedback button, #optimizeBtn, #saveCopyBtn, #holdOriginalBtn, #quickReset')
+    .forEach(button => { button.disabled = !loaded; });
+}
+
+async function quickAction(label, fn) {
+  const workspace = document.querySelector('.workspace');
+  if (workspace.inert) return;
+  workspace.inert = true;
+  $('modeBtn').disabled = true;
+  setStatus(`${label}…`);
+  try {
+    setStatus(await fn());
+  } catch (error) {
+    $('quickMessage').textContent = error.message;
+    setStatus(error.message, true);
+  } finally {
+    workspace.inert = false;
+    $('modeBtn').disabled = false;
+  }
+}
+
+function optimize(text) {
+  quickAction('正在试调', async () => {
+    const result = await api('/api/optimize', { method: 'POST', body: JSON.stringify({ text }) });
+    renderState(result.state);
+    $('quickMessage').textContent = result.message;
+    if (!result.clarify) $('requestText').value = '';
+    return result.changed ? '已更新 · 可撤销' : '画面未变';
+  });
+}
+
+function bindQuickEvents() {
+  $('modeBtn').addEventListener('click', () => {
+    const simple = document.body.classList.toggle('simple');
+    $('modeBtn').textContent = simple ? '自己细调' : '返回简易模式';
+    $('modeBtn').setAttribute('aria-pressed', String(!simple));
+    if (simple && studio.state) {
+      studio.previewPayload = null;
+      clearTimeout(studio.previewTimer);
+      renderImageInfo();
+    }
+    setStatus(simple ? '简易模式' : '自己细调');
+  });
+  for (const id of ['openPhotoBtn', 'emptyOpenBtn']) {
+    $(id).addEventListener('click', () => $('filePicker').click());
+  }
+  $('filePicker').addEventListener('change', () => {
+    const file = $('filePicker').files[0];
+    if (!file) return;
+    $('filePicker').value = '';
+    quickAction('正在打开照片', async () => {
+      if (file.size > 32 * 1024 * 1024) throw new Error('照片不能超过 32 MiB。');
+      const state = await api('/api/upload', {
+        method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: file,
+      });
+      studio.fileName = file.name;
+      $('requestText').value = '';
+      renderState(state);
+      return '照片已打开';
+    });
+  });
+  $('requestForm').addEventListener('submit', event => {
+    event.preventDefault();
+    optimize($('requestText').value);
+  });
+  $('feedback').addEventListener('click', event => {
+    if (event.target.tagName === 'BUTTON') {
+      optimize([$('requestText').value.trim(), event.target.textContent].filter(Boolean).join('，'));
+    }
+  });
+  for (const [id, action] of [['quickUndo', 'undo'], ['quickRedo', 'redo'], ['quickReset', 'reset']]) {
+    $(id).addEventListener('click', () => quickAction($(id).textContent, async () => {
+      const result = await api(`/api/${action}`, { method: 'POST', body: '{}' });
+      renderState(result.state);
+      return `已${$(id).textContent}`;
+    }));
+  }
+  const hold = $('holdOriginalBtn');
+  const showOriginal = enabled => $('canvasWrap').classList.toggle('original-only', enabled);
+  hold.addEventListener('pointerdown', event => {
+    hold.setPointerCapture(event.pointerId);
+    showOriginal(true);
+  });
+  hold.addEventListener('keydown', event => {
+    if (event.key === ' ' || event.key === 'Enter') showOriginal(true);
+  });
+  for (const event of ['pointerup', 'lostpointercapture', 'pointercancel', 'blur', 'keyup']) {
+    hold.addEventListener(event, () => showOriginal(false));
+  }
+  window.addEventListener('blur', () => showOriginal(false));
+  $('saveCopyBtn').addEventListener('click', () => quickAction('正在按原尺寸渲染', async () => {
+    const response = await fetch('/api/download', { method: 'POST', body: '{}' });
+    if (!response.ok) throw new Error((await response.json()).error || '另存失败');
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(await response.blob());
+    link.download = `成片-${Date.now()}.png`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+    return '已开始下载原尺寸成片';
+  }));
 }
 
 function renderProjectList(projects) {
@@ -524,6 +644,7 @@ function bindEvents() {
       api('/api/load', { method: 'POST', body: JSON.stringify({ path }) })
     );
     if (result) {
+      $('requestText').value = '';
       renderState(result);
       setStatus('已加载本地图片（原图只读，使用 1024px 预览代理）');
     }
@@ -539,6 +660,7 @@ function bindEvents() {
       api('/api/project/load', { method: 'POST', body: JSON.stringify({ project_id: projectId }) })
     );
     if (result) {
+      $('requestText').value = '';
       renderState(result);
       setStatus('已加载本地工程');
     }
@@ -725,7 +847,7 @@ function bindEvents() {
     return [Number(x.toFixed(4)), Number(y.toFixed(4))];
   };
   wrap.addEventListener('pointerdown', (event) => {
-    if (!studio.state?.loaded || !$('brushMode').checked) return;
+    if (document.body.classList.contains('simple') || !studio.state?.loaded || !$('brushMode').checked) return;
     const rect = $('afterImg').getBoundingClientRect();
     if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) return;
     studio.drawing = true;
@@ -768,6 +890,7 @@ function bindEvents() {
 
 window.addEventListener('DOMContentLoaded', () => {
   bindEvents();
+  bindQuickEvents();
   updateCompareClip();
   loadInitialState().catch((error) => setStatus(error.message, true));
 });

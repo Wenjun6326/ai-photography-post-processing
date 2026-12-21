@@ -78,7 +78,8 @@
 | **第九阶段** | 参考驱动的子风格与训练约束（用户提供 Rui Palha / Dimpy Bhalotia / Saul Leiter / Dario Bonetto / Todd Hido / Lasse Erkola / Alex Webb 等参考，强调“视觉参考库，不是参数标签源”）：9 个参考来源、7 个子风格 ID（`mono_quiet` / `mono_light_street` / `color_reflective_layers` / `clarity_asymmetry` / `night_cold_warm` / `night_cyan_orange` / `complex_color_layers`）、四类操作逻辑、`StyleProfile` 52 个可解释度量、本地参考集校准 `substyle-calibration/1`、候选检查（pass / fail / partial / unknown）、`main.py substyle`、`examples/substyle_workflow.py`、15 个新测试（总 307）、`docs/substyles.md`；**只有参考 + 度量 + 校准约束，没有执行配方 / clarity / split-tone / 预设**；不下载参考作品；未在真实参考集上校准 | 已完成并提交（`feat/stage-9-substyles`，合入 `main`；哈希见 `git log`） | 详见下方“第九阶段记录”；`HANDOFF.md` / `PROGRESS.md` 同步 |
 | **第十阶段** | 高光余量与色彩 / RAW / 16-bit 底座 + 三大非生成式新原语 + `mono` 预设：修复 `FilmicToneEffect` 超白高光余量提前截断；`save_image` 16-bit PNG/TIFF 无损导出；`load_image` 内嵌 Display P3 / Adobe RGB ICC 自动转 sRGB 与 `rawpy` 相机 RAW 直读；`BlackAndWhiteMixAdjustment`（6 色相通道权重 + 红/橙/黄/绿滤镜预设）、`ClarityEffect`（仅正向保边局部微对比 + 暗部抑噪门限）、`SplitToneEffect`（OKLab 冷暖分离 + 高彩度保护）；第 9 预设 `mono`；`AutoMaskPlanner(monochrome=True, bw_filter=...)`；19 种操作与 9 预设接入 Agent 工具目录与 CLI；12 个新测试（总 **319**） | 已完成并提交（`feat/stage-10-primitives-and-color-io`，合入 `main`） | 详见下方“第十阶段记录”；`HANDOFF.md` / `PROGRESS.md` / `NEXT_STEPS.md` 同步 |
 | **第十一阶段** | 抗压缩块清晰度 + 双层软 IQR 校准 + 子风格主导配方总控 + `TrainingSample 1.1` + Agent 闭环：`StyleProfileAnalyzer` 升级为抗 8×8 JPEG 块伪影中频带通清晰度（含 `masked_in_out_ratio`）；7 个子风格拆分 `scene_admission_metrics` 与 `adjustable_metrics`，`substyle-calibration/1.1`（向后兼容 `1`）增加 `p10`/`p90`、双层 `TierSummary` 与连续 `deviation_score`；拆分 `AutoMaskPlanner.detect_regions` 并新增 `MaskSubject.DEFINED_REGION`；`substyles/applier.py` 实现全部 7 个确定性非生成式子风格配方（`recipe_available`），通过 `AdjustmentNode.group` 与 `replace_existing_style=True` 替换旧基底节点防重复堆叠；`TrainingSample` 升级至向后兼容 Schema `1.1`（`substyle_id` / `style_profile` / `comparison_group_id` / `candidate_rank` / 蒙版角色与来源）并新增成对偏好导出；`AgentToolbox` 补齐 5 个 Stage 8–11 工具（共 23 基础 + 7 可选）；CLI 新增 `main.py substyle apply`；新增 11 个测试（总 **330**） | 已完成并提交（`feat/stage-11-substyle-driver-and-schema`，合入 `main`） | 版本 `0.11.0`；详见下方“第十一阶段记录”；`HANDOFF.md` / `PROGRESS.md` / `docs/substyles.md` 同步 |
-| **第十二阶段** | 归一化 `[0, 1]` 蒙版 + 跨分辨率 `MaskManager.resize`；1024px 实时预览代理 `ProxyPreviewSession`（只读预览、按节点列表前缀缓存 float32 中间缓冲、滑块暂态预览不写历史 / 审计、`commit` 经 Editor 一次性提交、导出始终全尺寸原图）；本地零构建 Web 调色台 `ai_photography/studio/` + `main.py studio`（标准库 `http.server` + 原生 HTML/CSS/JS；7 子风格 / 9 预设 / 自动蒙版、Before/After、蒙版叠图与归一化画笔、节点管理、实时参数滑块、StyleProfile 摘要与双层软 IQR 检查、2–4 候选 A/B 打分排名导出 `TrainingSample 1.1`、8/16-bit 全尺寸导出与原图 / 任意路径保护）；22 个新测试（总 **352**） | 已完成（`feat/stage-12-web-studio-and-proxy`，待提交） | 版本 `0.12.0`；详见下方“第十二阶段记录”；`README.md` / `HANDOFF.md` / `PROGRESS.md` / `NEXT_STEPS.md` / `.cursor/skills/ai-photo-post-processing/SKILL.md` 同步 |
+| **第十二阶段** | 归一化 `[0, 1]` 蒙版 + 跨分辨率 `MaskManager.resize`；1024px 实时预览代理 `ProxyPreviewSession`（只读预览、按节点列表前缀缓存 float32 中间缓冲、滑块暂态预览不写历史 / 审计、`commit` 经 Editor 一次性提交、导出始终全尺寸原图）；本地零构建 Web 调色台 `ai_photography/studio/` + `main.py studio`（标准库 `http.server` + 原生 HTML/CSS/JS；7 子风格 / 9 预设 / 自动蒙版、Before/After、蒙版叠图与归一化画笔、节点管理、实时参数滑块、StyleProfile 摘要与双层软 IQR 检查、2–4 候选 A/B 打分排名导出 `TrainingSample 1.1`、8/16-bit 全尺寸导出与原图 / 任意路径保护）；22 个新测试（总 **352**） | 已完成（`grokbot-main`，`5b34c1c`） | 版本 `0.12.0`；详见下方“第十二阶段记录”；`README.md` / `HANDOFF.md` / `PROGRESS.md` / `NEXT_STEPS.md` / `.cursor/skills/ai-photo-post-processing/SKILL.md` 同步 |
+| **第十二阶段增量** | 简易模式：浏览器选图、中文短句、按画面试调、明确限制、一次撤销与原尺寸下载；新增 14 项测试（共 366） | 独立分支 `feat/beginner-edit-f40d`，不合并 | 版本 `0.12.1`；详见下方“第十二阶段增量” |
 
 > **用户约定（第四阶段确认，第五阶段延续）**：后续模型训练由用户自行实施；本仓库只负责预留训练数据格式、模型接口、工程 → 训练样本导出桥与必要的文档，不实现训练脚本、训练循环或模型权重。除非用户明确要求，不要把训练流程加入本仓库。
 >
@@ -172,6 +173,14 @@
 - **测试与验证**：新增 22 个 Stage 12 `unittest`：归一化五类蒙版与校验、跨分辨率对应、`MaskManager.resize`；`ProxyPreviewSession` 1024px / 不放大 / 只读原图、前缀缓存复用与新旧渲染一致性、蒙版重采样、多次 `preview_adjustment` / `preview_nodes` 不写历史审计与 `commit` 一次写入、全尺寸 8/16-bit 导出与覆盖原图保护；HTTP 端点（原生静态资源、加载 / 错误、预览 / commit 防抖、风格切换替换基底与节点生命周期、校准 / 双层检查、归一化画笔蒙版与叠图、8/16-bit 导出与覆盖原图 / 目录外拒绝、A/B 候选评分排名导出 `TrainingSample 1.1`、工程保存 / 加载）与 `main.py studio` 默认地址 / 局域网提示；全套 **352 个测试通过**。
 - **仍保留的边界**：没有在真实本地参考集上校准；没有内置语义分割模型 / 训练循环 / 模型权重 / LLM 客户端；Web 调色台不是多用户 / 带认证服务器，无桌面原生窗口；不引入 React / Vite / npm 或新依赖；导出文件与训练产物只写本地目录，不入库。
 
+### 第十二阶段增量（2026-12-21，简易模式）
+
+`feat/beginner-edit-f40d` 从 `grokbot-main` 的 `5b34c1c` 切出，`0.12.1`，新增 14 项测试，总计 366 项。只推送独立分支，不向共享分支提交或合并。
+
+- `studio/requests.py` 只匹配完整短句；不猜未知需求，不把原话写入工程或训练样本。限制在本次照片的简易模式内持续有效，不能用普通反馈冲掉；“不要动脸”没有可靠人脸区域就停止。
+- `studio/recommend.py` 基于原图和手工节点做隔离试调，按画面选择已有非生成式节点和原尺寸保护蒙版；高光、暗部和噪声检查失败时减弱或放弃。`Editor.replace_style` 预检整组，保留手工节点，替换 `style:*`，一次撤销，逐节点审计。
+- 浏览器选图只接收有大小限制的常规 JPEG / PNG；`/api/download` 从 `Editor` 渲染原尺寸 16 位 PNG，临时文件不保留。细调、旧 API 和训练导出入口保留。没有通用语义理解、人脸识别、跨图学习或实拍盲选结论。
+
 ## 技术约束
 
 - Python 3.13.3 已验证；面向普通 CPU 环境，不依赖 CUDA、Jetson 或专业 GPU。
@@ -191,7 +200,7 @@
 # 安装依赖
 python -m pip install -r requirements.txt
 
-# 运行全部测试（第十二阶段完成后共 352 个）
+# 运行全部测试（第十二阶段简易模式完成后共 366 个）
 python -m unittest discover -s ai_photography/tests -t . -v
 
 # 运行合成演示（含基础调整、扩展调整、天空蒙版局部 HSL、四种氛围效果；合成图不是 AI 生成，也不是真实照片）
@@ -254,7 +263,7 @@ git remote -v
 git log --oneline --decorate -5
 ```
 
-## 当前代码地图（第十二阶段完成时，版本 0.12.0）
+## 当前代码地图（第十二阶段简易模式，版本 0.12.1）
 
 ```text
 ai_photography/
@@ -313,7 +322,7 @@ ai_photography/
   agent/project_tools.py       # 6 个工程工具 + 1 个训练样本记录工具
   agent/toolbox.py             # AgentToolbox：openai_tools / execute / handle_tool_calls
   studio/                  # 第十二阶段：state.py / server.py / errors.py / static（原生 HTML/CSS/JS）
-  tests/                   # unittest 测试（352 个，含各阶段与 test_stage12_normalized_masks_and_proxy.py / test_stage12_studio_http.py）
+  tests/                   # unittest 测试（366 个，含各阶段与 test_stage12_normalized_masks_and_proxy.py / test_stage12_studio_http.py）
 examples/
   basic_adjustments.py     # 第一阶段示例
   local_adjustments.py     # 第二阶段蒙版与扩展调整示例
@@ -359,5 +368,5 @@ CLAUDE.md                  # 本文件：长期规则与阶段状态
 - **参考驱动的子风格与校准（第九阶段确立）**：`substyles/` 只做参考库、子风格定义、度量、参考集校准与检查；不修改图像、不调用模型 / 网络、不生成内容、不改 `Editor` / `ContentGuard` / `TrainingSample` schema；当前所有子风格为 `constraints_only`，**没有执行配方 / 预设 / clarity / split-tone 效果**。`ReferenceEntry` 必须区分 `account_type`（personal / joint / memorial / foundation / platform）、提供 `cautions`、保留来源链接；不得保存 / 下载 / 转载作品图像。`SubstyleSpec` 必须包含四类操作逻辑（`shadow_transition` / `clarity_allocation` / `warm_cool_area` / `color_layering`）、有效 `key_metrics` 与参考 ID；ID 不以摄影师名字命名；`clarity_asymmetry` 需 `defined_region` 蒙版。`StyleProfile` 的 52 个度量是**代理量**，不是审美评分；`max_side=1024` 归一化；暖 / 冷 / other / neutral 与清晰度定义是工程近似；任何新度量需同步 `METRIC_INFO`、`to_metrics`、`test_substyles_stage9.py`、`docs/substyles.md`。校准是描述统计（观测包络），不是训练 / 分类器：`substyle-calibration/1` 不记录图片 / 路径 / 哈希；保存原子写入、读取严格校验；`check_substyle` 要求相同 `max_side`；结果必须区分 `pass` / `fail` / `partial` / `unknown`，缺蒙版 / 未校准不得伪装通过；`pass` 不等于审美正确或“像某位摄影师”。参考图由用户本地收集（个人研究 / 训练准备），不入库；`TrainingSample` 标签可暂用 `Feedback.tags` 的 `substyle:<id>` 或外部 manifest；要成为一等字段须单独升级 schema 并保持兼容。下一步实现 clarity / split-tone 等原语与子风格配方时，必须独立阶段、真实照片 / 失败案例验证、不得生成反射 / 雨雾 / 光源 / 遮挡、不得复制具体作品；不要用现有全局预设冒充 `clarity_asymmetry` / `night_*` 配方。修改参考 / 子风格 / 校准逻辑时同步 `docs/substyles.md`、`HANDOFF.md`、`PROGRESS.md` 与测试。
 - **归一化蒙版与预览代理（第十二阶段确立）**：`MaskManager` 五类几何 / 画笔蒙版支持 `normalized=True` 的 `[0, 1]` 相对坐标（画笔 / 径向半径按短边比例），`normalized=False` 必须保持原像素坐标行为；`MaskManager.resize(mask, width, height)` 用于预览与全尺寸蒙版重采样。`ProxyPreviewSession` 只从只读 `Editor.original` 构建长边 ≤ 1024px 只读预览（不放大、不改原图）；按节点列表前缀缓存中间 float32 缓冲，节点签名必须包含 id / enabled / adjustment / 蒙版身份，保证缓存命中且与全新渲染一致；`preview_nodes` / `preview_adjustment` 绝不能写 `History` / `AuditLog`，`commit` 才通过 `Editor` 公开 API 写入一次；导出始终走 `Editor.export(..., bit_depth=8|16)` 全尺寸渲染，绝不导出预览代理。
 - **本地 Web 调色台（第十二阶段确立）**：`studio/` 只使用 Python 标准库 `http.server` + 原生 HTML/CSS/JS，不引入 React / Vite / npm 或新运行时依赖；默认只绑定 `127.0.0.1`，显式 `--host 0.0.0.0` 才打印局域网提示；所有像素变更仍经 `Editor` 公开 API 与 `ContentGuard`；服务端导出只允许写到调色台导出目录（默认 `build/studio_exports`）、默认拒绝覆盖已有文件、禁止覆盖原图（`SourceOverwriteError` / 403），并拒绝 `..` 路径穿越与目录外绝对路径；A/B 2–4 候选导出必须走 `TrainingDataset.add_comparison_group` 生成带 `comparison_group_id` / `candidate_rank` 的 `TrainingSample 1.1`；不能伪造本地校准结果或把校准检查说成审美评分。
-- **版本**：`ai_photography.__version__ == "0.12.0"`；后续阶段完成后应升级版本号并同步 README / 本文件 / 测试数量。
-- **测试**：仍使用标准库 `unittest`，不新增测试框架依赖；当前 **352 个测试**全部通过（含第八阶段 `test_auto_masks_stage8.py` 23 个、第九阶段 `test_substyles_stage9.py` 15 个、第十阶段 `test_stage10_primitives_and_io.py` 12 个、第十一阶段 `test_stage11_substyle_driver_and_schema.py` 11 个、第十二阶段 `test_stage12_normalized_masks_and_proxy.py` 12 个与 `test_stage12_studio_http.py` 10 个）。运行依赖为 `numpy` + `opencv-python-headless` + `rawpy`（SQLite 用标准库 `sqlite3`；Web 调色台用标准库 `http.server`；工具层 JSON Schema 校验为自研，无 `jsonschema` / LLM SDK 依赖）。
+- **版本**：`ai_photography.__version__ == "0.12.1"`；后续阶段完成后应升级版本号并同步 README / 本文件 / 测试数量。
+- **测试**：仍使用标准库 `unittest`，不新增测试框架依赖；当前 **366 个测试**全部通过（含第八阶段 `test_auto_masks_stage8.py` 23 个、第九阶段 `test_substyles_stage9.py` 15 个、第十阶段 `test_stage10_primitives_and_io.py` 12 个、第十一阶段 `test_stage11_substyle_driver_and_schema.py` 11 个、第十二阶段 `test_stage12_normalized_masks_and_proxy.py` 12 个、`test_stage12_studio_http.py` 12 个与 `test_stage12_beginner.py` 12 个）。运行依赖为 `numpy` + `opencv-python-headless` + `rawpy`（SQLite 用标准库 `sqlite3`；Web 调色台用标准库 `http.server`；工具层 JSON Schema 校验为自研，无 `jsonschema` / LLM SDK 依赖）。

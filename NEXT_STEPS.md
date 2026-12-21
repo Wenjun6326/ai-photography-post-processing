@@ -4,17 +4,19 @@
 > 与 [`HANDOFF.md`](HANDOFF.md)、[`PROGRESS.md`](PROGRESS.md)、[`CLAUDE.md`](CLAUDE.md)、
 > [`docs/substyles.md`](docs/substyles.md) 同步维护；冲突时以用户最新指示为准。
 >
-> 最近更新：2026-12-20（Asia/Shanghai）。
-> 当前基线：**第十二阶段已完成**（版本 `0.12.0`，测试 **352 个全部通过**；工作区在 `feat/stage-12-web-studio-and-proxy`，按本次任务要求未 commit / push / merge）：包含第十阶段色彩/RAW/16-bit 底座与三大非生成式原语（`bw_mix` / 正向 `clarity` / OKLab `split_tone` / `mono` 预设），第十一阶段抗 8×8 JPEG 块伪影清晰度、双层软 IQR 校准（`substyle-calibration/1.1` + `deviation_score`）、7 个子风格主导非生成式配方（`recipe_available`，替换基底防重复堆叠）、`TrainingSample 1.1` 成对偏好导出、`AgentToolbox` 30 个工具与 `main.py substyle apply`，以及第十二阶段归一化 `[0, 1]` 蒙版 / `MaskManager.resize`、`ProxyPreviewSession` 1024px 实时预览代理（前缀节点缓存 + 滑块暂态预览 / 一次 `commit` + 全尺寸导出）、本地零构建 Web 调色台 `main.py studio`（Before/After、蒙版叠图 / 归一化画笔、节点管理、实时参数滑块、StyleProfile 与双层软 IQR 检查、A/B 2–4 候选评分排名导出 `TrainingSample 1.1`、8/16-bit 全尺寸导出与原图 / 任意路径保护）。
+> 最近更新：2026-12-21（Asia/Shanghai）。
+> 当前基线：**第十二阶段已完成**（共同代码 `grokbot-main` 的 `5b34c1c`、`0.12.0`、352 个测试）：包含第十阶段色彩/RAW/16-bit 底座与三大非生成式原语（`bw_mix` / 正向 `clarity` / OKLab `split_tone` / `mono` 预设），第十一阶段抗 8×8 JPEG 块伪影清晰度、双层软 IQR 校准（`substyle-calibration/1.1` + `deviation_score`）、7 个子风格主导非生成式配方（`recipe_available`，替换基底防重复堆叠）、`TrainingSample 1.1` 成对偏好导出、`AgentToolbox` 30 个工具与 `main.py substyle apply`，以及第十二阶段归一化 `[0, 1]` 蒙版 / `MaskManager.resize`、`ProxyPreviewSession` 1024px 实时预览代理（前缀节点缓存 + 滑块暂态预览 / 一次 `commit` + 全尺寸导出）、本地零构建 Web 调色台 `main.py studio`（Before/After、蒙版叠图 / 归一化画笔、节点管理、实时参数滑块、StyleProfile 与双层软 IQR 检查、A/B 2–4 候选评分排名导出 `TrainingSample 1.1`、8/16-bit 全尺寸导出与原图 / 任意路径保护）。
 > 当前待做核心：代码阶段 Stage 10–12 已全部完成；下一步由用户推进 **WP0 本地参考集与真实校准**（产出真实校准 JSON，不伪造数据），长期推进 **WP4 Jetson 训练接入与更多场景 / 性能评估**。
 
 ## 0. 一句话计划
 
-**Stage 10、Stage 11 与 Stage 12 已全部完成（当前版本 `0.12.0`，352 个测试通过）。代码侧下一步优先：本地调色台已可用，等待用户并行推进 WP0 本地参考图集校准（产出真实校准 JSON 并微调 7 个启发式配方）与 WP4 Jetson 训练 / 模型接入、多场景真实照片评估与性能基准。**
+**Stage 12 简易模式首版可用（`0.12.1`，366 个测试通过）。下一步先验证不会调色的人能否独立打开、优化、保存，以及真实照片上更愿意留哪一版。** 原计划的 WP0 本地参考图集校准与 WP4 Jetson 训练衔接仍为独立事项，不是使用简易模式的前提。
+
+建议用至少 12 张未参与调参、有授权的实拍照片，覆盖人像、阴天、逆光、霓虹、黑白和本来就不错的画面。邀请至少 5 位新手独立操作，再隐藏版本名随机对照原图、旧自动版、新建议，允许并列或都不选。逐项记录是否完成、肤色偏橙、招牌过曝、噪点、限制失效和原话反馈。当前只完成合成图、自动化测试和浏览器流程验证，见 [PROGRESS](PROGRESS.md)。
 
 ## 1. 当前基线 / 不可破坏的红线
 
-- 版本 `0.12.0`；测试 **352 个全过**；基于 `origin/main` `dcad365`（Stage 11 `0.11.0`），当前工作区在 `feat/stage-12-web-studio-and-proxy`（按本次任务要求未 commit / push / merge）；运行依赖仍仅 `numpy`、`opencv-python-headless`、`rawpy`（Web 调色台只用 Python 标准库 `http.server`）。
+- 版本 `0.12.1`；测试 **366 个全过**；基于 `grokbot-main` 的 `5b34c1c`，独立分支 `feat/beginner-edit-f40d`；运行依赖仍仅 `numpy`、`opencv-python-headless`、`rawpy`（Web 调色台只用 Python 标准库 `http.server`）。
 - **摄影后期六大底线**：非生成式、非破坏性、原图只读、不覆盖原图、不增删物体、不改结构纹理；所有编辑必须经 `Editor` + `ContentGuard` + 只追加 `AuditLog`；`ClarityEffect` 严格仅正向（不做假景深模糊）；切换风格时按 `AdjustmentNode.group` 替换旧 `style:*` 基底，不重复堆叠多个 `FilmicToneEffect`。
 - **工程新红线（2026-12-19 用户确认）**：
   - **禁止 99% 代码注释**（见 `CLAUDE.md`）：靠清晰代码、严格类型注解、Lint 规则和测试堵死问题，不写叙述性行内注释，不用 `# noqa` / `# pragma: no cover` 糊弄；
@@ -28,13 +30,13 @@
 | --- | --- | --- | --- | --- | --- |
 | — | **Stage 10：色彩/RAW/16-bit 底座 + 三大原语 + `mono`** | 编码代理 | ✅ 已完成（`04160c2`） | — | 高光余量保留、16-bit PNG/TIFF、ICC、RAW、`bw_mix`、`clarity`、`split_tone`、`mono` |
 | — | **Stage 11：双层软 IQR 校准 + 子风格总控 + `TrainingSample 1.1` + Agent 闭环** | 编码代理 | ✅ 已完成（`496fa37`） | — | 抗 8×8 块清晰度、`substyle-calibration/1.1`、7 子风格配方与基底替换、`TrainingSample 1.1` 成对导出、30 Agent 工具、`substyle apply` |
-| — | **Stage 12：1024px 实时预览代理 + 归一化蒙版 + 本地零构建 Web 调色台** | 编码代理 | ✅ 已完成（`0.12.0`，工作区待提交） | 无 | 归一化 `[0, 1]` 蒙版 + `MaskManager.resize`、`ProxyPreviewSession` 前缀节点缓存与滑块暂态预览 / 一次 `commit`、`main.py studio` Web 调色台 + A/B 导出 `TrainingSample 1.1` + 22 新测试（总 352） |
+| — | **Stage 12：1024px 实时预览代理 + 归一化蒙版 + 本地零构建 Web 调色台** | 编码代理 | ✅ 已完成（`0.12.0`，`5b34c1c`） | 无 | 归一化 `[0, 1]` 蒙版 + `MaskManager.resize`、`ProxyPreviewSession` 前缀节点缓存与滑块暂态预览 / 一次 `commit`、`main.py studio` Web 调色台 + A/B 导出 `TrainingSample 1.1` + 22 新测试（总 352） |
 | **1（下一步）** | **WP0：用户本地参考集与真实校准** | 用户 | ⏳ 待用户 | 无 | 每目标子风格 8–20 张放 `build/references/`；产出真实校准 JSON 并微调启发式配方；Web 调色台加载本地校准 JSON 查看双层软 IQR 与 `deviation_score` |
 | 2（长期） | **WP4：Jetson 模型训练与接入 / 更多场景 / 性能基准** | 用户 + 编码代理 | ⏳ 长期 | 用户模型与数据 | 分割模型接 `MaskProvider` / `--provider-dir`、`AdjustmentRecommender` 与 Pairwise 排序模型、多场景实拍验证 |
 
 ## 3. Stage 12：1024px 预览代理 + 归一化蒙版 + 本地零构建 Web 调色台（✅ 已完成，`0.12.0`）
 
-**分支**：`feat/stage-12-web-studio-and-proxy`；版本 `0.12.0`；**未新增第三方运行依赖**（使用 Python 标准库 `http.server` + 原生 HTML/CSS/JS，零前端构建步骤）；按本次任务要求未 commit / push / merge。实现文件：`ai_photography/masks/mask_manager.py`、`ai_photography/core/proxy.py`、`ai_photography/studio/`、`main.py`、`ai_photography/tests/test_stage12_normalized_masks_and_proxy.py`、`ai_photography/tests/test_stage12_studio_http.py`；全套 **352 个测试通过**。
+**分支**：`grokbot-main`（`5b34c1c`）；版本 `0.12.0`；**未新增第三方运行依赖**（使用 Python 标准库 `http.server` + 原生 HTML/CSS/JS，零前端构建步骤）。实现文件：`ai_photography/masks/mask_manager.py`、`ai_photography/core/proxy.py`、`ai_photography/studio/`、`main.py`、`ai_photography/tests/test_stage12_normalized_masks_and_proxy.py`、`ai_photography/tests/test_stage12_studio_http.py`；全套 **352 个测试通过**。
 
 ### 3.1 归一化 `[0, 1]` 蒙版坐标与跨分辨率重采样（`ai_photography/masks/mask_manager.py`）
 
@@ -71,7 +73,7 @@
 - [x] 预览拖动不污染 `History` / `AuditLog`，导出走全尺寸原图且禁止覆盖原图；
 - [x] 零新增第三方依赖；遵循 99% 代码注释禁令（用类型、结构与测试代替注释）；
 - [x] 同步更新 `README.md`、`CLAUDE.md`、`HANDOFF.md`、`PROGRESS.md`、`NEXT_STEPS.md` 与 `.cursor/skills/ai-photo-post-processing/SKILL.md`，版本号升至 `0.12.0`；
-- [ ] 合入 `main` 并推送（按本次任务要求未执行 commit / push / merge，保留工作区改动待用户决定）。
+- [ ] 是否合入共享分支由用户决定；本轮仅提交和推送独立优化分支。
 
 ## 4. WP0：用户本地参考集与真实校准（与 Stage 12 并行）
 

@@ -109,6 +109,53 @@ class StudioHttpTests(unittest.TestCase):
         self.assertIsNotNone(decoded)
         return decoded
 
+    def test_beginner_upload_optimize_and_download_original_size(self) -> None:
+        rgb = gradient_pixels(height=96, width=1300)
+        png = cv2.imencode(".png", np.rint(rgb[:, :, ::-1] * 65535).astype(np.uint16))[1]
+        request = Request(
+            self.base + "/api/upload", data=png.tobytes(),
+            headers={"Content-Type": "application/octet-stream"},
+        )
+        with urlopen(request, timeout=10) as response:
+            loaded = json.load(response)
+        self.assertIsNone(loaded["original"]["source_path"])
+        self.assertEqual(loaded["original"]["source_dtype"], "uint16")
+        self.assertEqual(loaded["preview"]["width"], 1024)
+        status, response = self._request("POST", "/api/optimize", {"text": "颜色浓一点"})
+        self.assertEqual(status, 200)
+        self.assertTrue(response["changed"])
+        self.assertEqual(response["state"]["history"]["index"], 1)
+        with urlopen(self.base + "/api/download", data=b"{}", timeout=10) as response:
+            self.assertIn("attachment", response.headers["Content-Disposition"])
+            downloaded = cv2.imdecode(np.frombuffer(response.read(), np.uint8), cv2.IMREAD_UNCHANGED)
+        self.assertEqual(downloaded.dtype, np.uint16)
+        self.assertEqual(downloaded.shape, (96, 1300, 3))
+        expected = np.rint(self.state.editor.render().pixels[:, :, ::-1] * 65535)
+        np.testing.assert_array_equal(downloaded, expected)
+        self.assertEqual(list(self.export_dir.iterdir()), [])
+        self.assertFalse(self.dataset_dir.exists())
+        self.assertEqual(self.source.read_bytes(), self.original_bytes)
+
+    def test_beginner_rejects_invalid_inputs_without_replacing_photo(self) -> None:
+        for text in (123, [], None, "好" * 121):
+            status, _ = self._request("POST", "/api/optimize", {"text": text})
+            self.assertEqual(status, 400)
+        self.assertEqual(self._request("POST", "/api/upload", {})[0], 415)
+        for data, expected in (
+            (b"not an image", 400),
+            (b"\xff\xd8\xff\xc0\x00\x08", 400),
+            (b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR" + b"\xff" * 8, 413),
+        ):
+            request = Request(
+                self.base + "/api/upload", data=data,
+                headers={"Content-Type": "application/octet-stream"},
+            )
+            with self.assertRaises(HTTPError) as caught:
+                urlopen(request, timeout=10)
+            self.assertEqual(caught.exception.code, expected)
+        self.assertEqual(self.state.original.source_path, str(self.source))
+        self.assertEqual(self.state.editor.history_index, 0)
+
     def test_native_static_assets_and_initial_state(self) -> None:
         status, content_type, body = self._raw_get("/")
         self.assertEqual(status, 200)
