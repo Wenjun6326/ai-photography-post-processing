@@ -42,6 +42,7 @@ from ..adjustments import (
     BlackAndWhiteMixAdjustment,
     HighlightsShadowsAdjustment,
     SaturationAdjustment,
+    VibranceAdjustment,
 )
 from ..adjustments.base import validate_parameter
 from ..core.image import ImageData
@@ -51,7 +52,8 @@ from ..effects import (
     SkyToneEffect,
     SoftGlowEffect,
 )
-from ..looks import build_look_adjustments
+from ..looks import get_look
+from .adapt import AutoToneStats, analyze_auto_tone
 from ..masks import (
     HeuristicMaskProvider,
     Mask,
@@ -155,6 +157,7 @@ class AutoEditPlan:
         regions: 检测到的区域与蒙版。
         steps: 计划应用的操作（含蒙版）；顺序即应用顺序。
         skipped: 跳过原因列表（例如"黑白图像不做彩色处理"、"覆盖率过低"）。
+        adapt: 根据照片状态得到的自适应力度；``strength=0`` 时仍会分析。
     """
 
     width: int
@@ -165,6 +168,7 @@ class AutoEditPlan:
     regions: tuple[AutoMaskRegion, ...]
     steps: tuple[AutoPlanStep, ...]
     skipped: tuple[str, ...]
+    adapt: AutoToneStats | None = None
 
     @property
     def node_count(self) -> int:
@@ -195,6 +199,7 @@ class AutoEditPlan:
             "regions": [region.to_dict() for region in self.regions],
             "steps": [step.to_dict() for step in self.steps],
             "skipped": list(self.skipped),
+            "adapt": None if self.adapt is None else self.adapt.to_dict(),
         }
 
     def describe_lines(self) -> tuple[str, ...]:
@@ -204,6 +209,12 @@ class AutoEditPlan:
             f"{'黑白' if self.monochrome else '彩色'}图像；"
             f"蒙版来源：{self.provider_name}；影调基底：{self.base}",
         ]
+        if self.adapt is not None:
+            state = "已较好，降低处理力度" if self.adapt.already_good else "需要修复，保持处理力度"
+            lines.append(
+                f"自适应：{state}；基底增益 {self.adapt.base_gain:.2f}，"
+                f"阴影增益 {self.adapt.shadow_gain:.2f}，彩度增益 {self.adapt.vibrance_gain:.2f}"
+            )
         if self.regions:
             lines.append("检测到的区域：")
             for region in self.regions:
@@ -580,9 +591,12 @@ class AutoMaskPlanner:
         regions, skipped, effective_monochrome = self._detect_regions(
             image, monochrome_override=monochrome
         )
+        adapt = analyze_auto_tone(image)
         base = "monochrome" if effective_monochrome else "natural"
         steps: list[AutoPlanStep] = []
         skipped_list = list(skipped)
+        if adapt.already_good:
+            skipped_list.append("照片影调与色彩已较均衡，自动降低处理力度以避免过度处理")
 
         if scale <= 0.0:
             skipped_list.append("strength=0：不添加任何编辑节点")
@@ -595,6 +609,7 @@ class AutoMaskPlanner:
                 regions=regions,
                 steps=(),
                 skipped=tuple(skipped_list),
+                adapt=adapt,
             )
 
         # 1) 全局柔和基底：先让画面没有死黑 / 硬高光，再由局部蒙版做"只改该改的地方"。
@@ -624,7 +639,7 @@ class AutoMaskPlanner:
                         reason="黑白图像：先中和轻微色偏，保持纯黑白",
                     )
                 )
-            filmic_strength = min(1.0, 0.85 * scale)
+            filmic_strength = min(1.0, 0.85 * scale * adapt.base_gain)
             if filmic_strength > 1e-9:
                 steps.append(
                     AutoPlanStep(
@@ -633,8 +648,8 @@ class AutoMaskPlanner:
                         operation=FilmicToneEffect(
                             strength=filmic_strength,
                             black_lift=0.020,
-                            shadow_lift=0.16,
-                            highlight_rolloff=0.44,
+                            shadow_lift=0.16 * adapt.shadow_gain,
+                            highlight_rolloff=0.44 * max(adapt.highlight_gain, 0.55),
                             contrast=0.08,
                             highlight_desaturation=0.0,
                         ),
@@ -642,7 +657,7 @@ class AutoMaskPlanner:
                         reason="黑白基底：轻抬黑位 / 托阴影 / 柔和肩部（逐像素、无光晕）",
                     )
                 )
-            glow_strength = min(1.0, 0.03 * scale)
+            glow_strength = min(1.0, 0.03 * scale * adapt.glow_gain)
             if glow_strength > 1e-9:
                 steps.append(
                     AutoPlanStep(
@@ -656,14 +671,51 @@ class AutoMaskPlanner:
                     )
                 )
         else:
-            for operation in build_look_adjustments("natural", strength=scale):
+            preset = get_look("natural")
+            filmic_strength = min(1.0, preset.filmic_strength * scale * adapt.base_gain)
+            if filmic_strength > 1e-9:
                 steps.append(
                     AutoPlanStep(
-                        key=f"base:{operation.type_name}",
-                        display_name=operation.display_name,
-                        operation=operation,
+                        key="base:filmic_tone",
+                        display_name="胶片柔调",
+                        operation=FilmicToneEffect(
+                            strength=filmic_strength,
+                            black_lift=preset.filmic_black_lift,
+                            shadow_lift=preset.filmic_shadow_lift * adapt.shadow_gain,
+                            highlight_rolloff=preset.filmic_highlight_rolloff
+                            * max(adapt.highlight_gain, 0.55),
+                            contrast=preset.filmic_contrast,
+                            highlight_desaturation=preset.filmic_highlight_desaturation,
+                        ),
                         mask=None,
-                        reason="彩色基底（自然预设）：胶片柔调 + 自然饱和度 + 轻微柔光",
+                        reason="彩色基底（自然预设）：按照片状态自适应胶片柔调",
+                    )
+                )
+            vibrance_amount = preset.vibrance * scale * adapt.vibrance_gain
+            if abs(vibrance_amount) > 1e-9:
+                steps.append(
+                    AutoPlanStep(
+                        key="base:vibrance",
+                        display_name="自然饱和度",
+                        operation=VibranceAdjustment(
+                            amount=min(1.0, vibrance_amount),
+                            warm_protection=0.65,
+                        ),
+                        mask=None,
+                        reason="彩色基底：按当前彩度自适应自然饱和度，保护暖色",
+                    )
+                )
+            glow_strength = min(1.0, preset.glow * scale * adapt.glow_gain)
+            if glow_strength > 1e-9:
+                steps.append(
+                    AutoPlanStep(
+                        key="base:soft_glow",
+                        display_name="柔光辉光",
+                        operation=SoftGlowEffect(
+                            strength=glow_strength, threshold=0.74, radius=0.04
+                        ),
+                        mask=None,
+                        reason="彩色基底：轻微柔光；已均衡照片会跳过以免发雾",
                     )
                 )
 
@@ -675,7 +727,7 @@ class AutoMaskPlanner:
             # 前景蒙版只做温和的局部托举（约 +0.05 线性光），避免把暗部整体抬成灰雾；
             # 基底胶片柔调负责消除死黑，局部蒙版负责"只把前景 / 暗部再打开一点"。
             shadow_amount = validate_parameter(
-                "shadows", 0.24 * scale, minimum=-1.0, maximum=1.0
+                "shadows", 0.24 * scale * adapt.shadow_gain, minimum=-1.0, maximum=1.0
             )
             if shadow_amount > 1e-9:
                 steps.append(
@@ -694,7 +746,10 @@ class AutoMaskPlanner:
         building = region_by_key.get("building")
         if building is not None:
             highlight_amount = validate_parameter(
-                "highlights", -0.28 * scale, minimum=-1.0, maximum=1.0
+                "highlights",
+                -0.28 * scale * adapt.highlight_gain,
+                minimum=-1.0,
+                maximum=1.0,
             )
             if highlight_amount < -1e-9:
                 steps.append(
@@ -714,7 +769,7 @@ class AutoMaskPlanner:
 
         sky = region_by_key.get("sky")
         if sky is not None:
-            sky_strength = min(1.0, 0.55 * scale)
+            sky_strength = min(1.0, 0.55 * scale * adapt.sky_gain)
             if sky_strength > 1e-9:
                 steps.append(
                     AutoPlanStep(
@@ -737,7 +792,7 @@ class AutoMaskPlanner:
 
         plant = region_by_key.get("plant")
         if plant is not None:
-            foliage_strength = min(1.0, 0.38 * scale)
+            foliage_strength = min(1.0, 0.38 * scale * adapt.foliage_gain)
             if foliage_strength > 1e-9:
                 steps.append(
                     AutoPlanStep(
@@ -765,6 +820,7 @@ class AutoMaskPlanner:
             regions=regions,
             steps=tuple(steps),
             skipped=tuple(skipped_list),
+            adapt=adapt,
         )
 
 

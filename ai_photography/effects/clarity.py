@@ -179,7 +179,12 @@ class ClarityEffect(VisualEffect):
 
         # 对原本 <=1.0 的像素，限制微对比不把单通道推爆到 >1.0（产生白边）；
         # 对原本 >1.0 的超白高光像素，保留其原始上限。
-        channel_ceiling = np.maximum(np.float32(1.0), array.max(axis=-1, keepdims=True))
+        channel_ceiling = np.maximum(
+            np.float32(1.0),
+            np.maximum(np.maximum(array[:, :, 0], array[:, :, 1]), array[:, :, 2])[
+                :, :, np.newaxis
+            ],
+        )
         return np.clip(result, np.float32(0.0), channel_ceiling).astype(
             np.float32, copy=False
         )

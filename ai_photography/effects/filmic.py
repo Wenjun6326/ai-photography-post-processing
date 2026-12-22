@@ -166,8 +166,8 @@ class FilmicToneEffect(VisualEffect):
 
         # 7) 色域柔和压缩（对 <=1.0 的常规亮度保持 [0, 1] 色域；对 >1.0 的超白高光保留其余量上限）
         ceiling = np.maximum(np.float32(1.0), mapped_luminance)
-        maximum = result.max(axis=-1)
-        minimum = result.min(axis=-1)
+        maximum = np.maximum(np.maximum(result[:, :, 0], result[:, :, 1]), result[:, :, 2])
+        minimum = np.minimum(np.minimum(result[:, :, 0], result[:, :, 1]), result[:, :, 2])
         high_scale = np.where(
             (maximum > ceiling) & (maximum > mapped_luminance),
             (ceiling - mapped_luminance) / np.maximum(maximum - mapped_luminance, 1e-6),

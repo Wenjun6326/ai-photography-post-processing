@@ -4,7 +4,7 @@
 
 一个面向真实照片的非生成式、非破坏性 AI 摄影后期系统。它不是 AI 图片生成器：不做生成式重绘、不增删物体、不改变结构；原始图片始终只读，所有修改都是可撤销、可关闭、可重排的独立节点，并可通过蒙版限制作用范围。内容守卫在编辑入口拒绝结构性 / 生成式操作，审计日志记录每次操作的类型、参数与作用区域；工程可持久化到 SQLite 并完整恢复历史、蒙版、审计与导出记录；第五阶段提供**不接入 LLM 的 AI 工具调用接口**；第六阶段加入**大胆但仍写实的风格系统**：程序化阳光光晕、天空色调（配合天空蒙版）、植被增强，以及可调力度与个人偏好的风格预设；第七阶段根据用户反馈（“不够柔和、死黑太多、过于油腻”）与摄影 / 色彩感知调研，重做为**感知友好的柔和写实算法**：胶片柔调（抬黑位、托阴影、高光肩部、高光降彩度）+ OKLab 自然饱和度（低彩多提、高彩克制、保护暖色记忆色）+ 8 个重写预设（含新增的“胶片柔调”）；第八阶段回答“能不能根据照片自主使用蒙版”：实现**自动蒙版与局部规划**——无模型启发式（天空 / 植被 / 前景暗部）+ 可插拔模型 / 外部蒙版（`MaskProvider` / `DirectoryMaskProvider`）+ `AutoMaskPlanner` / `AutoEditPlan`，只对检测到的区域做非生成式局部调整，黑白照片保持中性黑白并只托举前景暗部；第九阶段按用户提供的摄影师 / 平台参考（Rui Palha、Dimpy Bhalotia、Saul Leiter、Dario Bonetto、Todd Hido、Lasse Erkola、Alex Webb / Rebecca Norris Webb）建立**参考驱动的子风格与训练约束层**：参考库 + 7 个操作逻辑子风格 ID + 影调 / 清晰度分配 / 冷暖面积 / 色相复杂度等 52 个可解释度量 + 本地参考集校准与候选检查；不下载或转载参考作品，也不训练模型；后续第十至十二阶段已补齐 7 个子风格确定性非生成式配方、双层软 IQR 校准、`TrainingSample 1.1`、归一化 `[0, 1]` 蒙版、1024px 预览代理缓存与本地零构建 Web 调色台（详见下文）。
 
-当前版本：`0.12.0`（**第十二阶段已完成**：矩形 / 线性渐变 / 径向渐变 / 多边形 / 画笔蒙版支持 `normalized: bool = False` 的 `[0, 1]` 相对坐标与 `MaskManager.resize(mask, width, height)` 跨分辨率重采样；新增 `ProxyPreviewSession`（长边 ≤ 1024px 只读预览代理、按节点列表前缀缓存中间 float32 缓冲、`preview_nodes` / `preview_adjustment` 暂态预览不写 `History` / `AuditLog`、`commit` 经 `Editor` 公开 API 正式提交一次、导出始终走全尺寸 `Editor.export(..., bit_depth=8|16)`）；新增本地零构建 Web 调色台 `ai_photography/studio/` 与 `python3 main.py studio [可选图片] [--host 127.0.0.1] [--port 8765] [--dataset-dir build/studio_training] [--store build/studio_projects]`（Python 标准库 `http.server` + 原生 HTML/CSS/JS，无 React/Vite/npm 新依赖；左侧加载本地图片 / 工程并套用 7 子风格 / 9 预设 / 自动蒙版，中间 Before/After 滑块、半透明蒙版叠图与归一化坐标画笔，右侧节点列表 / 实时参数滑块（走代理缓存、松手 commit）/ StyleProfile 摘要与双层软 IQR 校准检查，底部 2–4 候选 A/B 打分排名并导出带 `comparison_group_id` 的 `TrainingSample 1.1`，支持 8-bit JPG/PNG 与 16-bit PNG/TIFF 全尺寸导出并拒绝覆盖原图或写入调色台输出目录之外）；新增 22 个 Stage 12 测试，总测试 **352 个**。**仍不做生成式重绘、不凭空添加太阳实体或替换天空云层、不接入 LLM、不做审美学习 / 模型训练；没有内置语义分割模型；真实参考集校准 JSON 仍需用户在本地参考图目录上生成，训练由使用者在 Jetson 等设备上自行实施。**
+当前版本：`0.12.1`（**自动调色自适应与热点加速**：`AutoMaskPlanner` 先在 16-bit 量化代理上判断照片是否已较好，已较好则降低处理力度并跳过柔光；欠曝 / 死黑照片保持原修复力度。OKLab 色域压缩与胶片柔调改用更快的逐通道边界计算，渲染校验改为一次 min/max。新增 6 个针对性测试，总测试 **358 个**。**第十二阶段已完成**：矩形 / 线性渐变 / 径向渐变 / 多边形 / 画笔蒙版支持 `normalized: bool = False` 的 `[0, 1]` 相对坐标与 `MaskManager.resize(mask, width, height)` 跨分辨率重采样；新增 `ProxyPreviewSession`（长边 ≤ 1024px 只读预览代理、按节点列表前缀缓存中间 float32 缓冲、`preview_nodes` / `preview_adjustment` 暂态预览不写 `History` / `AuditLog`、`commit` 经 `Editor` 公开 API 正式提交一次、导出始终走全尺寸 `Editor.export(..., bit_depth=8|16)`）；新增本地零构建 Web 调色台 `ai_photography/studio/` 与 `python3 main.py studio [可选图片] [--host 127.0.0.1] [--port 8765] [--dataset-dir build/studio_training] [--store build/studio_projects]`（Python 标准库 `http.server` + 原生 HTML/CSS/JS，无 React/Vite/npm 新依赖；左侧加载本地图片 / 工程并套用 7 子风格 / 9 预设 / 自动蒙版，中间 Before/After 滑块、半透明蒙版叠图与归一化坐标画笔，右侧节点列表 / 实时参数滑块（走代理缓存、松手 commit）/ StyleProfile 摘要与双层软 IQR 校准检查，底部 2–4 候选 A/B 打分排名并导出带 `comparison_group_id` 的 `TrainingSample 1.1`，支持 8-bit JPG/PNG 与 16-bit PNG/TIFF 全尺寸导出并拒绝覆盖原图或写入调色台输出目录之外）；新增 22 个 Stage 12 测试，总测试 **352 个**。**仍不做生成式重绘、不凭空添加太阳实体或替换天空云层、不接入 LLM、不做审美学习 / 模型训练；没有内置语义分割模型；真实参考集校准 JSON 仍需用户在本地参考图目录上生成，训练由使用者在 Jetson 等设备上自行实施。**
 
 ---
 
@@ -32,7 +32,7 @@
 | 导出保护 | 已实现 | 禁止覆盖原始图片路径（`SourceOverwriteError`）；允许覆盖自己之前的导出 |
 | 1024px 实时预览代理（第十二阶段） | 已实现 | `ProxyPreviewSession`：只读预览原图长边 ≤ 1024px（不放大）；按节点列表前缀缓存中间 float32 缓冲，修改一个节点只重算受影响后缀；`preview_nodes` / `preview_adjustment` 暂态预览不写历史 / 审计，`commit` 经 `Editor` 公开 API 正式写入一次；导出始终对全尺寸原图执行 `Editor.export(..., bit_depth=8|16)` |
 | 本地零构建 Web 调色台（第十二阶段） | 已实现 | `ai_photography/studio/` + `main.py studio`：Python 标准库 `http.server` + 原生 HTML/CSS/JS（无前端构建 / 新运行时依赖）；默认绑定 `127.0.0.1`，`--host 0.0.0.0` 打印局域网访问提示；Before/After 滑块、蒙版叠图与归一化画笔、节点启停 / 编辑 / 删除 / 撤销重做、实时参数滑块、StyleProfile 摘要、双层软 IQR 校准检查、2–4 候选 A/B 打分排名导出 `TrainingSample 1.1`、8/16-bit 全尺寸导出与路径保护 |
-| 自动蒙版与局部规划（第八阶段） | 已实现 | `HeuristicMaskProvider`（无模型：天空 / 植被 / 前景暗部；黑白只用暗部前景）；`MaskProvider` + `DirectoryMaskProvider`（外部模型 / 手工蒙版）；`AutoMaskPlanner` 自动检测区域、按覆盖率阈值过滤，生成 `AutoEditPlan`（全局柔和基底 + 只对对应区域的局部节点）；`apply_auto_plan` 预检后写入历史 / 审计；黑白保持纯黑白；不替换天空 / 不增删内容 |
+| 自动蒙版与局部规划（第八阶段，0.12.1 自适应） | 已实现 | `HeuristicMaskProvider`（无模型：天空 / 植被 / 前景暗部；黑白只用暗部前景）；`MaskProvider` + `DirectoryMaskProvider`（外部模型 / 手工蒙版）；`AutoMaskPlanner` 先用 16-bit 量化代理判断照片是否已较好，再检测区域并生成 `AutoEditPlan`；已较好照片降低力度并跳过柔光，问题照片保持修复力度；`apply_auto_plan` 预检后写入历史 / 审计；黑白保持纯黑白；不替换天空 / 不增删内容 |
 | 自动主体识别 | 启发式 + 模型接口；**无内置语义分割模型** | `MaskSubject` + `MaskProvider` 协议；`HeuristicMaskProvider` 支持天空 / 植被 / 前景；`DirectoryMaskProvider` 读取外部模型 / 手工蒙版（`sky.png` / `plant.png` / `foreground.png` / `building.png` 等）；建筑 / 人物等语义类别需用户模型；未训练模型 / 权重不在仓库 |
 | 参考驱动的子风格与双层软校准（第九 / 十一阶段） | 已实现（7 配方 + 双层校准） | 9 个参考来源 + 7 个子风格 ID（均已具备确定性非生成式启发式配方 `recipe_available`，联动第十阶段原语与 `AutoMaskPlanner.detect_regions`，支持替换旧 `style:*` 基底防重复堆叠）；抗 8×8 JPEG 块伪影中频清晰度与 52 项度量；`substyle-calibration/1.1`（兼容 `1`）提供场景准入 vs 后期可调双层 `TierSummary`、分位数软区间与连续 `deviation_score`；真实参考集校准 JSON 仍需用户本地运行 `substyle calibrate` 生成 |
 | 内容守卫 | 已实现（策略层） | `ContentGuard` 在 Editor / ProjectManager 入口检查操作：默认允许全部已登记的非生成式调整 / 效果，拒绝未登记、结构性、生成式重绘操作；基于注册表与操作元数据，**不是像素级结构检测** |
@@ -46,7 +46,7 @@
 | 工具发现命令 | 已实现 | `python main.py tools 输入照片`（文本摘要）/ `--format json`（中立 schema）/ `--format openai`（OpenAI-compatible tools JSON）；只读，不调用 LLM |
 | 未来模型训练预留 | Schema `1.1` 已就绪，**不做训练** | 统一 `TrainingSample` Schema `1.1`（向后兼容 `1.0`；含 `substyle_id`、`style_profile`、`comparison_group_id`、`candidate_rank` 及 `MaskAsset` 角色/来源）与 `TrainingDataset.add_comparison_group` 成对导出；`AnalysisProvider`、`MaskProvider`、`AdjustmentRecommender` 三类模型接口；训练脚本由用户在 Jetson 等设备自行实施 |
 | CLI / 示例 | 已实现 | `python main.py edit` / `demo` / `analyze` / `tools` / `looks` / `style` / `auto` / `substyle`（含 `substyle apply`）/ `studio`；各阶段示例脚本；调研与前后对照见 `docs/research/perceptual-soft-looks.md`、`docs/auto-masks.md`、`docs/substyles.md` |
-| 自动化测试 | 已实现 | **352 个** `unittest` 测试（含 23 个第八阶段、15 个第九阶段、12 个第十阶段、11 个第十一阶段、22 个第十二阶段测试）；无 pytest / 网络 / GPU 依赖 |
+| 自动化测试 | 已实现 | **358 个** `unittest` 测试（含 23 个第八阶段、15 个第九阶段、12 个第十阶段、11 个第十一阶段、22 个第十二阶段、6 个自动调色自适应测试）；无 pytest / 网络 / GPU 依赖 |
 | 运行依赖 | 保持精简 | `numpy`、`opencv-python-headless`、`rawpy`（用于相机 RAW 直读）；SQLite 使用 Python 标准库 `sqlite3` |
 
 ### 尚未实现（规划中，**没有**用空函数或假接口冒充）
@@ -501,7 +501,7 @@ python3 main.py studio --host 0.0.0.0 --port 8765   # 显式开放局域网，�
 python -m unittest discover -s ai_photography/tests -t . -v
 ```
 
-本次验证结果：**352 个测试全部通过**（第八阶段 23 个、第九阶段 15 个、第十阶段 12 个、第十一阶段 11 个、第十二阶段 22 个）。测试只依赖标准库 `unittest` 与运行依赖，不需要 pytest、网络或 GPU。
+本次验证结果：**358 个测试全部通过**（第八阶段 23 个、第九阶段 15 个、第十阶段 12 个、第十一阶段 11 个、第十二阶段 22 个、自动调色自适应 6 个）。测试只依赖标准库 `unittest` 与运行依赖，不需要 pytest、网络或 GPU。
 
 ---
 
@@ -1089,7 +1089,7 @@ print("\n".join(check.describe_lines()))
 ```text
 .
 ├── ai_photography/
-│   ├── __init__.py              # 公开 API 导出（版本 0.12.0）
+│   ├── __init__.py              # 公开 API 导出（版本 0.12.1）
 │   ├── core/
 │   │   ├── colorspace.py        # sRGB ↔ 线性光传递函数（含扩展高光）
 │   │   ├── oklab.py             # OKLab / OKLCh 感知颜色空间、sRGB 往返、线性 RGB 柔和色域压缩
@@ -1164,7 +1164,7 @@ print("\n".join(check.describe_lines()))
 │   │   ├── state.py             # StudioState：图片 / 工程、风格切换、蒙版、校准检查、候选 A/B、导出保护
 │   │   ├── server.py            # StudioServer / create_server / run_studio / HTTP API 路由
 │   │   └── static/              # index.html / style.css / app.js（零构建原生前端）
-│   └── tests/                   # 352 个 unittest 测试（含各阶段与 test_stage12_*.py）
+│   └── tests/                   # 358 个 unittest 测试（含各阶段与 test_algorithm_optimize.py）
 ├── examples/
 │   ├── basic_adjustments.py     # 第一阶段示例
 │   ├── local_adjustments.py     # 第二阶段蒙版示例
@@ -1678,7 +1678,7 @@ SQLite 表：
 
 ## 8. 测试覆盖
 
-当前测试位于 `ai_photography/tests/`，共 **352 个**：
+当前测试位于 `ai_photography/tests/`，共 **358 个**：
 
 - `test_colorspace.py`：sRGB 传递函数、扩展高光、往返精度；
 - `test_image_io.py`：`ImageData` 不可变性、8/16 位读取、PNG 往返、格式转换、灰度、透明通道、异常路径、禁止覆盖原图；

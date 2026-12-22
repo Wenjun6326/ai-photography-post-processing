@@ -110,9 +110,11 @@ class Pipeline:
                     f"调整节点 {node.id} 返回了错误的数组形状："
                     f"期望 {expected_shape!r}，实际 {result.shape!r}。"
                 )
-            if not np.isfinite(result).all():
+            finite_min = float(np.min(result))
+            finite_max = float(np.max(result))
+            if not (np.isfinite(finite_min) and np.isfinite(finite_max)):
                 raise PipelineError(f"调整节点 {node.id} 的输出包含 NaN 或无穷大值。")
-            if float(result.min()) < 0.0:
+            if finite_min < 0.0:
                 raise PipelineError(f"调整节点 {node.id} 的输出包含负值。")
 
             if node.mask is None:

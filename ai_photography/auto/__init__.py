@@ -11,6 +11,7 @@
 不生成物体、不重绘。详见 ``docs/auto-masks.md``。
 """
 
+from .adapt import AutoToneStats, analyze_auto_tone
 from .planner import (
     AutoEditPlan,
     AutoMaskPlanner,
@@ -25,6 +26,8 @@ __all__ = [
     "AutoMaskPlanner",
     "AutoMaskRegion",
     "AutoPlanStep",
+    "AutoToneStats",
+    "analyze_auto_tone",
     "apply_auto_plan",
     "auto_plan",
 ]

@@ -20,6 +20,7 @@
 
 from __future__ import annotations
 
+import cv2
 import numpy as np
 
 from .colorspace import linear_to_srgb, srgb_to_linear
@@ -50,6 +51,22 @@ _LMS_TO_LAB = np.array(
 _LAB_TO_LMS = np.linalg.inv(_LMS_TO_LAB).astype(np.float32)
 
 
+def _channel_bounds(flat: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    red = flat[:, 0]
+    green = flat[:, 1]
+    blue = flat[:, 2]
+    return np.maximum(np.maximum(red, green), blue), np.minimum(np.minimum(red, green), blue)
+
+
+def _apply_color_matrix(values: np.ndarray, matrix: np.ndarray) -> np.ndarray:
+    array = np.asarray(values, dtype=np.float32)
+    if array.ndim >= 2 and array.shape[-1] == 3 and array.ndim != 2:
+        return cv2.transform(array, matrix)
+    flat = array.reshape(-1, 3)
+    transformed = cv2.transform(flat.reshape(-1, 1, 3), matrix)
+    return transformed.reshape(array.shape)
+
+
 def rgb_to_oklab(rgb: np.ndarray) -> np.ndarray:
     """把 sRGB 编码的 RGB 数组转换为 OKLab。
 
@@ -61,13 +78,10 @@ def rgb_to_oklab(rgb: np.ndarray) -> np.ndarray:
     """
     values = np.asarray(rgb, dtype=np.float32)
     shape = values.shape
-    # 摊平为 (N, 3) 后做矩阵乘法；比 (H, W, 3) @ (3, 3) 的堆叠矩阵乘法快很多。
-    flat = values.reshape(-1, 3)
-    linear = srgb_to_linear(flat)
-    lms = linear @ _LINEAR_RGB_TO_LMS.T
-    # 负值不会出现在合法输入中；cbrt 保留符号以保持数值稳健。
-    lab = np.cbrt(lms) @ _LMS_TO_LAB.T
-    return lab.reshape(shape[:-1] + (3,)).astype(np.float32, copy=False)
+    linear = srgb_to_linear(values)
+    lms = _apply_color_matrix(linear, _LINEAR_RGB_TO_LMS)
+    lab = _apply_color_matrix(np.cbrt(lms), _LMS_TO_LAB)
+    return np.ascontiguousarray(lab.reshape(shape), dtype=np.float32)
 
 
 def oklab_to_linear_rgb(lab: np.ndarray) -> np.ndarray:
@@ -81,9 +95,9 @@ def oklab_to_linear_rgb(lab: np.ndarray) -> np.ndarray:
     """
     values = np.asarray(lab, dtype=np.float32)
     shape = values.shape
-    lms_root = values.reshape(-1, 3) @ _LAB_TO_LMS.T
-    linear = (lms_root**3) @ _LMS_TO_LINEAR_RGB.T
-    return linear.reshape(shape[:-1] + (3,)).astype(np.float32, copy=False)
+    lms_root = _apply_color_matrix(values, _LAB_TO_LMS)
+    linear = _apply_color_matrix(lms_root * lms_root * lms_root, _LMS_TO_LINEAR_RGB)
+    return np.ascontiguousarray(linear.reshape(shape), dtype=np.float32)
 
 
 def compress_linear_rgb_to_srgb_gamut(linear_rgb: np.ndarray) -> np.ndarray:
@@ -102,8 +116,7 @@ def compress_linear_rgb_to_srgb_gamut(linear_rgb: np.ndarray) -> np.ndarray:
     shape = values.shape
     flat = values.reshape(-1, 3)
     luminance = flat @ _LUMA_WEIGHTS
-    maximum = flat.max(axis=-1)
-    minimum = flat.min(axis=-1)
+    maximum, minimum = _channel_bounds(flat)
 
     # 分别计算把最高通道压到 <=1、把最低通道抬到 >=0 所需的彩度缩放系数；
     # 取较小值即可同时满足上下界（亮度保持不变）。
@@ -141,7 +154,7 @@ def oklab_to_rgb(lab: np.ndarray, *, clip_max: bool = True) -> np.ndarray:
     shape = linear.shape
     flat = linear.reshape(-1, 3)
     luminance = np.maximum(flat @ _LUMA_WEIGHTS, 0.0)
-    minimum = flat.min(axis=-1)
+    _, minimum = _channel_bounds(flat)
     low_scale = np.where(
         (minimum < 0.0) & (minimum < luminance),
         luminance / np.maximum(luminance - minimum, 1e-6),

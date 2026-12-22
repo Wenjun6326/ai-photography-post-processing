@@ -105,6 +105,8 @@
 | 彩色 | 复用 `natural` 预设：`filmic_tone` → `vibrance` → `soft_glow` | `natural` 按自然预设 × strength（见 `looks/presets.py`） |
 | 黑白 | `saturation(-1)` → `filmic_tone` → `soft_glow` | 中和色偏；`filmic` strength `0.85×`、black_lift 0.020、shadow_lift 0.16、rolloff 0.44、contrast 0.08、highlight_desaturation 0；glow `0.03×` |
 
+规划前会在长边 ≤ 256 的 **16-bit 量化代理**上读取 P05 / P50 / P95、死黑比例、高光裁切和平均 OKLab 彩度。若照片已满足：P05 ≥ 0.08、P95 ≤ 0.90、死黑 < 0.5%、裁切 < 0.2%、平均亮度 0.32–0.58、彩度 0.045–0.14、对比 0.28–0.62，则判定为已较好，降低基底 / 局部力度并跳过柔光，避免把好照片修灰、修雾。欠曝、死黑、高光裁切或寡淡的照片保持原来的修复力度。分析结果写入 `AutoEditPlan.adapt` 与 `to_dict()["adapt"]`。
+
 ### 3.2 局部蒙版节点（仅对通过覆盖率阈值的区域）
 
 | 区域 | 节点 | 默认强度（× strength） | 作用 |
