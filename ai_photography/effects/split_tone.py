@@ -14,6 +14,14 @@
      色块受到保护，不会被异色染色搞脏；
   2. **深黑底与超白顶点脱色门限（Toe/Shoulder Roll-off）**：极暗纯黑（``Y -> 0``）
      和极亮纯白自动衰减染色彩度，防止纯黑死底泛蓝雾、纯白高光泛黄。
+
+性能说明（Stage 12 热点优化，算法与输出保持不变）：
+
+* 输入全在 ``[0, 1]`` 时不再复制 ``excess`` / ``base`` 两份临时数组，也不在末尾做
+  多余的 ``np.maximum(..., 0)``（OKLab 往返输出已保证非负）；
+* 色度偏移直接写回 ``rgb_to_oklab`` 返回的新数组，省去 ``np.stack`` 拷贝；
+* 权重计算的平滑阶跃用原地运算复用缓冲区（与 ``smoothstep01`` 逐位一致）；
+* 色域压缩交由 ``oklab_to_rgb`` 的快速路径（全在色域内时跳过）。
 """
 
 from __future__ import annotations
@@ -28,7 +36,7 @@ from ..adjustments.base import (
     validate_parameter,
 )
 from ..core.oklab import oklab_to_rgb, rgb_to_oklab
-from .base import VisualEffect, smoothstep01
+from .base import VisualEffect
 
 _LUMA_WEIGHTS = np.array([0.2126, 0.7152, 0.0722], dtype=np.float32)
 
@@ -36,6 +44,16 @@ _LUMA_WEIGHTS = np.array([0.2126, 0.7152, 0.0722], dtype=np.float32)
 _MAX_TINT_CHROMA = 0.075
 # 彩度保护参考阈值：OKLab C >= 0.14 已属于明显饱和色块
 _CHROMA_PROTECT_REF = 0.14
+
+
+def _smoothstep01_inplace(values: np.ndarray) -> np.ndarray:
+    """裁剪到 [0,1] 后做三次平滑阶跃；原地复用数组，结果与 ``smoothstep01`` 逐位一致。"""
+    t = np.clip(values, np.float32(0.0), np.float32(1.0))
+    squared = np.multiply(t, t)
+    t *= np.float32(-2.0)
+    t += np.float32(3.0)
+    np.multiply(t, squared, out=t)
+    return t
 
 
 @register_adjustment
@@ -89,13 +107,16 @@ class SplitToneEffect(VisualEffect):
             return array.copy()
 
         shape = array.shape
-        excess = np.maximum(array - np.float32(1.0), np.float32(0.0))
-        base = np.minimum(array, np.float32(1.0))
+        # 只有存在 >1.0 的高光余量时才需要拆分 excess/base；常规 [0,1] 输入直接用原数组。
+        if float(array.max()) <= 1.0:
+            flat_base = array.reshape(-1, 3)
+            excess = None
+        else:
+            excess = np.maximum(array - np.float32(1.0), np.float32(0.0)).reshape(-1, 3)
+            flat_base = np.minimum(array, np.float32(1.0)).reshape(-1, 3)
 
-        flat_base = base.reshape(-1, 3)
         luma = np.clip(flat_base @ _LUMA_WEIGHTS, np.float32(0.0), np.float32(1.0))
         lab = rgb_to_oklab(flat_base)
-        lightness = lab[:, 0]
         a_chan = lab[:, 1]
         b_chan = lab[:, 2]
         chroma = np.hypot(a_chan, b_chan)
@@ -107,49 +128,64 @@ class SplitToneEffect(VisualEffect):
         highlight_start = np.clip(pivot - np.float32(0.15), np.float32(0.05), np.float32(0.90))
 
         # 阴影权重：在暗部高，向 shadow_end 平滑衰减为 0；同时在极黑（Y < 0.015）处轻收，避免纯黑死底泛色雾
-        shadow_zone = np.float32(1.0) - smoothstep01(
-            np.clip(luma / np.maximum(shadow_end, np.float32(1e-4)), 0.0, 1.0)
+        shadow_zone = _smoothstep01_inplace(
+            luma / np.maximum(shadow_end, np.float32(1e-4))
         )
-        toe_guard = np.float32(0.25) + np.float32(0.75) * smoothstep01(
-            np.clip(luma / np.float32(0.04), 0.0, 1.0)
-        )
-        shadow_weight = shadow_zone * toe_guard * np.float32(self.shadow_strength)
+        shadow_zone *= np.float32(-1.0)
+        shadow_zone += np.float32(1.0)
+        toe_guard = _smoothstep01_inplace(luma / np.float32(0.04))
+        toe_guard *= np.float32(0.75)
+        toe_guard += np.float32(0.25)
+        shadow_weight = shadow_zone * toe_guard
+        shadow_weight *= np.float32(self.shadow_strength)
 
         # 高光权重：从 highlight_start 平滑升至 1；在接近纯白 1.0 处柔和收敛，保留高光洁净感
-        highlight_zone = smoothstep01(
-            np.clip(
-                (luma - highlight_start) / np.maximum(np.float32(1.0) - highlight_start, np.float32(1e-4)),
-                0.0,
-                1.0,
-            )
+        highlight_span = np.maximum(
+            np.float32(1.0) - highlight_start, np.float32(1e-4)
         )
-        shoulder_guard = np.float32(1.0) - np.float32(0.45) * smoothstep01(
-            np.clip((luma - np.float32(0.92)) / np.float32(0.08), 0.0, 1.0)
+        highlight_zone = _smoothstep01_inplace(
+            (luma - highlight_start) / highlight_span
         )
-        highlight_weight = highlight_zone * shoulder_guard * np.float32(self.highlight_strength)
+        shoulder_guard = _smoothstep01_inplace(
+            (luma - np.float32(0.92)) / np.float32(0.08)
+        )
+        shoulder_guard *= np.float32(0.45)
+        shoulder_guard *= np.float32(-1.0)
+        shoulder_guard += np.float32(1.0)
+        highlight_weight = highlight_zone * shoulder_guard
+        highlight_weight *= np.float32(self.highlight_strength)
 
         # 高彩度保护：原有彩度越高，越少叠加异色偏移
-        chroma_ratio = smoothstep01(
-            np.clip(chroma / np.float32(_CHROMA_PROTECT_REF), 0.0, 1.0)
+        chroma_ratio = _smoothstep01_inplace(
+            chroma / np.float32(_CHROMA_PROTECT_REF)
         )
-        protection_gate = np.float32(1.0) - np.float32(self.chroma_protection * 0.88) * chroma_ratio
+        protection_gate = chroma_ratio * np.float32(self.chroma_protection * 0.88)
+        protection_gate *= np.float32(-1.0)
+        protection_gate += np.float32(1.0)
 
         sh_rad = np.float32(np.radians(self.shadow_hue_deg))
         hi_rad = np.float32(np.radians(self.highlight_hue_deg))
         max_c = np.float32(_MAX_TINT_CHROMA)
 
-        delta_a = (
-            shadow_weight * np.cos(sh_rad) + highlight_weight * np.cos(hi_rad)
-        ) * max_c * protection_gate
-        delta_b = (
-            shadow_weight * np.sin(sh_rad) + highlight_weight * np.sin(hi_rad)
-        ) * max_c * protection_gate
-
-        new_lab = np.stack([lightness, a_chan + delta_a, b_chan + delta_b], axis=-1)
-        adjusted = oklab_to_rgb(new_lab).reshape(shape)
-        return np.maximum(adjusted + excess, np.float32(0.0)).astype(
-            np.float32, copy=False
+        delta_a = shadow_weight * np.float32(np.cos(sh_rad)) + highlight_weight * np.float32(
+            np.cos(hi_rad)
         )
+        delta_a *= max_c
+        delta_a *= protection_gate
+        delta_b = shadow_weight * np.float32(np.sin(sh_rad)) + highlight_weight * np.float32(
+            np.sin(hi_rad)
+        )
+        delta_b *= max_c
+        delta_b *= protection_gate
+
+        # 直接写回 rgb_to_oklab 返回的新数组（L 不变，a/b 叠加冷暖偏移），省去 stack 拷贝。
+        lab[:, 1] = a_chan + delta_a
+        lab[:, 2] = b_chan + delta_b
+        adjusted = oklab_to_rgb(lab).reshape(shape)
+        if excess is None:
+            return adjusted
+        # adjusted ∈ [0,1]、excess ≥ 0，结果已非负，无需再裁剪下界。
+        return (adjusted + excess.reshape(shape)).astype(np.float32, copy=False)
 
 
 __all__ = ["SplitToneEffect"]

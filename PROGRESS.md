@@ -4,7 +4,7 @@
 > [`HANDOFF.md`](HANDOFF.md)、[`NEXT_STEPS.md`](NEXT_STEPS.md)、[`CLAUDE.md`](CLAUDE.md)、[`README.md`](README.md)。
 >
 > 最近更新：2026-12-20（Asia/Shanghai，第十二阶段完成并同步全套交接文档）。
-> 当前版本：`0.12.0`；测试：**352 个全部通过**；当前阶段：**第十二阶段（归一化 `[0, 1]` 蒙版 + 1024px 实时预览代理 + 本地零构建 Web 调色台）已完成**（工作区在 `feat/stage-12-web-studio-and-proxy`，按本次任务要求未提交）。
+> 当前版本：`0.12.1`；测试：**367 个全部通过**；当前阶段：**第十二阶段已完成，并在 `grokbot-main` 上补了自动调色、快速预览与惰性导入**（未合入 `main`）。
 > 下一步执行计划见 [`NEXT_STEPS.md`](NEXT_STEPS.md)；交接优先读 [`HANDOFF.md`](HANDOFF.md)。
 
 ## 1. 一句话状态
@@ -129,7 +129,7 @@
 
 ## 9. 给接手者的最短路径
 
-1. 跑全套测试（期望 **352 个全过**）；确认当前分支与工作区状态；
+1. 跑全套测试（期望 **361 个全过**）；确认当前分支与工作区状态；
 2. 读 [`NEXT_STEPS.md`](NEXT_STEPS.md)、[`HANDOFF.md`](HANDOFF.md) 与 [`.cursor/skills/ai-photo-post-processing/SKILL.md`](.cursor/skills/ai-photo-post-processing/SKILL.md)；
 3. 本地试用 `python3 main.py studio`（默认 `127.0.0.1:8765`），并推进 **WP0** 本地参考集校准（真实校准 JSON 仍需用户生成，不伪造数据）；
 4. 严守 `CLAUDE.md` 原则（非生成式、原图只读、禁止 99% 代码注释、不提交 `build/` 或私图）；若用户要求提交本阶段，再按流程 commit / push。

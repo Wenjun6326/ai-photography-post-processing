@@ -17,7 +17,7 @@ git log --oneline --decorate -8
 /workspace/writecould/.venv/bin/python -m unittest discover -s ai_photography/tests -t . -v
 ```
 
-- 当前预期：测试 **352 个全过**，版本 `0.12.0`，工作区包含本阶段未提交改动。
+- 当前预期：测试 **367 个全过**，版本 `0.12.1`，分支 `grokbot-main`。
 - 已完成底座与闭环：
   - **第十阶段**：高光 `>1.0` 余量保留、16-bit PNG/TIFF 无损导出、Display P3 / Adobe RGB ICC 自动转 sRGB、`rawpy` 相机 RAW 直读、`BlackAndWhiteMixAdjustment`、`ClarityEffect`（仅正向）、`SplitToneEffect`（OKLab 高彩保护）、第 9 预设 `mono`、`AutoMaskPlanner(monochrome=True)`。
   - **第十一阶段**：抗 8×8 JPEG 块伪影中频清晰度、`substyle-calibration/1.1`（向后兼容 `1`）场景准入 vs 后期可调双层软 IQR 校准与连续 `deviation_score`、`AutoMaskPlanner.detect_regions` + `MaskSubject.DEFINED_REGION`、全部 7 个确定性非生成式子风格配方（`recipe_available`，切换风格时按 `AdjustmentNode.group` 替换旧 `style:*` 基底防重复堆叠）、`TrainingSample 1.1` 成对偏好导出、`AgentToolbox` 补齐 5 个 Stage 8–11 工具（23 基础 + 7 工程/训练 = 30 个）以及 `main.py substyle apply`。
@@ -84,7 +84,7 @@ git log --oneline --decorate -8
 | `ai_photography/training/` & `storage/` | `TrainingSample` Schema **`1.1`**（向后兼容 `1.0`；含 `substyle_id`、`style_profile`、`comparison_group_id`、`candidate_rank` 及 `MaskAsset.subject_role`/`source_type`）；`TrainingDataset.add_comparison_group` 与 `ProjectManager.export_comparison_group`；SQLite 持久化 `AdjustmentNode.group` |
 | `ai_photography/agent/` | `AgentToolbox` 共 **30 个工具**（23 基础 + 6 工程 + 1 训练记录，覆盖 19 种操作与 9 预设，含 `preview_auto_plan`、`apply_auto_plan`、`analyze_style_profile`、`check_substyle`、`apply_substyle`；不接 LLM） |
 | `main.py` & `examples/` | CLI `edit` / `demo` / `analyze` / `tools` / `looks` / `style` / `auto` / `substyle`（`list` / `profile` / `calibrate` / `check` / `apply`）/ **`studio [可选图片] [--host 127.0.0.1] [--port 8765] [--dataset-dir build/studio_training] [--store build/studio_projects]`** 与各阶段示例 |
-| `ai_photography/tests/` | **352 个** `unittest` 测试全过（含 Stage 10 12 个、Stage 11 11 个、Stage 12 22 个）；运行依赖仍仅 `numpy`、`opencv-python-headless`、`rawpy`（Web 调色台仅用标准库 `http.server`） |
+| `ai_photography/tests/` | **361 个** `unittest` 测试全过（含 Stage 10 12 个、Stage 11 11 个、Stage 12 22 个、快速预览 4 个、惰性导入 5 个）；运行依赖仍仅 `numpy`、`opencv-python-headless`、`rawpy`（Web 调色台仅用标准库 `http.server`） |
 
 ## 4. 关键架构约束（接手切勿破坏）
 
@@ -105,7 +105,7 @@ git log --oneline --decorate -8
 
 ## 6. 给接手者的最短路径
 
-1. 运行 `git status --short --branch` 与 `/workspace/writecould/.venv/bin/python -m unittest discover -s ai_photography/tests -t . -v`（确认 **352 个测试全过**，版本 `0.12.0`）。
+1. 运行 `git status --short --branch` 与 `python -m unittest discover -s ai_photography/tests -t . -v`（确认 **361 个测试全过**，版本 `0.12.0`）。
 2. 阅读 [`NEXT_STEPS.md`](NEXT_STEPS.md)、[`CLAUDE.md`](CLAUDE.md) 与 [`.cursor/skills/ai-photo-post-processing/SKILL.md`](.cursor/skills/ai-photo-post-processing/SKILL.md)。
 3. 本地试用 Web 调色台：
    ```bash

@@ -5,16 +5,16 @@
 > [`docs/substyles.md`](docs/substyles.md) 同步维护；冲突时以用户最新指示为准。
 >
 > 最近更新：2026-12-20（Asia/Shanghai）。
-> 当前基线：**第十二阶段已完成**（版本 `0.12.0`，测试 **352 个全部通过**；工作区在 `feat/stage-12-web-studio-and-proxy`，按本次任务要求未 commit / push / merge）：包含第十阶段色彩/RAW/16-bit 底座与三大非生成式原语（`bw_mix` / 正向 `clarity` / OKLab `split_tone` / `mono` 预设），第十一阶段抗 8×8 JPEG 块伪影清晰度、双层软 IQR 校准（`substyle-calibration/1.1` + `deviation_score`）、7 个子风格主导非生成式配方（`recipe_available`，替换基底防重复堆叠）、`TrainingSample 1.1` 成对偏好导出、`AgentToolbox` 30 个工具与 `main.py substyle apply`，以及第十二阶段归一化 `[0, 1]` 蒙版 / `MaskManager.resize`、`ProxyPreviewSession` 1024px 实时预览代理（前缀节点缓存 + 滑块暂态预览 / 一次 `commit` + 全尺寸导出）、本地零构建 Web 调色台 `main.py studio`（Before/After、蒙版叠图 / 归一化画笔、节点管理、实时参数滑块、StyleProfile 与双层软 IQR 检查、A/B 2–4 候选评分排名导出 `TrainingSample 1.1`、8/16-bit 全尺寸导出与原图 / 任意路径保护）。
+> 当前基线：**第十二阶段已完成**（版本 `0.12.0`，测试 **361 个全部通过**；工作区在 `grokbot-main`，未合入 `main`）：包含第十阶段色彩/RAW/16-bit 底座与三大非生成式原语（`bw_mix` / 正向 `clarity` / OKLab `split_tone` / `mono` 预设），第十一阶段抗 8×8 JPEG 块伪影清晰度、双层软 IQR 校准（`substyle-calibration/1.1` + `deviation_score`）、7 个子风格主导非生成式配方（`recipe_available`，替换基底防重复堆叠）、`TrainingSample 1.1` 成对偏好导出、`AgentToolbox` 30 个工具与 `main.py substyle apply`，以及第十二阶段归一化 `[0, 1]` 蒙版 / `MaskManager.resize`、`ProxyPreviewSession` 1024px 实时预览代理（前缀节点缓存 + 滑块暂态预览 / 一次 `commit` + 全尺寸导出）、本地零构建 Web 调色台 `main.py studio`（Before/After、蒙版叠图 / 归一化画笔、节点管理、实时参数滑块、StyleProfile 与双层软 IQR 检查、A/B 2–4 候选评分排名导出 `TrainingSample 1.1`、8/16-bit 全尺寸导出与原图 / 任意路径保护）。
 > 当前待做核心：代码阶段 Stage 10–12 已全部完成；下一步由用户推进 **WP0 本地参考集与真实校准**（产出真实校准 JSON，不伪造数据），长期推进 **WP4 Jetson 训练接入与更多场景 / 性能评估**。
 
 ## 0. 一句话计划
 
-**Stage 10、Stage 11 与 Stage 12 已全部完成（当前版本 `0.12.0`，352 个测试通过）。代码侧下一步优先：本地调色台已可用，等待用户并行推进 WP0 本地参考图集校准（产出真实校准 JSON 并微调 7 个启发式配方）与 WP4 Jetson 训练 / 模型接入、多场景真实照片评估与性能基准。**
+**Stage 10、Stage 11 与 Stage 12 已全部完成（当前版本 `0.12.0`，361 个测试通过）。代码侧下一步优先：本地调色台已可用，等待用户并行推进 WP0 本地参考图集校准（产出真实校准 JSON 并微调 7 个启发式配方）与 WP4 Jetson 训练 / 模型接入、多场景真实照片评估与性能基准。**
 
 ## 1. 当前基线 / 不可破坏的红线
 
-- 版本 `0.12.0`；测试 **352 个全过**；基于 `origin/main` `dcad365`（Stage 11 `0.11.0`），当前工作区在 `feat/stage-12-web-studio-and-proxy`（按本次任务要求未 commit / push / merge）；运行依赖仍仅 `numpy`、`opencv-python-headless`、`rawpy`（Web 调色台只用 Python 标准库 `http.server`）。
+- 版本 `0.12.1`；测试 **367 个全过**；当前工作区在 `grokbot-main`（未合入 `main`）；运行依赖仍仅 `numpy`、`opencv-python-headless`、`rawpy`（Web 调色台只用 Python 标准库 `http.server`）。
 - **摄影后期六大底线**：非生成式、非破坏性、原图只读、不覆盖原图、不增删物体、不改结构纹理；所有编辑必须经 `Editor` + `ContentGuard` + 只追加 `AuditLog`；`ClarityEffect` 严格仅正向（不做假景深模糊）；切换风格时按 `AdjustmentNode.group` 替换旧 `style:*` 基底，不重复堆叠多个 `FilmicToneEffect`。
 - **工程新红线（2026-12-19 用户确认）**：
   - **禁止 99% 代码注释**（见 `CLAUDE.md`）：靠清晰代码、严格类型注解、Lint 规则和测试堵死问题，不写叙述性行内注释，不用 `# noqa` / `# pragma: no cover` 糊弄；

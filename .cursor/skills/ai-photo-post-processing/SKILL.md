@@ -1,134 +1,100 @@
 ---
 name: ai-photo-post-processing
-description: 真实照片后期工程实战技能（ai-photography-post-processing）。用大白话指导调色、解决画面硬伤（死黑、油腻、白边光晕、暗部色带、偏色）、用好 RAW/16位导出/黑白滤镜/清晰度/冷暖分离、7 大子风格一键配方与双层校准、TrainingSample 1.1 成对训练数据准备，以及使用 Stage 12 本地零构建 Web 调色台（Before/After、蒙版画笔、实时预览代理、A/B 打分导出）。不管黑猫白猫，把照片修得真实好看、测试跑通就是好猫。
+description: 真实照片后期工程实战手册（ai-photography-post-processing）。用大白话指导调色、修画面硬伤（死黑、油腻、白边光晕、暗部色带、偏色）、RAW/16 位导出、黑白滤镜、清晰度、冷暖分离、7 个子风格配方与双层软校准、TrainingSample 1.1 成对训练数据，以及 Stage 12 本地零构建 Web 调色台（路径加载、快速预览、A/B 打分导出）的使用与排障。不管黑猫白猫，把照片修得真实好看、测试跑通就是好猫。
 ---
 
-# 真实照片后期实战手册（ai-photo-post-processing）
+# 真实照片后期实战手册
 
-> 一句话原则：**不管黑猫白猫，抓到老鼠就是好猫**。少摆术语，多看成片好不好看、逻辑稳不稳、测试过不过。
+> 一句话：**真实照片，真实后期**。不重画、不造假；每一步能反悔、能解释；修得好看、测试过、跑得动。
+> 完整文档：`README.md`、`docs/studio.md`、`docs/performance.md`、`docs/substyles.md`、`docs/auto-masks.md`。
 
----
+## 1. 这是什么 / 不是什么
 
-## 1. 什么时候用这个技能
+- **是**：面向真实照片的**非生成式、非破坏性**摄影后期系统——调色、蒙版局部、自动蒙版、9 个风格预设、7 个子风格配方、清晰度与冷暖分离、双层软 IQR 校准体检、本地 Web 调色台（Studio）、训练数据导出、Agent 工具接口。
+- **不是**：AI 图片生成器；不做生成式重绘、不换天、不造太阳实体、不增删物体、不造假景深；不接 LLM、不含训练循环或模型权重、不内置语义分割模型；不是审美评分器。
+- **当前版本**：`0.12.0`。19 种操作/效果（9 调整 + 10 效果）、9 预设、7 个子风格（全部 `recipe_available`）、52 项度量、30 个 Agent 工具、352+ 测试（以最终冻结为准）；依赖只有 `numpy`、`opencv-python-headless`、`rawpy`，普通 CPU 能跑。
 
-在 `ai-photography-post-processing` 仓库里干下面任何一件事时，先看这份手册：
-
-- 给照片调色、套用 7 个子风格或 9 个预设，或者修成片不好看的毛病（黑成一团没细节、颜色发油发腻、高反差边缘起白边、暗部天空出现一条条色带、广色域图偏色、切风格越叠越灰）。
-- 用 / 改 **Stage 12 本地零构建 Web 调色台**（`main.py studio`）、1024px 实时预览代理缓存与归一化 `[0, 1]` 蒙版。
-- 整理导出给 Jetson 训练用的 `TrainingSample 1.1` 数据（参数推荐、多方案 A/B 比好坏、过滤高质量分割蒙版）。
-
-当前仓库基线：版本 **`0.12.0`**（Stage 12 已完成；工作区在 `feat/stage-12-web-studio-and-proxy`，按任务要求未提交），共 **19 种调整/效果、9 个预设、7 个可直接套用的子风格配方、30 个 Agent 工具（23 基础 + 7 工程/训练）、352 个测试全过**。依赖只有 `numpy`、`opencv-python-headless`、`rawpy`；Web 调色台只用 Python 标准库 `http.server` + 原生 HTML/CSS/JS，没有 React/Vite/npm 或新第三方依赖，普通 CPU 就能跑。
-
----
-
-## 2. 不能碰的红线
-
-这些是底线，什么时候都不能破：
-
-1. **真实照片不造假**：不做 AI 重画，不凭空换天空、加太阳、增删东西，也不把真实纹理抹成假虚化（清晰度严格仅正向）。
-2. **原图绝对只读**：永远别把成品盖回原图路径，代码里自带保护（覆盖原图会直接报错拦住）；Web 调色台服务端也只允许写到调色台导出目录，拒绝覆盖原图、路径穿越和目录外任意写盘。
-3. **每一步都能反悔**：所有改动都必须走 `Editor` 挂成独立节点，能撤销、重做、开关、改参数、留操作记录，并且经过内容守卫检查——不能绕过入口偷偷改像素；预览拖动是暂态的，不写历史 / 审计，松手 `commit` 才正式记一次。
-4. **禁止 99% 的代码注释**：注释容易给 AI 提供“糊弄过关”的借口。别写叙述性行内注释，也别拿 `# noqa` / `# pragma: no cover` 遮掩根因——用清晰代码、严格类型系统、Lint 规则和真实测试直接把错路堵死。
-5. **没做就老实说没做**：不写空壳函数，不拿未校准的启发式配方冒充“已通过真实参考集校准”，也不把跑不通测试的代码合进 `main`；Web 调色台只读取用户本地校准 JSON，不伪造校准结果。
-6. **不提交私货和垃圾**：用户原图、本地参考图、`build/` 输出（含 `build/studio_training` / `build/studio_projects` / `build/studio_exports` / `build/calibrations`）、临时脚本、缓存文件永远不进 Git。
-
----
-
-## 3. 已打好的实战工具箱（Stage 10–12，直接拿来用）
-
-### 3.1 读图不偏色、暗部不起条纹、高光能救回来
-
-- **直读相机 RAW**：`load_image` 支持 `.dng` / `.arw` / `.cr2` / `.cr3` / `.nef` / `.raf` / `.orf` / `.rw2`（通过 `rawpy` 按 16 位精度解出），不用先转 JPG 丢信息。
-- **自动修广色域偏色**：Display P3、Adobe RGB 照片读进来会自动转成标准 sRGB，不再发灰或偏色。
-- **16 位无损导出**：存成 PNG/TIFF 时加 `--bit-depth 16`（代码里 `bit_depth=16`），夜景天空和大面积黑灰渐变不再起断层色带。
-- **留住高光余量**：中间节点（含 `filmic_tone`）保留 `>1.0` 超白高光余量，后面局部压暗建筑或亮部高光（`highlights < 0`）真能把细节救回来，到最终渲染再封顶。
-
-### 3.2 真黑白、干净清晰度、不染脏的冷暖分离
-
-- **黑白通道混合器（`bw_mix`）+ 第 9 预设 `mono`**：模拟黑白胶片装有色滤镜（`neutral` / `red_filter` / `orange_filter` / `yellow_filter` / `green_filter`），红/橙滤镜压蓝天、提亮受光面，中性灰保持不变；`auto --monochrome` 可直接把彩照转成局部黑白方案。
-- **清晰度（`clarity`，严格仅正向 `0..1`）**：拒绝负数（杜绝假景深）；保边双边滤波 + 软膝防白边光晕 + 暗部抑噪保护（`shadow_protection`），不把夜景暗部噪点放大成脏斑。
-- **冷暖分离（`split_tone`，OKLab 高彩保护）**：暗部加冷青/蓝、亮部加暖琥珀/橙，靠 `chroma_protection` 自动避开阴影里原本鲜艳的红黄绿色块，不把好颜色染成泥。
-
-### 3.3 子风格当老板 + 换风格不叠灰（Stage 11 能力）
-
-- **7 个子风格全部可直接套用（`recipe_available`）**：`mono_quiet`、`mono_light_street`、`color_reflective_layers`、`clarity_asymmetry`、`night_cold_warm`、`night_cyan_orange`、`complex_color_layers`。选好子风格后，由它按需向 `AutoMaskPlanner.detect_regions` 要蒙版（前景/天空/植被/建筑/`defined_region`），组装对应的非生成式节点。`clarity_asymmetry` 没给 `defined_region` 蒙版时会老实跳过局部清晰度，绝不对整图乱锐化。
-- **切换风格自动替换旧基底（`replace_existing_style=True`）**：通过 `AdjustmentNode.group`（`style:*`）标记风格节点。不管是 `apply_substyle`、`apply_look` 还是 `apply_auto_plan`，切新风格时都会先清掉旧的风格基底、同时原样留住你手工加的节点，彻底治好连套两次 `filmic_tone` 导致画面发灰的毛病。
-- **抗 8×8 压缩方块清晰度 + 双层软校准（`substyle-calibration/1.1`）**：清晰度改用中频带通残差，避开 Instagram/网页 JPEG 8×8 压缩方块和平台二次锐化，重点看蒙版内外相对比值（`masked_in_out_ratio`）；校准检查拆成 **① 场景准入** 与 **② 后期可调目标** 两层，除了硬边界 `[min, max]` 还给出分位数软区间与连续偏离度得分 `deviation_score`（核心 IQR 内为 0.0，往外平滑增大），老的 `1.0` 校准文件照样能读。
-- **Agent 工具箱共 30 个**：含 `preview_auto_plan`、`apply_auto_plan`、`analyze_style_profile`、`check_substyle`、`apply_substyle`（基础 23 个 + 工程 6 个 + 训练记录 1 个），依然不接 LLM、全部走 `Editor` 与内容守卫。
-- **Jetson 训练数据升级到 `TrainingSample 1.1`**（向后兼容 `1.0`）：自带 `substyle_id`、52 项 `style_profile`、`comparison_group_id`、`candidate_rank` 以及蒙版的角色（`sky`/`building`/`defined_region` 等）和来源（`human`/`model`/`heuristic`），可直接用 `TrainingDataset.add_comparison_group` 或 `ProjectManager.export_comparison_group` 一键导出多方案成对打分数据。
-
-### 3.4 拖滑块不卡、蒙版不偏、交互调色台（Stage 12 新能力）
-
-- **1024px 实时预览代理 + 节点前缀缓存（`ProxyPreviewSession`）**：从只读原图生成只读预览图，长边最多 1024px（小图不放大、不动原图）；拖动滑块只重算受影响的节点后缀，前面没改的节点直接复用缓存；`preview_nodes` / `preview_adjustment` 只是暂态预览，**不写 `History` 和 `AuditLog`**，松手 `commit` 才通过 `Editor` 公开 API 正式记一次，避免拖出几百条垃圾历史。
-- **导出永远跑全尺寸原图**：`ProxyPreviewSession.export(...)` / 调色台导出按钮都调用 `Editor.export(..., bit_depth=8|16)` 对全尺寸 `Editor.original` 渲染，绝不把 1024px 预览图当成品；支持 8-bit JPG/PNG 与 16-bit PNG/TIFF，拒绝覆盖原图。
-- **归一化 `[0, 1]` 蒙版 + 跨分辨率重采样**：`MaskManager` 的矩形、线性渐变、径向渐变、多边形、画笔都支持 `normalized=True`（画笔 / 径向半径按短边比例）；在 1024px 预览画布上画的蒙版套回 4MP/24MP/RAW 不偏移；`MaskManager.resize(mask, width, height)` 可在预览与全尺寸蒙版间平滑重采样。
-- **本地零构建 Web 调色台（`python3 main.py studio`）**：默认只绑定 `127.0.0.1`（Jetson 局域网用 `--host 0.0.0.0`，终端会打印访问提示）；左边加载本地图片 / 工程，选择 7 子风格（`apply_substyle`）/ 9 预设（`apply_look`）/ 自动蒙版（`apply_auto_plan`，切换时自动替换旧 `style:*` 基底）；中间 Before/After 滑动对比、蒙版半透明叠图、归一化坐标画笔（`defined_region` 或节点局部蒙版）；右边节点启停 / 编辑 / 删除 / 撤销重做、实时参数滑块（走 1024px 缓存、松手 commit）、实时 `StyleProfile` 摘要与本地校准 JSON 双层软 IQR 检查（场景准入 + 后期可调偏离度 `deviation_score`）；底部保存 2–4 个候选并排对比、1–5 星评分 + 名次（`candidate_rank`），一键导出带 `comparison_group_id` 的 `TrainingSample 1.1`；导出只允许写到调色台导出目录（默认 `build/studio_exports`），拒绝覆盖原图、路径穿越、目录外任意写盘。
-- **边界老实说**：Web 调色台是本地单用户工具，没有登录 / 多用户 / HTTPS，不是桌面原生窗口；真实参考集校准 JSON 仍需用户本地收集参考图运行 `substyle calibrate` 生成，调色台只读取本地校准文件、不伪造数据；所有像素修改仍走 `Editor` + `ContentGuard`。
-
-### 3.5 马上能跑的命令
-
-> 注：下面以 `python3` 为例；Windows 环境直接用 `python`。
+## 2. 10 分钟跑起来
 
 ```bash
-# 1. 改完代码必跑：全部 352 个测试（约 5 秒）
-python3 -m unittest discover -s ai_photography/tests -t . -v
-
-# 2. 看 9 个预设和 7 个子风格
-python3 main.py looks
-python3 main.py substyle list
-
-# 3. 直接按子风格出 16 位无损成片（自动调用所需蒙版）
-python3 main.py substyle apply mono_quiet 输入照片 输出_mono_quiet.png --bit-depth 16
-python3 main.py substyle apply night_cold_warm 输入照片 输出_night.png --bit-depth 16
-python3 main.py substyle apply clarity_asymmetry 输入照片 输出_clarity.png --mask 应更清晰区.png --bit-depth 16
-
-# 4. 出黑白柔调或彩照自动局部黑白
-python3 main.py style 输入照片 输出_mono.png --look mono --bit-depth 16
-python3 main.py auto 输入照片 输出_auto_bw.png --monochrome --bw-filter orange_filter --mask-dir build/masks --bit-depth 16
-
-# 5. 给照片做体检，或用本地参考集做双层软校准与检查
-python3 main.py analyze 输入照片
-python3 main.py substyle profile 输入照片 [--mask 应更清晰区域.png]
-python3 main.py substyle calibrate mono_quiet build/references/mono_quiet --output build/calibrations/mono_quiet.json
-python3 main.py substyle check mono_quiet build/calibrations/mono_quiet.json 输出_mono_quiet.png
-
-# 6. 启动本地零构建 Web 调色台（默认 127.0.0.1:8765；--host 0.0.0.0 开放局域网并打印访问提示）
-python3 main.py studio
-python3 main.py studio 输入照片 --port 8765 --dataset-dir build/studio_training --store build/studio_projects
-python3 main.py studio --host 0.0.0.0 --calibration build/calibrations/mono_quiet.json
+python -m pip install -r requirements.txt
+python main.py demo                         # 生成合成演示图，跑通编辑链路
+python main.py studio                       # 启动本地调色台，浏览器打开 http://127.0.0.1:8765
+python main.py studio examples/output/demo_synthetic_source.jpg --port 8765
+python -m unittest discover -s ai_photography/tests -t .    # 全量测试（以最终数字为准）
 ```
 
-### 3.6 看到毛病怎么治（排雷速查）
+Studio 是**路径加载**：在左侧输入本机照片路径（或启动时带图片），不是上传服务；默认只监听 `127.0.0.1`。
 
-| 成片毛病 | 大概率原因 | 怎么改最见效 |
+## 3. Studio 怎么用（Stage 12）
+
+1. 左侧输入**本地图片路径** → “加载图片”；或从“本地工程”选择并加载已有工程。原图只读，不会被改写。
+2. 选**风格基底**：7 个子风格（`apply_substyle`，自动按需生成蒙版与节点）、9 个预设（`apply_look`）或自动蒙版（`apply_auto_plan`，可强制黑白 / 选黑白滤镜）。切风格自动替换旧 `style:*` 基底，保留手工节点。
+3. 中间看 **Before/After 对比**：拖对比条；可开关蒙版半透明叠图并调透明度。
+4. 需要局部时开**画笔模式**：选目标（`defined_region` 应更清晰区域 / 当前选中节点蒙版）、半径（短边比例）与羽化，在图上拖动；归一化 `[0,1]` 坐标套回全尺寸原图不偏；可清除蒙版。
+5. 右侧**节点列表**：启停、删除、撤销 / 重做 / 恢复原图；展开节点拖参数滑块——拖动只发`fast`快速预览（低频 320px JPEG，不写历史 / 审计），松手 `commit` 才正式写入一次并回到 1024px 完整预览 + 度量 / 校准面板。
+6. **StyleProfile 摘要**（52 项代理量）与**双层软 IQR 检查**：先在左侧加载本地校准 JSON（如 `build/calibrations/mono_quiet.json`），再运行检查；没加载就提示未加载，**不伪造校准**。
+7. 底部 **A/B 候选**：保存 2–4 个同原图候选，1–5 星评分并排定名次（`candidate_rank`），导出带 `comparison_group_id` 的 `TrainingSample 1.1`。
+8. **导出成片**：8-bit PNG / JPG、16-bit PNG / TIFF，全尺寸原图渲染；默认写到 `build/studio_exports/`（`--export-dir` 可改），默认不覆盖已有文件，永不覆盖原图。
+9. 默认只监听 `127.0.0.1`；`--host 0.0.0.0` 才开放局域网（终端打印访问提示）。**Studio 是本地信任工具**：没有登录 / token / 上传，能打开页面的人即可读本机路径、写导出目录；只在可信本机或可信局域网使用。
+
+## 4. 常见任务：照做就行
+
+| 想做什么 | 命令 / 入口 | 备注 |
 | --- | --- | --- |
-| 暗部黑成一团没细节 | 对比太硬，或者没抬黑位 / 没托阴影 | 用 `filmic_tone` 抬一点 `black_lift` 和 `shadow_lift`，或用 `auto` / `mono_quiet` 局部托前景 |
-| 画面油腻、橙红发荧光 | 全局饱和度推太高、阳光/暖调叠太重 | 改用自然饱和度 `vibrance`（低彩多提、保暖色），压低 `golden_hour`/`sunlight` |
-| 亮暗交界起一圈白边 | 锐化或微对比在硬边上用力过猛，或蒙版太生硬 | 用带保边限幅的 `clarity` 并给蒙版留羽化，不要手写普通高斯锐化 |
-| 夜景暗部拉完全是花斑噪点 | 极暗阴影里强行加了清晰度 | 调高 `clarity` 的 `shadow_protection`，或先控暗部提亮幅度 |
-| 暗部本来鲜艳的颜色变脏发灰 | 直接往所有暗部盖了一层蓝/青色 | 用 `split_tone` 并保持较高的 `chroma_protection`（默认 0.70，撞色场景用 0.90） |
-| 夜景天空/大暗部出现一道道条纹 | 导出用了 8 位压缩 | 输出改 PNG/TIFF 并加 `--bit-depth 16` |
-| 照片灰蒙蒙、黑不下去 | 连续叠了两个以上的基底（如多个 `filmic_tone`） | 保持默认 `replace_existing_style=True`，切风格自动替换旧基底 |
-| 拖动滑块卡 / 历史里几百条垃圾记录 | 没走 1024px 预览代理或把拖动预览当正式编辑 | 用 `ProxyPreviewSession` / `main.py studio`：拖动只预览，松手 `commit` 一次 |
-| 预览上画的蒙版套回原图偏了 | 用像素坐标而不是相对坐标 | 用 `normalized=True` `[0,1]` 蒙版或 `MaskManager.resize` 重采样 |
+| 基础修图 | `python main.py edit 输入 输出 --exposure 0.35 --contrast 0.12 --saturation 0.18` | 不改原图；`--bit-depth 16` 需 PNG/TIFF |
+| 风格预设 | `python main.py style 输入 输出 --look golden`；`python main.py looks` | `natural / vivid / rich / golden / cinematic / airy / dramatic / filmic / mono` |
+| 子风格一键成片 | `python main.py substyle apply mono_quiet 输入 输出 --bit-depth 16` | 7 个子风格全部可套用；`clarity_asymmetry` 配 `--mask 应更清晰区.png` |
+| 自动蒙版 | `python main.py auto 输入 --dry-run --mask-dir build/masks` | 先看计划；`--provider-dir` 接外部模型 / 手工蒙版；`--monochrome` 走黑白 |
+| 照片体检 | `python main.py analyze 输入`；`python main.py substyle profile 输入 --json` | 直方图 / 影调 / 色彩 / 质量；52 项风格度量 |
+| 校准与检查 | `python main.py substyle calibrate 子风格 build/references/子风格 --output build/calibrations/子风格.json`；`substyle check 子风格 校准.json 成片` | 参考图 8–20 张、多场景；退出码 0 pass / 2 fail / 3 partial|unknown / 1 错误 |
+| 训练数据 | Studio A/B 导出；或 CLI `--dataset-dir` 记录样本 | `TrainingSample 1.1`，成对组带 `comparison_group_id` / `candidate_rank` |
+| Agent 工具 | `python main.py tools 输入 --format openai` | 30 个工具；不接 LLM、不联网 |
+| 改完代码 | `python -m unittest discover -s ai_photography/tests -t .` | `unittest`，不装 pytest |
 
----
+## 5. 看到毛病怎么治（排雷速查）
 
-## 4. 下一步怎么推进（Stage 12 已完成，WP0 / WP4 与长期维护）
+| 毛病 | 大概率原因 | 怎么改最见效 |
+| --- | --- | --- |
+| 暗部黑成一团没细节 | 对比太硬，或没抬黑位 / 托阴影 | `filmic_tone` 抬 `black_lift` / `shadow_lift`；或用 `auto` / `mono_quiet` 局部托前景 |
+| 画面油腻、橙红发荧光 | 全局饱和度太高、阳光/暖调叠太重 | 用 `vibrance` 自然饱和度（低彩多提、保暖色），压低 `golden_hour` / `sunlight` |
+| 亮暗交界起白边 | 锐化或微对比在硬边上过猛、蒙版太生硬 | 用 `clarity`（保边 + 软膝）并给蒙版留羽化；别手写高斯锐化 |
+| 夜景暗部全是花斑噪点 | 极暗阴影里强加清晰度 | 调高 `clarity.shadow_protection`，或先控暗部提亮 |
+| 暗部原本鲜艳的颜色变脏 | 直接往所有暗部盖了蓝/青 | `split_tone` 保持较高 `chroma_protection`（默认 0.70；撞色场景 0.90） |
+| 夜景天空 / 大暗部有条纹 | 8 位压缩导出 | 用 PNG/TIFF + `--bit-depth 16` |
+| 画面灰蒙蒙、黑不下去 | 连续叠了多个风格基底 | 保持 `replace_existing_style=True`，切换基底自动替换旧 `style:*` |
+| Studio 加载报错 | 路径不存在 / 格式不支持 / 没权限 | 用本机绝对路径或项目相对路径；支持 JPG/PNG/WebP/BMP/TIFF 与常见 RAW |
+| Studio 显示“尚未加载校准 JSON” | 还没加载本地校准文件 | 先 `substyle calibrate` 生成；左侧输入路径加载；不伪造 |
+| Studio 导出 409 / 403 | 目标文件已存在 / 路径越界 / 试图覆盖原图 | 换文件名或 `overwrite=true`；只能写到 `--export-dir` 内；原图永不覆盖 |
+| 导出 400（16-bit） | 16-bit 配了 JPG | 16-bit 只支持 PNG / TIFF |
+| 拖滑块卡或导出慢 | 全尺寸 CPU 渲染 / 单线程服务 | 拖滑块用快速预览（320px 近似），松手后 1024 完整预览；导出全尺寸较慢；12MP 吃内存 |
+| 局域网打不开 / 页面数据不对 | 默认只绑定 `127.0.0.1` | 需局域网：`--host 0.0.0.0`，用本机局域网 IP 访问；仅可信网络 |
 
-### 4.1 Stage 12 已实现：本地调色台怎么用
+## 6. 代码地图（先看这几处）
 
-- 启动：`python3 main.py studio [可选图片] [--host 127.0.0.1] [--port 8765] [--dataset-dir build/studio_training] [--store build/studio_projects] [--export-dir build/studio_exports] [--calibration 校准.json]`。
-- 拖动滑块已走 1024px 预览代理 + 节点前缀缓存，**拖动过程不写历史 / 审计，松手 commit 才正式记一笔**；导出按钮始终跑全尺寸原图，绝不输出 1024px 预览图；导出拒绝覆盖原图或写到调色台导出目录之外。
-- 蒙版用归一化 `[0, 1]` 坐标绘制（`MaskManager` 五类蒙版 `normalized=True` + `MaskManager.resize`），在 1024px 预览画布上涂抹能准确映射回全尺寸原图。
-- 右侧可看实时 `StyleProfile` 摘要与本地校准 JSON 双层软 IQR 检查（`scene_admission` / `adjustable_targets` + `deviation_score`）；底部保存 2–4 个候选、打 1–5 星并排定名次后导出 `TrainingSample 1.1` 成对对比组（`comparison_group_id` / `candidate_rank`）。
+- `ai_photography/core/`：`Editor`（公开 API）、`Pipeline`、`History`、`ImageData` / `load_image` / `save_image`、`oklab.py`、`proxy.py`（`ProxyPreviewSession`：1024 代理、前缀缓存、`preview_*` 暂态、`commit`、`export`）。
+- `adjustments/`（9）、`effects/`（10）：冻结 dataclass + `apply` + 注册；自动进入流水线、蒙版、历史、审计、训练样本。
+- `masks/`（几何 / 画笔 / 启发式 / 目录提供器）、`auto/`（`AutoMaskPlanner` → `AutoEditPlan`）、`looks/`（9 预设）、`substyles/`（参考库 / 7 配方 / 52 度量 / 双层校准）。
+- `protection/`（`ContentGuard` + 只追加 `AuditLog`）、`storage/`（SQLite 工程）、`training/`（`TrainingSample 1.1`）、`agent/`（30 工具）。
+- `ai_photography/studio/`：`state.py`（`StudioState` 状态机 + 导出 / 校准 / 候选 / 工程）、`server.py`（标准库 HTTP 路由）、`static/`（零构建单页）。
+- `main.py`（CLI）、`examples/`、`docs/`、`ai_photography/tests/`、`scripts/bench_studio.py`（性能基准）。
 
-### 4.2 真实参考集与 Jetson 训练配合
+## 7. 红线与常见坑
 
-- 仓库不写训练循环、不放模型权重、不抓参考作品；用户自己在本地 `build/references/` 收 8–20 张图运行 `substyle calibrate`，用真实校准数据和失败案例反过来验证或微调 7 个启发式配方的默认参数；把生成的 JSON 在 `main.py studio --calibration ...` 或页面中加载查看双层软检查（不伪造校准数据）。
-- 导出给 Jetson 训练时，利用 `TrainingSample 1.1` 的 `source_type` 自动过滤掉粗糙的 `heuristic` 蒙版，只拿 `human`/`model` 蒙版训分割；拿 `comparison_group_id` + `candidate_rank`（可直接来自调色台 A/B 导出）训成对审美排序模型。
+1. **不生成式**：不重绘、不换天、不造太阳实体、不增删物体、不改结构纹理；`clarity` 严格仅正向（不做假景深）；不把内容编辑伪装成普通效果。
+2. **原图只读**：永远不覆盖原图；成片另存；Studio 导出不能写回原路径，且限制在 `--export-dir` 内。
+3. **所有编辑走 `Editor`**：经 `ContentGuard` 预检与只追加 `AuditLog`，支持撤销 / 重做 / 启停 / 改参数；不要绕过入口偷改像素；预览拖动是暂态，`commit` 才写历史 / 审计。
+4. **不虚构能力**：未实现就写“尚未实现”；不伪造校准 JSON、不把启发式当语义分割、不把 `pass` 当审美正确；参考图不入库、作品版权归原作者。
+5. **99% 代码注释禁令**：不写叙述性行内注释，不用 `# noqa` / `# pragma: no cover` 遮根因；用清晰命名、类型注解、结构与真实测试表达约束。
+6. **不提交私货**：用户照片、参考图、`build/`（含 `studio_training` / `studio_projects` / `studio_exports` / `calibrations`）、临时脚本、`__pycache__`、密钥不进 Git；文档不出现本机绝对路径。
+7. **Studio 是本地信任工具**：路径加载 / 校准路径是本地信任输入；没有 token / 上传 / 多用户隔离；默认 loopback，`--host 0.0.0.0` 仅可信局域网；不要在不可信网络暴露。
+8. **改事实就同步文档**：新操作 → `agent/catalog.py` + 测试 + README / docs；新子风格 → `docs/substyles.md`；Studio 改动 → `docs/studio.md`；性能数字 → `docs/performance.md`；收尾同步 HANDOFF / NEXT_STEPS / PROGRESS / CLAUDE。
+9. **Stage 12 已知边界**：无 LLM / 训练 / 权重 / 内置分割模型；启发式有误判（亮山脊、绿墙、深色背景）；12MP 全尺寸渲染吃内存；CPU 导出秒级到十几秒；无真实参考集校准结果；快速预览是 320px JPEG 近似、只用于拖动，松手与导出走完整质量。
 
-### 4.3 发现问题就动手：善用 GitHub Issue 和 PR
+## 8. 交付前检查清单
 
-- 用户已明确授权：在 `Wenjun6326/ai-photography-post-processing` 里发现 bug、暗病或明显能优化的地方，**直接开 GitHub Issue、切功能分支修完并提 PR**。
-- 保持 `main` 永远干净、352+ 测试全过；禁止对 `main` 强推（`--force`）；每个大阶段收尾同步更新 `README.md`、`CLAUDE.md`、`HANDOFF.md`、`PROGRESS.md`、`NEXT_STEPS.md` 与本手册。
+- [ ] 全量 `unittest` 通过（以最终冻结为准）；没有跳过或遗留失败；`node --check ai_photography/studio/static/app.js`。
+- [ ] README / docs / SKILL 里的数字、文件、命令与实际一致；不写“无配方 / 全部 constraints_only”。
+- [ ] 新链接全部存在；`git diff --check` 干净；无本机路径、用户照片名、`build/` 产物入库。
+- [ ] 限制与未实现项照实写；性能数字注明环境 / 场景 / 口径，不写“所有情况 1000×”。
+- [ ] 截图只使用合成演示图，内容无本机路径 / 个人信息。

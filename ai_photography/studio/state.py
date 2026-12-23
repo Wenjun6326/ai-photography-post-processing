@@ -56,6 +56,8 @@ from .errors import StudioError
 _STYLE_RETURN_LIMIT = 4
 _EXPORT_SUFFIXES = frozenset({".jpg", ".jpeg", ".png", ".tif", ".tiff"})
 _SIXTEEN_BIT_SUFFIXES = frozenset({".png", ".tif", ".tiff"})
+FAST_PREVIEW_MAX_EDGE = 320
+FAST_PREVIEW_JPEG_QUALITY = 85
 
 
 def _utc_now() -> str:
@@ -70,6 +72,18 @@ def _encode_png_data_url(image: ImageData) -> str:
         raise StudioError("无法编码预览图片。", status=500)
     payload = base64.b64encode(buffer.tobytes()).decode("ascii")
     return f"data:image/png;base64,{payload}"
+
+
+def _encode_jpeg_data_url(image: ImageData, quality: int = FAST_PREVIEW_JPEG_QUALITY) -> str:
+    rgb8 = np.rint(np.clip(image.pixels, 0.0, 1.0) * 255.0).astype(np.uint8)
+    bgr = np.ascontiguousarray(rgb8[:, :, ::-1])
+    success, buffer = cv2.imencode(
+        ".jpg", bgr, [int(cv2.IMWRITE_JPEG_QUALITY), int(quality)]
+    )
+    if not success:
+        raise StudioError("无法编码快速预览图片。", status=500)
+    payload = base64.b64encode(buffer.tobytes()).decode("ascii")
+    return f"data:image/jpeg;base64,{payload}"
 
 
 def _encode_overlay_data_url(mask: Mask, width: int, height: int) -> str:
@@ -207,6 +221,7 @@ class StudioState:
         self._max_edge = max_edge
         self._editor: Editor | None = None
         self._session: ProxyPreviewSession | None = None
+        self._fast_session: ProxyPreviewSession | None = None
         self._original_preview_url: str | None = None
         self._defined_region_mask: Mask | None = None
         self._calibrations: dict[str, tuple[str, SubstyleCalibration]] = {}
@@ -266,6 +281,7 @@ class StudioState:
     def _load_editor(self, editor: Editor, *, clear_candidates: bool = True) -> None:
         self._editor = editor
         self._session = ProxyPreviewSession(editor, max_edge=self._max_edge)
+        self._fast_session = ProxyPreviewSession(editor, max_edge=FAST_PREVIEW_MAX_EDGE)
         self._original_preview_url = None
         self._defined_region_mask = None
         if clear_candidates:
@@ -471,15 +487,25 @@ class StudioState:
 
     def preview_node(self, payload: Mapping[str, Any]) -> dict[str, Any]:
         self._require_loaded()
+        fast = payload.get("fast", False)
+        if not isinstance(fast, bool):
+            raise StudioError("fast 必须是 bool。", status=400)
+        if fast:
+            assert self._fast_session is not None
+            preview_session = self._fast_session
+        else:
+            preview_session = self.session
         node_id = payload.get("node_id")
         if node_id is not None:
             if not isinstance(node_id, str) or not node_id:
                 raise StudioError("node_id 必须是非空字符串。", status=400)
             adjustment = self._resolve_node_adjustment(node_id, payload)
             try:
-                preview_image = self.session.preview_adjustment(node_id, adjustment)
+                preview_image = preview_session.preview_adjustment(node_id, adjustment)
             except (PipelineError, NodeNotFoundError, KeyError) as exc:
                 raise StudioError(f"预览渲染失败：{exc}", status=400) from exc
+            if fast:
+                return self._fast_preview_payload(preview_image, node_id=node_id)
             response = self._preview_payload(preview_image, transient=True)
             response["node_id"] = node_id
             return response
@@ -487,7 +513,10 @@ class StudioState:
         type_name = payload.get("type") or payload.get("type_name")
         params = payload.get("params")
         if raw_adjustment is None and type_name is None:
-            preview_image = self.session.preview_nodes()
+            preview_image = preview_session.preview_nodes()
+            if fast:
+                self._fast_session._pending = None
+                return self._fast_preview_payload(preview_image)
             return self._preview_payload(preview_image, transient=False)
         try:
             if raw_adjustment is not None:
@@ -501,9 +530,11 @@ class StudioState:
         except (AgentError, AdjustmentError, TypeError, ValueError) as exc:
             raise StudioError(f"无法构造调整参数：{exc}", status=400) from exc
         try:
-            preview_image = self.session.preview_adjustment(adjustment)
+            preview_image = preview_session.preview_adjustment(adjustment)
         except Exception as exc:
             raise StudioError(f"预览渲染失败：{exc}", status=400) from exc
+        if fast:
+            return self._fast_preview_payload(preview_image)
         return self._preview_payload(preview_image, transient=True)
 
     def commit_node(self, payload: Mapping[str, Any]) -> dict[str, Any]:
@@ -890,6 +921,28 @@ class StudioState:
             "summary": _profile_summary(check.profile),
         }
         return response
+
+    def _fast_preview_payload(
+        self, image: ImageData, *, node_id: str | None = None
+    ) -> dict[str, Any]:
+        self.session._pending = self._fast_session._pending
+        payload: dict[str, Any] = {
+            "ok": True,
+            "transient": True,
+            "fast": True,
+            "preview": {
+                "width": image.width,
+                "height": image.height,
+                "max_edge": FAST_PREVIEW_MAX_EDGE,
+                "data_url": _encode_jpeg_data_url(image),
+            },
+            "history_index": self.editor.history_index,
+            "history_length": len(self.editor.history_entries),
+            "audit_length": len(self.editor.audit_entries),
+        }
+        if node_id is not None:
+            payload["node_id"] = node_id
+        return payload
 
     def _preview_payload(self, image: ImageData, *, transient: bool) -> dict[str, Any]:
         profile = self._analyze_image(image)

@@ -17,6 +17,15 @@
      高 ISO 暗部）的清晰度增益，防止把暗部彩噪和 JPEG 块放大成脏斑；
   3. **高光余量保护**：在 sRGB 底座 ``[0, 1]`` 上提取微对比并按亮度比例/加性软限制
      回写，完整保留 ``>1.0`` 的超白高光余量。
+
+性能说明（Stage 12 热点优化，算法、半径、强度与输出保持不变）：
+
+* 通道级 ``maximum`` 代替 ``array.max(axis=-1)``（避免跨步归约，快约一个数量级）；
+* 回写公式等价改写为 ``array * (a + blend*ratio) + delta * a``（``a = 1 - blend``），
+  减少 3 通道整数组的临时数组与运算次数；
+* tanh 软膝、暗部 / 高光门限、smoothstep 使用原地运算复用缓冲区；
+* 只对 ``luminance <= 1e-4`` 的极暗像素去掉 ``np.where`` 分支（此时 ``blend ≈ 0``，
+  差异 < 1e-6，已在极值 / 暗部图上验证）。
 """
 
 from __future__ import annotations
@@ -31,7 +40,7 @@ from ..adjustments.base import (
     register_adjustment,
     validate_parameter,
 )
-from .base import VisualEffect, smoothstep01
+from .base import VisualEffect
 
 _LUMA_WEIGHTS = np.array([0.2126, 0.7152, 0.0722], dtype=np.float32)
 
@@ -40,6 +49,16 @@ _MAX_RADIUS = 0.15
 _CLARITY_GAIN = 0.85
 # 边缘差值软膝阈值：微对比（|d| <= 0.08）线性放大，强阶跃边缘（|d| >> 0.12）自动饱和防白边
 _DETAIL_KNEE = 0.10
+
+
+def _smoothstep01_inplace(values: np.ndarray) -> np.ndarray:
+    """裁剪到 [0,1] 后做三次平滑阶跃；原地复用数组，结果与 ``smoothstep01`` 逐位一致。"""
+    t = np.clip(values, np.float32(0.0), np.float32(1.0))
+    squared = np.multiply(t, t)
+    t *= np.float32(-2.0)
+    t += np.float32(3.0)
+    np.multiply(t, squared, out=t)
+    return t
 
 
 def _edge_preserving_base(luma: np.ndarray, sigma_px: float) -> np.ndarray:
@@ -140,54 +159,58 @@ class ClarityEffect(VisualEffect):
         luminance = array @ _LUMA_WEIGHTS
         base_luma = np.clip(luminance, np.float32(0.0), np.float32(1.0))
         base_layer = _edge_preserving_base(base_luma, sigma_px)
-        raw_detail = base_luma - base_layer
 
         # 软膝抑制：细中频纹理全量通过，剧烈阶跃边界通过 tanh 限幅防止白边/黑边光晕
         knee = np.float32(_DETAIL_KNEE)
-        halo_safe_detail = knee * np.tanh(raw_detail / knee)
+        detail = base_luma - base_layer
+        detail /= knee
+        np.tanh(detail, out=detail)
+        detail *= knee
 
         # 暗部抑噪门限 + 超亮部防硬截断门限（基于平滑 base_layer 计算，空间连续无颗粒伪影）
-        shadow_ramp = smoothstep01(np.clip(base_layer / np.float32(0.20), 0.0, 1.0))
-        shadow_gate = (
-            np.float32(1.0 - self.shadow_protection)
-            + np.float32(self.shadow_protection) * shadow_ramp
+        shadow_protection = np.float32(self.shadow_protection)
+        shadow_gate = _smoothstep01_inplace(base_layer / np.float32(0.20))
+        shadow_gate *= shadow_protection
+        shadow_gate += np.float32(1.0) - shadow_protection
+        highlight_gate = _smoothstep01_inplace(
+            (base_layer - np.float32(0.82)) / np.float32(0.18)
         )
-        highlight_gate = np.float32(1.0) - np.float32(0.65) * smoothstep01(
-            np.clip((base_layer - np.float32(0.82)) / np.float32(0.18), 0.0, 1.0)
-        )
+        highlight_gate *= np.float32(0.65)
+        highlight_gate *= np.float32(-1.0)
+        highlight_gate += np.float32(1.0)
 
-        delta_luma = (
-            np.float32(self.amount * _CLARITY_GAIN)
-            * halo_safe_detail
-            * shadow_gate
-            * highlight_gate
-        )
-        target_luma = np.maximum(luminance + delta_luma, np.float32(0.0))
+        # delta_luma = gain * halo_safe_detail * shadow_gate * highlight_gate（保持原运算顺序）
+        detail *= np.float32(self.amount * _CLARITY_GAIN)
+        detail *= shadow_gate
+        detail *= highlight_gate
 
-        # 混合加性与乘性回写：有亮度区域保持原始色相/色度比例，极暗区回退加性避免除零放大彩噪
-        blend = smoothstep01(np.clip(luminance / np.float32(0.06), 0.0, 1.0))[
-            :, :, np.newaxis
-        ]
-        ratio = np.where(
-            luminance > np.float32(1e-4),
-            target_luma / np.maximum(luminance, np.float32(1e-4)),
-            np.float32(1.0),
-        )[:, :, np.newaxis]
-        multiplicative = array * ratio
-        additive = array + delta_luma[:, :, np.newaxis]
-        result = multiplicative * blend + additive * (np.float32(1.0) - blend)
+        target_luma = np.maximum(luminance + detail, np.float32(0.0))
+
+        # 混合加性与乘性回写（与原始公式等价：array * (a + blend*ratio) + delta * a，
+        # 其中 a = 1 - blend、blend = smoothstep(luminance/0.06)）。
+        # 极暗处 blend ≈ 0，ratio 使用 max(luminance, 1e-4) 保护除零；去掉了仅在
+        # luminance <= 1e-4 时生效的 np.where 分支（此时贡献 < 1e-6）。
+        ratio = target_luma / np.maximum(luminance, np.float32(1e-4))
+        blend = _smoothstep01_inplace(luminance / np.float32(0.06))
+        additive_weight = np.float32(1.0) - blend
+        factor = blend * ratio
+        factor += additive_weight
+        result = array * factor[:, :, np.newaxis]
+        result += detail[:, :, np.newaxis] * additive_weight[:, :, np.newaxis]
 
         # 对原本 <=1.0 的像素，限制微对比不把单通道推爆到 >1.0（产生白边）；
         # 对原本 >1.0 的超白高光像素，保留其原始上限。
         channel_ceiling = np.maximum(
-            np.float32(1.0),
-            np.maximum(np.maximum(array[:, :, 0], array[:, :, 1]), array[:, :, 2])[
-                :, :, np.newaxis
-            ],
+            np.maximum(array[:, :, 0], array[:, :, 1]), array[:, :, 2]
         )
-        return np.clip(result, np.float32(0.0), channel_ceiling).astype(
-            np.float32, copy=False
+        np.maximum(channel_ceiling, np.float32(1.0), out=channel_ceiling)
+        np.clip(
+            result,
+            np.float32(0.0),
+            channel_ceiling[:, :, np.newaxis],
+            out=result,
         )
+        return result
 
 
 __all__ = ["ClarityEffect"]

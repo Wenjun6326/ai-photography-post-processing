@@ -39,14 +39,11 @@ from ai_photography import (  # noqa: E402
     ContentPolicyError,
     Editor,
     EditorError,
-    Feedback,
     ImageAnalyzer,
     ImageIOError,
     MaskManager,
     SkyToneEffect,
     StylePreference,
-    TrainingDataError,
-    TrainingDataset,
     apply_look,
     get_look,
     load_image,
@@ -128,6 +125,8 @@ def run_style_workflow(
 
     sample_id: str | None = None
     if dataset_dir is not None:
+        from ai_photography import Feedback, TrainingDataset
+
         dataset = TrainingDataset(dataset_dir)
         sample = dataset.add_sample(
             editor,
@@ -229,7 +228,6 @@ def main(argv: list[str] | None = None) -> int:
         AdjustmentError,
         ContentPolicyError,
         EditorError,
-        TrainingDataError,
         OSError,
         ValueError,
     ) as exc:

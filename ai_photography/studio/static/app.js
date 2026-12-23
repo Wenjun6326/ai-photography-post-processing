@@ -5,6 +5,8 @@ const studio = {
   nodeParams: {},
   previewTimer: null,
   previewPayload: null,
+  previewSeq: 0,
+  previewAbort: null,
   drawing: false,
   strokePoints: [],
 };
@@ -36,6 +38,7 @@ async function api(path, options = {}) {
 }
 
 async function runAction(description, fn) {
+  invalidatePreview();
   setStatus(`${description}…`);
   try {
     const result = await fn();
@@ -46,18 +49,37 @@ async function runAction(description, fn) {
   }
 }
 
+function invalidatePreview() {
+  studio.previewSeq += 1;
+  if (studio.previewTimer) {
+    clearTimeout(studio.previewTimer);
+    studio.previewTimer = null;
+  }
+  if (studio.previewAbort) {
+    try {
+      studio.previewAbort.abort();
+    } catch (error) {
+      /* 已结束的请求无需处理 */
+    }
+    studio.previewAbort = null;
+  }
+}
+
 function formatNumber(value, digits = 3) {
   if (value === null || value === undefined || Number.isNaN(Number(value))) return '—';
   return Number(value).toFixed(digits);
 }
 
 function renderImageInfo() {
-  if (!studio.state || !studio.state.loaded) {
+  const loaded = Boolean(studio.state && studio.state.loaded);
+  $('canvasWrap').classList.toggle('loaded', loaded);
+  if (!loaded) {
     $('imageInfo').textContent = '未加载照片';
     $('emptyCanvas').style.display = 'flex';
     $('beforeImg').removeAttribute('src');
     $('afterImg').removeAttribute('src');
     $('maskOverlayImg').removeAttribute('src');
+    $('maskOverlayImg').style.display = 'none';
     return;
   }
   const original = studio.state.original;
@@ -262,27 +284,43 @@ function renderNodes() {
 
 function schedulePreview(nodeId) {
   studio.previewPayload = { node_id: nodeId, params: { ...studio.nodeParams[nodeId] } };
-  if (studio.previewTimer) clearTimeout(studio.previewTimer);
+  invalidatePreview();
+  const seq = studio.previewSeq;
   studio.previewTimer = setTimeout(async () => {
+    studio.previewTimer = null;
     const payload = studio.previewPayload;
-    if (!payload) return;
+    if (!payload || seq !== studio.previewSeq) return;
+    const controller = typeof AbortController === 'function' ? new AbortController() : null;
+    studio.previewAbort = controller;
+    setStatus('快速预览中…');
     try {
       const data = await api('/api/preview', {
         method: 'POST',
-        body: JSON.stringify({ node_id: payload.node_id, params: payload.params }),
+        body: JSON.stringify({ node_id: payload.node_id, params: payload.params, fast: true }),
+        ...(controller ? { signal: controller.signal } : {}),
       });
-      if (data.preview) $('afterImg').src = data.preview.data_url;
-      renderProfile(data.profile, data.summary);
-      renderCheck(data.check);
+      if (seq !== studio.previewSeq) return;
+      const previewUrl = data.preview && data.preview.data_url;
+      if (data.fast === true && previewUrl) {
+        $('afterImg').src = previewUrl;
+        setStatus('快速预览（未提交）· 松手后生成完整预览');
+        return;
+      }
+      if (previewUrl) $('afterImg').src = previewUrl;
+      if (data.profile || data.summary) renderProfile(data.profile, data.summary);
+      if (Object.prototype.hasOwnProperty.call(data, 'check')) renderCheck(data.check);
       setStatus(`实时预览 ${studio.state.preview.width}×${studio.state.preview.height}（未写历史 / 审计）`);
     } catch (error) {
-      setStatus(error.message, true);
+      if (error && error.name === 'AbortError') return;
+      if (seq === studio.previewSeq) setStatus(error.message, true);
+    } finally {
+      if (controller && studio.previewAbort === controller) studio.previewAbort = null;
     }
   }, 70);
 }
 
 async function commitNode(nodeId) {
-  if (studio.previewTimer) clearTimeout(studio.previewTimer);
+  invalidatePreview();
   const payload = { node_id: nodeId, params: { ...studio.nodeParams[nodeId] } };
   const result = await runAction('提交节点参数', () =>
     api('/api/commit', { method: 'POST', body: JSON.stringify(payload) })
@@ -296,7 +334,7 @@ async function commitNode(nodeId) {
 function renderProfile(profile, summary) {
   const container = $('profileSummary');
   container.innerHTML = '';
-  if (!profile || !summary) {
+  if (!summary) {
     container.textContent = '尚无度量';
     return;
   }
@@ -448,6 +486,7 @@ async function refreshOverlay() {
       $('maskOverlayImg').style.display = $('overlayToggle').checked ? 'block' : 'none';
     } else {
       $('maskOverlayImg').removeAttribute('src');
+      $('maskOverlayImg').style.display = 'none';
     }
   } catch (error) {
     setStatus(error.message, true);
@@ -455,6 +494,7 @@ async function refreshOverlay() {
 }
 
 function renderState(state) {
+  invalidatePreview();
   studio.state = state;
   renderImageInfo();
   renderSubstyles();
@@ -479,6 +519,7 @@ async function loadInitialState() {
   if (state) renderState(state);
   const projects = await runAction('读取工程列表', () => api('/api/projects'));
   if (projects) renderProjectList(projects.projects || []);
+  setStatus(state && state.loaded ? '就绪 · 已加载当前图片' : '就绪');
 }
 
 function renderProjectList(projects) {
@@ -501,7 +542,8 @@ function renderProjectList(projects) {
 function bindEvents() {
   $('compareRange').addEventListener('input', updateCompareClip);
   $('overlayToggle').addEventListener('change', () => {
-    $('maskOverlayImg').style.display = $('overlayToggle').checked ? 'block' : 'none';
+    const hasOverlay = Boolean($('maskOverlayImg').getAttribute('src'));
+    $('maskOverlayImg').style.display = $('overlayToggle').checked && hasOverlay ? 'block' : 'none';
   });
   $('overlayOpacity').addEventListener('input', () => {
     $('maskOverlayImg').style.opacity = $('overlayOpacity').value;

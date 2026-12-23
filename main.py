@@ -13,6 +13,7 @@
     python main.py substyle profile 输入照片 [--mask 蒙版] [--json]
     python main.py substyle calibrate 子风格 参考图目录 [--mask-dir DIR] [--output 校准.json]
     python main.py substyle check 子风格 校准.json 候选成片 [--mask 蒙版] [--json]
+    python main.py substyle apply 子风格 输入照片 输出照片 [--strength 1.0] [--calibration 校准.json]
     python main.py studio [可选图片路径] [--host 127.0.0.1] [--port 8765] [--dataset-dir build/studio_training] [--store build/studio_projects]
 
 ``edit`` 读取照片、添加可选的非破坏性调整 / 效果并导出新文件。默认包含曝光、
@@ -26,6 +27,11 @@
                                       RGB 主曲线控制点（x:y 列表）
     --aerial-perspective / --mist / --golden-hour / --glow
                                       非生成式氛围与光照效果强度 [0, 1]
+    --bw-preset                       黑白通道混合预设（neutral / red_filter / orange_filter / yellow_filter / green_filter）
+    --clarity                         非生成式清晰度（保边局部微对比，仅正向 [0, 1]）
+    --split-shadow-strength / --split-shadow-hue / --split-highlight-strength /
+    --split-highlight-hue / --split-balance
+                                      OKLab 冷暖分离（阴影 / 高光染色强度、色相角与平衡）
 
 ``demo`` 生成一张程序绘制的合成演示图（不是 AI 生成，也不是真实照片），
 依次示范基础调整、扩展调整、蒙版局部 HSL 以及氛围 / 光照效果。
@@ -39,9 +45,10 @@ saturation 驱动自然饱和度、contrast 驱动柔和对比；可用 --look f
 只对相应区域做非生成式局部调整（黑白图像改用暗部前景、保持中性黑白）；可选
 ``--provider-dir`` 接入训练好的分割模型 / 外部蒙版，``--dry-run`` 预览计划，
 ``--mask-dir`` 保存检测到的蒙版，``--dataset-dir`` 记录含蒙版的训练样本。
-``substyle`` 是第九阶段的参考驱动子风格工具：列出参考库 / 子风格 ID（当前只有参考、
-度量与校准约束，无执行配方 / 新效果），计算风格度量，用本地参考图集校准子风格
-观测包络，并检查候选成片；不训练模型、不抓取参考作品、不做审美评分。
+``substyle`` 是参考驱动的子风格工具：列出参考库 / 7 个子风格 ID、计算风格度量、用本地
+参考图集校准观测包络、检查候选成片，并可用 ``substyle apply`` 应用非生成式配方；7 个子
+风格均为 ``recipe_available``，真实参考集校准仍需在本地生成（仓库不附带校准结果）；不训练
+模型、不抓取参考作品、不做审美评分、不做生成式重绘。
 ``check`` 的退出码：0 通过，2 未通过，3 部分评估 / 无法判断；其他错误为 1。
 ``studio`` 启动本地零构建 Web 交互调色台（Python 标准库 http.server + 原生
 HTML/CSS/JS）：默认绑定 127.0.0.1，1024px 实时预览代理缓存，滑块松手提交，
@@ -52,16 +59,16 @@ HTML/CSS/JS）：默认绑定 127.0.0.1，1024px 实时预览代理缓存，滑�
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import json
 import sys
 from pathlib import Path
-from typing import Callable
+from typing import Any, Callable
 
 from ai_photography import (
     ALLOWED_BW_PRESETS,
     AerialPerspectiveEffect,
     AdjustmentError,
-    AgentToolbox,
     AnalysisError,
     BlackAndWhiteMixAdjustment,
     ClarityEffect,
@@ -83,24 +90,12 @@ from ai_photography import (
     SaturationAdjustment,
     SoftGlowEffect,
     SplitToneEffect,
-    SubstyleError,
     WhiteBalanceAdjustment,
     list_looks,
     load_image,
     look_names,
     save_image,
 )
-from examples.auto_mask_workflow import run_auto_workflow
-from examples.generate_sample import generate_sample_image
-from examples.style_workflow import run_style_workflow
-from examples.substyle_workflow import (
-    run_apply as run_substyle_apply,
-    run_calibrate as run_substyle_calibrate,
-    run_check as run_substyle_check,
-    run_list as run_substyle_list,
-    run_profile as run_substyle_profile,
-)
-from ai_photography.studio import StudioError, format_startup_message, run_studio
 
 
 def _add_adjustment_arguments(parser: argparse.ArgumentParser) -> None:
@@ -388,6 +383,8 @@ def _command_analyze(args: argparse.Namespace) -> int:
 
 def _command_tools(args: argparse.Namespace) -> int:
     """列出绑定到给定照片的 Agent 工具定义（不执行任何编辑 / 不调用 LLM）。"""
+    from ai_photography import AgentToolbox
+
     toolbox = AgentToolbox(Editor(load_image(args.input)))
     schemas = toolbox.tool_schemas()
     if args.format == "json":
@@ -459,6 +456,8 @@ def _command_looks(args: argparse.Namespace) -> int:
 
 def _command_style(args: argparse.Namespace) -> int:
     """套用风格预设 + 偏好 + 可选天空调色并导出。"""
+    from examples.style_workflow import run_style_workflow
+
     tags = tuple(tag.strip() for tag in args.tags.split(",") if tag.strip())
     run_style_workflow(
         args.input,
@@ -486,6 +485,8 @@ def _command_style(args: argparse.Namespace) -> int:
 
 def _command_auto(args: argparse.Namespace) -> int:
     """自动检测蒙版（启发式 / 外部模型）并应用局部方案。"""
+    from examples.auto_mask_workflow import run_auto_workflow
+
     tags = tuple(tag.strip() for tag in args.tags.split(",") if tag.strip())
     run_auto_workflow(
         args.input,
@@ -509,7 +510,15 @@ def _command_auto(args: argparse.Namespace) -> int:
 
 
 def _command_substyle(args: argparse.Namespace) -> int:
-    """参考库 / 风格度量 / 参考集校准 / 候选检查（不训练、不修改图像）。"""
+    """参考库 / 风格度量 / 参考集校准 / 候选检查与配方应用（不训练模型）。"""
+    from examples.substyle_workflow import (
+        run_apply as run_substyle_apply,
+        run_calibrate as run_substyle_calibrate,
+        run_check as run_substyle_check,
+        run_list as run_substyle_list,
+        run_profile as run_substyle_profile,
+    )
+
     action = args.substyle_command
     if action == "list":
         return run_substyle_list(as_json=args.json)
@@ -558,6 +567,13 @@ def _command_substyle(args: argparse.Namespace) -> int:
     raise ValueError(f"未知的 substyle 子命令：{action!r}")  # pragma: no cover
 
 
+def run_studio(*args: Any, **kwargs: Any) -> int:
+    """延迟加载并启动本地零构建 Web 交互调色台（保留 main.run_studio 作为 monkeypatch 目标）。"""
+    from ai_photography.studio import run_studio as _run_studio
+
+    return _run_studio(*args, **kwargs)
+
+
 def _command_studio(args: argparse.Namespace) -> int:
     """启动本地零构建 Web 交互调色台。"""
     return run_studio(
@@ -572,6 +588,8 @@ def _command_studio(args: argparse.Namespace) -> int:
 
 
 def _command_demo(args: argparse.Namespace) -> int:
+    from examples.generate_sample import generate_sample_image
+
     output_dir = Path(args.output_dir)
     source_path = output_dir / "demo_synthetic_source.jpg"
     output_path = output_dir / "demo_edited.jpg"
@@ -593,6 +611,80 @@ def _command_demo(args: argparse.Namespace) -> int:
         raise EditorError("导出后演示原图的字节内容发生了变化，违反非破坏性要求。")
     print("原图保护检查通过：导出后原图文件字节未变化。")
     return 0
+
+
+_OPTIONAL_FEATURES: dict[str, tuple[str, ...]] = {
+    "tools": (
+        "ai_photography.agent",
+        "ai_photography.storage",
+        "ai_photography.training",
+        "ai_photography.substyles",
+        "ai_photography.auto",
+        "ai_photography.masks.heuristic",
+        "ai_photography.masks.directory",
+    ),
+    "auto": (
+        "ai_photography.auto",
+        "ai_photography.training",
+        "ai_photography.masks.heuristic",
+        "ai_photography.masks.directory",
+        "examples.auto_mask_workflow",
+    ),
+    "substyle": (
+        "ai_photography.substyles",
+        "ai_photography.auto",
+        "ai_photography.masks.heuristic",
+        "ai_photography.masks.directory",
+        "examples.substyle_workflow",
+    ),
+    "studio": (
+        "ai_photography.studio",
+        "ai_photography.agent",
+        "ai_photography.storage",
+        "ai_photography.training",
+        "ai_photography.substyles",
+        "ai_photography.auto",
+        "ai_photography.masks.heuristic",
+        "ai_photography.masks.directory",
+    ),
+}
+
+
+def _available(*modules: str) -> bool:
+    """检查可选模块是否可定位（只查 spec，不导入包，避免拖慢 --help）。"""
+    try:
+        return all(importlib.util.find_spec(module) is not None for module in modules)
+    except (ImportError, ValueError):
+        return False
+
+
+def _feature_available(name: str) -> bool:
+    """检查一个可选 CLI 命令的全部依赖是否就绪。"""
+    return _available(*_OPTIONAL_FEATURES[name])
+
+
+def _command_error_types() -> tuple[type[BaseException], ...]:
+    """返回 CLI 统一捕获的异常类型；substyles / studio 不可用时省略对应错误。"""
+    errors: tuple[type[BaseException], ...] = (
+        ImageIOError,
+        AdjustmentError,
+        AnalysisError,
+        ContentPolicyError,
+        EditorError,
+        MaskError,
+        OSError,
+        ValueError,
+    )
+    for module_name, class_name in (
+        ("ai_photography.substyles", "SubstyleError"),
+        ("ai_photography.studio", "StudioError"),
+    ):
+        try:
+            module = importlib.import_module(module_name)
+        except ImportError:
+            continue
+        errors += (getattr(module, class_name),)
+    return errors
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -632,17 +724,18 @@ def build_parser() -> argparse.ArgumentParser:
     )
     analyze_parser.set_defaults(handler=_command_analyze)
 
-    tools_parser = subparsers.add_parser(
-        "tools", help="列出绑定到某张照片的 Agent 工具定义（只读，不调用 LLM）"
-    )
-    tools_parser.add_argument("input", help="输入照片路径（工具绑定到该照片的编辑器；不修改照片）")
-    tools_parser.add_argument(
-        "--format",
-        choices=("text", "json", "openai"),
-        default="text",
-        help="输出格式：text 摘要 / json 中立 tool schemas / openai OpenAI-compatible tools JSON",
-    )
-    tools_parser.set_defaults(handler=_command_tools)
+    if _feature_available("tools"):
+        tools_parser = subparsers.add_parser(
+            "tools", help="列出绑定到某张照片的 Agent 工具定义（只读，不调用 LLM）"
+        )
+        tools_parser.add_argument("input", help="输入照片路径（工具绑定到该照片的编辑器；不修改照片）")
+        tools_parser.add_argument(
+            "--format",
+            choices=("text", "json", "openai"),
+            default="text",
+            help="输出格式：text 摘要 / json 中立 tool schemas / openai OpenAI-compatible tools JSON",
+        )
+        tools_parser.set_defaults(handler=_command_tools)
 
     looks_parser = subparsers.add_parser(
         "looks", help="列出风格预设与个人偏好字段（非生成式；不训练模型）"
@@ -707,222 +800,225 @@ def build_parser() -> argparse.ArgumentParser:
     )
     style_parser.set_defaults(handler=_command_style)
 
-    auto_parser = subparsers.add_parser(
-        "auto",
-        help="自动蒙版与局部规划：根据照片检测天空 / 植被 / 前景 / 建筑并局部调整",
-    )
-    auto_parser.add_argument("input", help="输入照片路径（只读使用）")
-    auto_parser.add_argument(
-        "output",
-        nargs="?",
-        default=None,
-        help="成片输出路径（不能与输入相同；--dry-run 时可省略）",
-    )
-    auto_parser.add_argument("--strength", type=float, default=1.0, help="整体力度 [0, 1.5]，默认 1.0")
-    auto_parser.add_argument(
-        "--monochrome",
-        action="store_true",
-        help="强制将照片按黑白局部方案处理（使用黑白通道混合器 + 暗部前景局部托举）",
-    )
-    auto_parser.add_argument(
-        "--bw-filter",
-        choices=ALLOWED_BW_PRESETS,
-        default="neutral",
-        help="黑白通道混合滤镜预设（neutral / red_filter / orange_filter / yellow_filter / green_filter），默认 neutral",
-    )
-    auto_parser.add_argument(
-        "--provider-dir",
-        default=None,
-        help="可选：外部模型 / 手工蒙版目录（sky.png / plant.png / foreground.png / building.png 等）",
-    )
-    auto_parser.add_argument(
-        "--no-heuristic-fallback",
-        action="store_true",
-        help="外部提供器缺失类别时不回退启发式",
-    )
-    auto_parser.add_argument(
-        "--mask-dir",
-        default=None,
-        help="可选：保存自动检测到的区域蒙版（16 位 PNG；可直接复用为 --provider-dir）",
-    )
-    auto_parser.add_argument(
-        "--dry-run",
-        action="store_true",
-        help="只打印自动计划 / 保存蒙版，不写成品、不应用节点",
-    )
-    auto_parser.add_argument("--quality", type=int, default=95, help="JPEG / WebP 质量 1-100，默认 95")
-    auto_parser.add_argument(
-        "--bit-depth", type=int, choices=(8, 16), default=8, help="导出位深：8（默认）或 16（仅限 PNG/TIFF 无损格式）"
-    )
-    auto_parser.add_argument("--dataset-dir", default=None, help="可选：训练数据集目录（只记录，不训练）")
-    auto_parser.add_argument("--rating", type=int, default=None, help="可选：1-5 星评分")
-    auto_parser.add_argument("--tags", default="", help="可选：逗号分隔的反馈标签")
-    auto_parser.add_argument("--notes", default="", help="可选：反馈备注")
-    auto_parser.add_argument(
-        "--split",
-        choices=("unspecified", "train", "validation", "test"),
-        default="unspecified",
-        help="可选：训练样本划分，默认 unspecified",
-    )
-    auto_parser.set_defaults(handler=_command_auto)
+    if _feature_available("auto"):
+        auto_parser = subparsers.add_parser(
+            "auto",
+            help="自动蒙版与局部规划：根据照片检测天空 / 植被 / 前景 / 建筑并局部调整",
+        )
+        auto_parser.add_argument("input", help="输入照片路径（只读使用）")
+        auto_parser.add_argument(
+            "output",
+            nargs="?",
+            default=None,
+            help="成片输出路径（不能与输入相同；--dry-run 时可省略）",
+        )
+        auto_parser.add_argument("--strength", type=float, default=1.0, help="整体力度 [0, 1.5]，默认 1.0")
+        auto_parser.add_argument(
+            "--monochrome",
+            action="store_true",
+            help="强制将照片按黑白局部方案处理（使用黑白通道混合器 + 暗部前景局部托举）",
+        )
+        auto_parser.add_argument(
+            "--bw-filter",
+            choices=ALLOWED_BW_PRESETS,
+            default="neutral",
+            help="黑白通道混合滤镜预设（neutral / red_filter / orange_filter / yellow_filter / green_filter），默认 neutral",
+        )
+        auto_parser.add_argument(
+            "--provider-dir",
+            default=None,
+            help="可选：外部模型 / 手工蒙版目录（sky.png / plant.png / foreground.png / building.png 等）",
+        )
+        auto_parser.add_argument(
+            "--no-heuristic-fallback",
+            action="store_true",
+            help="外部提供器缺失类别时不回退启发式",
+        )
+        auto_parser.add_argument(
+            "--mask-dir",
+            default=None,
+            help="可选：保存自动检测到的区域蒙版（16 位 PNG；可直接复用为 --provider-dir）",
+        )
+        auto_parser.add_argument(
+            "--dry-run",
+            action="store_true",
+            help="只打印自动计划 / 保存蒙版，不写成品、不应用节点",
+        )
+        auto_parser.add_argument("--quality", type=int, default=95, help="JPEG / WebP 质量 1-100，默认 95")
+        auto_parser.add_argument(
+            "--bit-depth", type=int, choices=(8, 16), default=8, help="导出位深：8（默认）或 16（仅限 PNG/TIFF 无损格式）"
+        )
+        auto_parser.add_argument("--dataset-dir", default=None, help="可选：训练数据集目录（只记录，不训练）")
+        auto_parser.add_argument("--rating", type=int, default=None, help="可选：1-5 星评分")
+        auto_parser.add_argument("--tags", default="", help="可选：逗号分隔的反馈标签")
+        auto_parser.add_argument("--notes", default="", help="可选：反馈备注")
+        auto_parser.add_argument(
+            "--split",
+            choices=("unspecified", "train", "validation", "test"),
+            default="unspecified",
+            help="可选：训练样本划分，默认 unspecified",
+        )
+        auto_parser.set_defaults(handler=_command_auto)
 
-    substyle_parser = subparsers.add_parser(
-        "substyle",
-        help="参考库 / 风格度量 / 参考集校准 / 候选检查（不训练、不改图；当前无执行配方）",
-    )
-    substyle_subparsers = substyle_parser.add_subparsers(
-        dest="substyle_command", required=True
-    )
+    if _feature_available("substyle"):
+        substyle_parser = subparsers.add_parser(
+            "substyle",
+            help="参考库 / 风格度量 / 本地校准 / 候选检查 / 子风格配方应用（7 个配方 recipe_available；校准需在本地生成）",
+        )
+        substyle_subparsers = substyle_parser.add_subparsers(
+            dest="substyle_command", required=True
+        )
 
-    substyle_list_parser = substyle_subparsers.add_parser(
-        "list", help="列出视觉参考库与子风格 ID（当前均为 constraints_only）"
-    )
-    substyle_list_parser.add_argument("--json", action="store_true", help="输出 JSON")
-    substyle_list_parser.set_defaults(handler=_command_substyle)
+        substyle_list_parser = substyle_subparsers.add_parser(
+            "list", help="列出视觉参考库、7 个子风格 ID 与实现状态（均为 recipe_available；校准需本地生成）"
+        )
+        substyle_list_parser.add_argument("--json", action="store_true", help="输出 JSON")
+        substyle_list_parser.set_defaults(handler=_command_substyle)
 
-    substyle_profile_parser = substyle_subparsers.add_parser(
-        "profile", help="计算一张图的风格度量（不改图、不做审美评分）"
-    )
-    substyle_profile_parser.add_argument("image", help="输入照片路径")
-    substyle_profile_parser.add_argument(
-        "--mask", default=None, help="可选：应更清晰区域的蒙版（用于 clarity.mask_* 指标）"
-    )
-    substyle_profile_parser.add_argument(
-        "--max-side", type=int, default=1024, help="分析长边上限（64-8192），默认 1024"
-    )
-    substyle_profile_parser.add_argument("--json", action="store_true", help="输出 JSON")
-    substyle_profile_parser.set_defaults(handler=_command_substyle)
+        substyle_profile_parser = substyle_subparsers.add_parser(
+            "profile", help="计算一张图的风格度量（不改图、不做审美评分）"
+        )
+        substyle_profile_parser.add_argument("image", help="输入照片路径")
+        substyle_profile_parser.add_argument(
+            "--mask", default=None, help="可选：应更清晰区域的蒙版（用于 clarity.mask_* 指标）"
+        )
+        substyle_profile_parser.add_argument(
+            "--max-side", type=int, default=1024, help="分析长边上限（64-8192），默认 1024"
+        )
+        substyle_profile_parser.add_argument("--json", action="store_true", help="输出 JSON")
+        substyle_profile_parser.set_defaults(handler=_command_substyle)
 
-    substyle_calibrate_parser = substyle_subparsers.add_parser(
-        "calibrate", help="用本地参考图目录校准子风格（只做描述统计 / 观测包络，不训练）"
-    )
-    substyle_calibrate_parser.add_argument("substyle", help="子风格 ID（见 substyle list）")
-    substyle_calibrate_parser.add_argument(
-        "image_directory", help="本地参考图目录（不递归；建议 8-20 张、多场景）"
-    )
-    substyle_calibrate_parser.add_argument(
-        "--mask-dir",
-        default=None,
-        help="可选：蒙版目录；按 image_dir 中图片的同名主干找 .png/.tif/.tiff",
-    )
-    substyle_calibrate_parser.add_argument(
-        "--max-side", type=int, default=1024, help="分析长边上限（64-8192），默认 1024"
-    )
-    substyle_calibrate_parser.add_argument(
-        "--output", default=None, help="可选：保存校准 JSON 的路径（检查时使用）"
-    )
-    substyle_calibrate_parser.add_argument(
-        "--source-note", default="", help="可选：来源 / 分组备注（不要写敏感路径）"
-    )
-    substyle_calibrate_parser.add_argument("--json", action="store_true", help="输出 JSON")
-    substyle_calibrate_parser.set_defaults(handler=_command_substyle)
+        substyle_calibrate_parser = substyle_subparsers.add_parser(
+            "calibrate", help="用本地参考图目录校准子风格（只做描述统计 / 观测包络，不训练）"
+        )
+        substyle_calibrate_parser.add_argument("substyle", help="子风格 ID（见 substyle list）")
+        substyle_calibrate_parser.add_argument(
+            "image_directory", help="本地参考图目录（不递归；建议 8-20 张、多场景）"
+        )
+        substyle_calibrate_parser.add_argument(
+            "--mask-dir",
+            default=None,
+            help="可选：蒙版目录；按 image_dir 中图片的同名主干找 .png/.tif/.tiff",
+        )
+        substyle_calibrate_parser.add_argument(
+            "--max-side", type=int, default=1024, help="分析长边上限（64-8192），默认 1024"
+        )
+        substyle_calibrate_parser.add_argument(
+            "--output", default=None, help="可选：保存校准 JSON 的路径（检查时使用）"
+        )
+        substyle_calibrate_parser.add_argument(
+            "--source-note", default="", help="可选：来源 / 分组备注（不要写敏感路径）"
+        )
+        substyle_calibrate_parser.add_argument("--json", action="store_true", help="输出 JSON")
+        substyle_calibrate_parser.set_defaults(handler=_command_substyle)
 
-    substyle_check_parser = substyle_subparsers.add_parser(
-        "check", help="检查候选成片是否落在子风格参考观测包络内"
-    )
-    substyle_check_parser.add_argument("substyle", help="子风格 ID")
-    substyle_check_parser.add_argument("calibration", help="校准 JSON 路径")
-    substyle_check_parser.add_argument("image", help="候选成片路径")
-    substyle_check_parser.add_argument(
-        "--mask", default=None, help="可选：应更清晰区域的蒙版（clarity_asymmetry 需要）"
-    )
-    substyle_check_parser.add_argument("--json", action="store_true", help="输出 JSON")
-    substyle_check_parser.set_defaults(handler=_command_substyle)
+        substyle_check_parser = substyle_subparsers.add_parser(
+            "check", help="检查候选成片是否落在子风格参考观测包络内"
+        )
+        substyle_check_parser.add_argument("substyle", help="子风格 ID")
+        substyle_check_parser.add_argument("calibration", help="校准 JSON 路径")
+        substyle_check_parser.add_argument("image", help="候选成片路径")
+        substyle_check_parser.add_argument(
+            "--mask", default=None, help="可选：应更清晰区域的蒙版（clarity_asymmetry 需要）"
+        )
+        substyle_check_parser.add_argument("--json", action="store_true", help="输出 JSON")
+        substyle_check_parser.set_defaults(handler=_command_substyle)
 
-    substyle_apply_parser = substyle_subparsers.add_parser(
-        "apply", help="以子风格驱动自动蒙版并应用非生成式配方，导出成片"
-    )
-    substyle_apply_parser.add_argument("substyle", help="子风格 ID（见 substyle list）")
-    substyle_apply_parser.add_argument("input", help="输入照片路径")
-    substyle_apply_parser.add_argument("output", help="输出成片路径（不能覆盖原图）")
-    substyle_apply_parser.add_argument(
-        "--strength", type=float, default=1.0, help="整体力度 [0, 1.5]，默认 1.0"
-    )
-    substyle_apply_parser.add_argument(
-        "--monochrome",
-        action="store_true",
-        help="强制按黑白模式执行当前子风格",
-    )
-    substyle_apply_parser.add_argument(
-        "--bw-filter",
-        choices=ALLOWED_BW_PRESETS,
-        default=None,
-        help="可选：覆盖黑白子风格的光学滤镜预设",
-    )
-    substyle_apply_parser.add_argument(
-        "--mask",
-        default=None,
-        help="可选：defined_region 应更清晰区域蒙版路径",
-    )
-    substyle_apply_parser.add_argument(
-        "--provider-dir",
-        default=None,
-        help="可选：外部模型或手工蒙版目录（DirectoryMaskProvider）",
-    )
-    substyle_apply_parser.add_argument(
-        "--no-heuristic-fallback",
-        action="store_true",
-        help="禁用启发式蒙版回退（仅使用外部提供器）",
-    )
-    substyle_apply_parser.add_argument(
-        "--replace-style",
-        action=argparse.BooleanOptionalAction,
-        default=True,
-        help="替换已有 style:* 风格基底节点（默认开启，可用 --no-replace-style 关闭）",
-    )
-    substyle_apply_parser.add_argument(
-        "--calibration",
-        default=None,
-        help="可选：导出后立即使用该校准 JSON 检查成片",
-    )
-    substyle_apply_parser.add_argument(
-        "--quality", type=int, default=95, help="JPEG / WebP 质量 1-100，默认 95"
-    )
-    substyle_apply_parser.add_argument(
-        "--bit-depth",
-        type=int,
-        choices=(8, 16),
-        default=8,
-        help="导出位深：8（默认）或 16（仅限 PNG / TIF / TIFF）",
-    )
-    substyle_apply_parser.add_argument("--json", action="store_true", help="输出 JSON")
-    substyle_apply_parser.set_defaults(handler=_command_substyle)
-    substyle_parser.set_defaults(handler=_command_substyle)
+        substyle_apply_parser = substyle_subparsers.add_parser(
+            "apply", help="以子风格驱动自动蒙版并应用非生成式配方，导出成片"
+        )
+        substyle_apply_parser.add_argument("substyle", help="子风格 ID（见 substyle list）")
+        substyle_apply_parser.add_argument("input", help="输入照片路径")
+        substyle_apply_parser.add_argument("output", help="输出成片路径（不能覆盖原图）")
+        substyle_apply_parser.add_argument(
+            "--strength", type=float, default=1.0, help="整体力度 [0, 1.5]，默认 1.0"
+        )
+        substyle_apply_parser.add_argument(
+            "--monochrome",
+            action="store_true",
+            help="强制按黑白模式执行当前子风格",
+        )
+        substyle_apply_parser.add_argument(
+            "--bw-filter",
+            choices=ALLOWED_BW_PRESETS,
+            default=None,
+            help="可选：覆盖黑白子风格的光学滤镜预设",
+        )
+        substyle_apply_parser.add_argument(
+            "--mask",
+            default=None,
+            help="可选：defined_region 应更清晰区域蒙版路径",
+        )
+        substyle_apply_parser.add_argument(
+            "--provider-dir",
+            default=None,
+            help="可选：外部模型或手工蒙版目录（DirectoryMaskProvider）",
+        )
+        substyle_apply_parser.add_argument(
+            "--no-heuristic-fallback",
+            action="store_true",
+            help="禁用启发式蒙版回退（仅使用外部提供器）",
+        )
+        substyle_apply_parser.add_argument(
+            "--replace-style",
+            action=argparse.BooleanOptionalAction,
+            default=True,
+            help="替换已有 style:* 风格基底节点（默认开启，可用 --no-replace-style 关闭）",
+        )
+        substyle_apply_parser.add_argument(
+            "--calibration",
+            default=None,
+            help="可选：导出后立即使用该校准 JSON 检查成片",
+        )
+        substyle_apply_parser.add_argument(
+            "--quality", type=int, default=95, help="JPEG / WebP 质量 1-100，默认 95"
+        )
+        substyle_apply_parser.add_argument(
+            "--bit-depth",
+            type=int,
+            choices=(8, 16),
+            default=8,
+            help="导出位深：8（默认）或 16（仅限 PNG / TIF / TIFF）",
+        )
+        substyle_apply_parser.add_argument("--json", action="store_true", help="输出 JSON")
+        substyle_apply_parser.set_defaults(handler=_command_substyle)
+        substyle_parser.set_defaults(handler=_command_substyle)
 
-    studio_parser = subparsers.add_parser(
-        "studio",
-        help="启动本地零构建 Web 交互调色台（1024px 预览代理 + A/B 打分导出）",
-    )
-    studio_parser.add_argument(
-        "image", nargs="?", default=None, help="可选：启动时加载的本地图片路径"
-    )
-    studio_parser.add_argument(
-        "--host", default="127.0.0.1", help="绑定地址，默认 127.0.0.1（本机 loopback）"
-    )
-    studio_parser.add_argument(
-        "--port", type=int, default=8765, help="监听端口，默认 8765"
-    )
-    studio_parser.add_argument(
-        "--dataset-dir",
-        default="build/studio_training",
-        help="A/B 成对训练样本输出目录，默认 build/studio_training",
-    )
-    studio_parser.add_argument(
-        "--store",
-        default="build/studio_projects",
-        help="本地工程存储目录，默认 build/studio_projects",
-    )
-    studio_parser.add_argument(
-        "--export-dir",
-        default=None,
-        help="可选：成片导出目录（默认 build/studio_exports；服务端会拒绝写到该目录之外或覆盖原图）",
-    )
-    studio_parser.add_argument(
-        "--calibration",
-        default=None,
-        help="可选：启动时加载的本地子风格校准 JSON 路径",
-    )
-    studio_parser.set_defaults(handler=_command_studio)
+    if _feature_available("studio"):
+        studio_parser = subparsers.add_parser(
+            "studio",
+            help="启动本地零构建 Web 交互调色台（1024px 预览代理 + A/B 打分导出）",
+        )
+        studio_parser.add_argument(
+            "image", nargs="?", default=None, help="可选：启动时加载的本地图片路径"
+        )
+        studio_parser.add_argument(
+            "--host", default="127.0.0.1", help="绑定地址，默认 127.0.0.1（本机 loopback）"
+        )
+        studio_parser.add_argument(
+            "--port", type=int, default=8765, help="监听端口，默认 8765"
+        )
+        studio_parser.add_argument(
+            "--dataset-dir",
+            default="build/studio_training",
+            help="A/B 成对训练样本输出目录，默认 build/studio_training",
+        )
+        studio_parser.add_argument(
+            "--store",
+            default="build/studio_projects",
+            help="本地工程存储目录，默认 build/studio_projects",
+        )
+        studio_parser.add_argument(
+            "--export-dir",
+            default=None,
+            help="可选：成片导出目录（默认 build/studio_exports；服务端会拒绝写到该目录之外或覆盖原图）",
+        )
+        studio_parser.add_argument(
+            "--calibration",
+            default=None,
+            help="可选：启动时加载的本地子风格校准 JSON 路径",
+        )
+        studio_parser.set_defaults(handler=_command_studio)
 
     return parser
 
@@ -932,18 +1028,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         return int(args.handler(args))
-    except (
-        ImageIOError,
-        AdjustmentError,
-        AnalysisError,
-        ContentPolicyError,
-        EditorError,
-        MaskError,
-        StudioError,
-        SubstyleError,
-        OSError,
-        ValueError,
-    ) as exc:
+    except _command_error_types() as exc:
         print(f"错误：{exc}", file=sys.stderr)
         return 1
 
