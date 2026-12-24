@@ -198,8 +198,8 @@ original (read-only) ─► ProxyPreviewSession (≤1024 proxy + node prefix cac
 | [docs/auto-masks.md](docs/auto-masks.md) | Heuristic vs external-model mask paths, `AutoMaskPlanner` rules, coverage thresholds, validation, known limits |
 | [docs/research/perceptual-soft-looks.md](docs/research/perceptual-soft-looks.md) | Research and design record for perceptual soft looks |
 | [README.md](README.md) | Chinese primary README (more detail than this page) |
-| [HANDOFF.md](HANDOFF.md) · [NEXT_STEPS.md](NEXT_STEPS.md) · [PROGRESS.md](PROGRESS.md) · [CLAUDE.md](CLAUDE.md) | Handoff, next-step plan, progress, long-term engineering rules |
-| [.cursor/skills/ai-photo-post-processing/SKILL.md](.cursor/skills/ai-photo-post-processing/SKILL.md) | Plain-language field guide: 10-minute start, Studio, common tasks, troubleshooting, red lines |
+| [CLAUDE.md](CLAUDE.md) | Product intent and test command |
+| [.cursor/skills/ai-photo-post-processing/SKILL.md](.cursor/skills/ai-photo-post-processing/SKILL.md) | Plain-language field guide: 10-minute start, Studio, common tasks, troubleshooting |
 
 ## Roadmap
 

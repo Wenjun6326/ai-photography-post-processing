@@ -2,8 +2,8 @@
 
 > 本文档记录第九阶段参考库 / 度量基础与第十一阶段升级内容（抗 8×8 JPEG 块伪影清晰度、
 > 场景准入 vs 后期可调双层 IQR 软校准、7 个子风格主导的非生成式配方总控与 `TrainingSample 1.1`）。
-> 关联文件：[`NEXT_STEPS.md`](../NEXT_STEPS.md)、[`HANDOFF.md`](../HANDOFF.md)、[`PROGRESS.md`](../PROGRESS.md)、
-> [`CLAUDE.md`](../CLAUDE.md)、`ai_photography/substyles/`、`examples/substyle_workflow.py`。
+> 关联文件：[`CLAUDE.md`](../CLAUDE.md)、[`README.md`](../README.md)、
+> `ai_photography/substyles/`、`examples/substyle_workflow.py`。
 >
 > 当前版本：`0.11.0`；测试：**330 个全部通过**。
 > 第十一阶段已为 7 个子风格提供确定性非生成式启发式配方（`implementation_status="recipe_available"`，
@@ -457,9 +457,7 @@ python main.py substyle profile examples/output/demo_synthetic_source.jpg --json
 
 ### 8.2 下一步建议（按顺序）
 
-> 完整执行计划、参数建议、验收标准与默认决策见 [`NEXT_STEPS.md`](../NEXT_STEPS.md)；
-> 默认顺序为 Stage 10 原语 → （用户并行）参考集 → Stage 11 校准 / 配方 → Stage 12
-> UI / Agent / `mono`。参考集未到不写配方、不伪造校准。
+> 后续方向见 [`README.md`](../README.md) 路线图。参考集校准需在本地生成，不要伪造校准数据。
 
 1. **先实现非生成式原语（Stage 10，可立即开始）**：`ClarityEffect`（局部微对比 /
    清晰度分配，支持蒙版，需验证无白边 / 光晕 / 裁切 / 噪点）与 `SplitToneEffect`

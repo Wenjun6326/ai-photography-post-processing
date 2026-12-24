@@ -1,12 +1,12 @@
 ---
 name: ai-photo-post-processing
-description: 真实照片后期工程实战手册（ai-photography-post-processing）。用大白话指导调色、修画面硬伤（死黑、油腻、白边光晕、暗部色带、偏色）、RAW/16 位导出、黑白滤镜、清晰度、冷暖分离、7 个子风格配方与双层软校准、TrainingSample 1.1 成对训练数据，以及 Stage 12 本地零构建 Web 调色台（路径加载、快速预览、A/B 打分导出）的使用与排障。不管黑猫白猫，把照片修得真实好看、测试跑通就是好猫。
+description: 真实照片后期工程实战手册（ai-photography-post-processing）。用大白话指导调色、修画面硬伤（死黑、油腻、白边光晕、暗部色带、偏色）、RAW/16 位导出、黑白滤镜、清晰度、冷暖分离、7 个子风格配方与双层软校准、TrainingSample 1.1 成对训练数据，以及 Stage 12 本地零构建 Web 调色台（路径加载、快速预览、A/B 打分导出）的使用与排障。
 ---
 
 # 真实照片后期实战手册
 
 > 一句话：**真实照片，真实后期**。不重画、不造假；每一步能反悔、能解释；修得好看、测试过、跑得动。
-> 完整文档：`README.md`、`docs/studio.md`、`docs/performance.md`、`docs/substyles.md`、`docs/auto-masks.md`。
+> 产品意图见 `CLAUDE.md`。完整文档：`README.md`、`docs/studio.md`、`docs/performance.md`、`docs/substyles.md`、`docs/auto-masks.md`。
 
 ## 1. 这是什么 / 不是什么
 
@@ -80,22 +80,6 @@ Studio 是**路径加载**：在左侧输入本机照片路径（或启动时带
 - `ai_photography/studio/`：`state.py`（`StudioState` 状态机 + 导出 / 校准 / 候选 / 工程）、`server.py`（标准库 HTTP 路由）、`static/`（零构建单页）。
 - `main.py`（CLI）、`examples/`、`docs/`、`ai_photography/tests/`、`scripts/bench_studio.py`（性能基准）。
 
-## 7. 红线与常见坑
+## 7. 已知边界
 
-1. **不生成式**：不重绘、不换天、不造太阳实体、不增删物体、不改结构纹理；`clarity` 严格仅正向（不做假景深）；不把内容编辑伪装成普通效果。
-2. **原图只读**：永远不覆盖原图；成片另存；Studio 导出不能写回原路径，且限制在 `--export-dir` 内。
-3. **所有编辑走 `Editor`**：经 `ContentGuard` 预检与只追加 `AuditLog`，支持撤销 / 重做 / 启停 / 改参数；不要绕过入口偷改像素；预览拖动是暂态，`commit` 才写历史 / 审计。
-4. **不虚构能力**：未实现就写“尚未实现”；不伪造校准 JSON、不把启发式当语义分割、不把 `pass` 当审美正确；参考图不入库、作品版权归原作者。
-5. **99% 代码注释禁令**：不写叙述性行内注释，不用 `# noqa` / `# pragma: no cover` 遮根因；用清晰命名、类型注解、结构与真实测试表达约束。
-6. **不提交私货**：用户照片、参考图、`build/`（含 `studio_training` / `studio_projects` / `studio_exports` / `calibrations`）、临时脚本、`__pycache__`、密钥不进 Git；文档不出现本机绝对路径。
-7. **Studio 是本地信任工具**：路径加载 / 校准路径是本地信任输入；没有 token / 上传 / 多用户隔离；默认 loopback，`--host 0.0.0.0` 仅可信局域网；不要在不可信网络暴露。
-8. **改事实就同步文档**：新操作 → `agent/catalog.py` + 测试 + README / docs；新子风格 → `docs/substyles.md`；Studio 改动 → `docs/studio.md`；性能数字 → `docs/performance.md`；收尾同步 HANDOFF / NEXT_STEPS / PROGRESS / CLAUDE。
-9. **Stage 12 已知边界**：无 LLM / 训练 / 权重 / 内置分割模型；启发式有误判（亮山脊、绿墙、深色背景）；12MP 全尺寸渲染吃内存；CPU 导出秒级到十几秒；无真实参考集校准结果；快速预览是 320px JPEG 近似、只用于拖动，松手与导出走完整质量。
-
-## 8. 交付前检查清单
-
-- [ ] 全量 `unittest` 通过（以最终冻结为准）；没有跳过或遗留失败；`node --check ai_photography/studio/static/app.js`。
-- [ ] README / docs / SKILL 里的数字、文件、命令与实际一致；不写“无配方 / 全部 constraints_only”。
-- [ ] 新链接全部存在；`git diff --check` 干净；无本机路径、用户照片名、`build/` 产物入库。
-- [ ] 限制与未实现项照实写；性能数字注明环境 / 场景 / 口径，不写“所有情况 1000×”。
-- [ ] 截图只使用合成演示图，内容无本机路径 / 个人信息。
+无 LLM / 训练 / 权重 / 内置分割模型；启发式蒙版可能误判亮山脊、绿墙、深色背景；12MP 全尺寸渲染吃内存；CPU 导出从数秒到十几秒；真实参考集校准需在本地生成；快速预览是 320px JPEG 近似，只用于拖动，松手与导出走完整质量。
