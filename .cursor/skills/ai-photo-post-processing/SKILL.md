@@ -21,6 +21,7 @@ python -m pip install -r requirements.txt
 python main.py demo                         # 生成合成演示图，跑通编辑链路
 python main.py studio                       # 启动本地调色台，浏览器打开 http://127.0.0.1:8765
 python main.py studio examples/output/demo_synthetic_source.jpg --port 8765
+python -m ai_photography.studio.launcher    # 一键启动：端口占用自动回退，就绪后打开浏览器
 python -m unittest discover -s ai_photography/tests -t .    # 全量测试（以最终数字为准）
 ```
 

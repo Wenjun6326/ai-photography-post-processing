@@ -54,6 +54,8 @@ saturation 驱动自然饱和度、contrast 驱动柔和对比；可用 --look f
 HTML/CSS/JS）：默认绑定 127.0.0.1，1024px 实时预览代理缓存，滑块松手提交，
 支持 7 子风格 / 9 预设 / 自动蒙版、Before/After、归一化蒙版画笔、双层软 IQR
 校准检查、A/B 多候选打分导出 TrainingSample 1.1 与全尺寸无损导出。
+Windows 一键包使用 ``python -m ai_photography.studio.launcher``：绑定
+127.0.0.1，端口占用时自动改用空闲端口，服务就绪后打开默认浏览器。
 """
 
 from __future__ import annotations

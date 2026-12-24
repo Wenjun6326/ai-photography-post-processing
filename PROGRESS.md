@@ -4,7 +4,7 @@
 > [`HANDOFF.md`](HANDOFF.md)、[`NEXT_STEPS.md`](NEXT_STEPS.md)、[`CLAUDE.md`](CLAUDE.md)、[`README.md`](README.md)。
 >
 > 最近更新：2026-12-20（Asia/Shanghai，第十二阶段完成并同步全套交接文档）。
-> 当前版本：`0.12.1`；测试：**367 个全部通过**；当前阶段：**第十二阶段已完成，并在 `grokbot-main` 上补了自动调色、快速预览与惰性导入**（未合入 `main`）。
+> 当前版本：`0.12.1`；测试：**373 个全部通过**；当前阶段：**第十二阶段已完成**。另增 Windows 一键 Studio 独立包（启动器、PyInstaller、买家中英说明）；不导出或出售静态 `.cube` LUT 包。
 > 下一步执行计划见 [`NEXT_STEPS.md`](NEXT_STEPS.md)；交接优先读 [`HANDOFF.md`](HANDOFF.md)。
 
 ## 1. 一句话状态
