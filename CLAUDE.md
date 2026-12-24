@@ -248,6 +248,10 @@ python -m examples.substyle_workflow list
 # 第十二阶段：本地零构建 Web 调色台（默认 127.0.0.1，--host 0.0.0.0 打印局域网访问提示）
 python3 main.py studio
 python3 main.py studio 输入照片 --port 8765 --dataset-dir build/studio_training --store build/studio_projects
+python3 -m ai_photography.studio.launcher
+
+# Windows 一键包（需 requirements-build.txt 中的 pyinstaller；运行依赖仍只有 numpy / opencv / rawpy）
+# pwsh scripts/build_windows.ps1
 
 # 查看 Git 状态与远程
 git status
@@ -361,4 +365,4 @@ CLAUDE.md                  # 本文件：长期规则与阶段状态
 - **归一化蒙版与预览代理（第十二阶段确立）**：`MaskManager` 五类几何 / 画笔蒙版支持 `normalized=True` 的 `[0, 1]` 相对坐标（画笔 / 径向半径按短边比例），`normalized=False` 必须保持原像素坐标行为；`MaskManager.resize(mask, width, height)` 用于预览与全尺寸蒙版重采样。`ProxyPreviewSession` 只从只读 `Editor.original` 构建长边 ≤ 1024px 只读预览（不放大、不改原图）；按节点列表前缀缓存中间 float32 缓冲，节点签名必须包含 id / enabled / adjustment / 蒙版身份，保证缓存命中且与全新渲染一致；`preview_nodes` / `preview_adjustment` 绝不能写 `History` / `AuditLog`，`commit` 才通过 `Editor` 公开 API 写入一次；导出始终走 `Editor.export(..., bit_depth=8|16)` 全尺寸渲染，绝不导出预览代理。
 - **本地 Web 调色台（第十二阶段确立）**：`studio/` 只使用 Python 标准库 `http.server` + 原生 HTML/CSS/JS，不引入 React / Vite / npm 或新运行时依赖；默认只绑定 `127.0.0.1`，显式 `--host 0.0.0.0` 才打印局域网提示；所有像素变更仍经 `Editor` 公开 API 与 `ContentGuard`；服务端导出只允许写到调色台导出目录（默认 `build/studio_exports`）、默认拒绝覆盖已有文件、禁止覆盖原图（`SourceOverwriteError` / 403），并拒绝 `..` 路径穿越与目录外绝对路径；A/B 2–4 候选导出必须走 `TrainingDataset.add_comparison_group` 生成带 `comparison_group_id` / `candidate_rank` 的 `TrainingSample 1.1`；不能伪造本地校准结果或把校准检查说成审美评分。
 - **版本**：`ai_photography.__version__ == "0.12.1"`；后续阶段完成后应升级版本号并同步 README / 本文件 / 测试数量。
-- **测试**：仍使用标准库 `unittest`，不新增测试框架依赖；当前 **367 个测试**全部通过（含第八阶段 `test_auto_masks_stage8.py` 23 个、第九阶段 `test_substyles_stage9.py` 15 个、第十阶段 `test_stage10_primitives_and_io.py` 12 个、第十一阶段 `test_stage11_substyle_driver_and_schema.py` 11 个、第十二阶段 `test_stage12_normalized_masks_and_proxy.py` 12 个与 `test_stage12_studio_http.py` 10 个、自动调色自适应 `test_algorithm_optimize.py` 6 个、快速预览 4 个、惰性导入 5 个）。运行依赖为 `numpy` + `opencv-python-headless` + `rawpy`（SQLite 用标准库 `sqlite3`；Web 调色台用标准库 `http.server`；工具层 JSON Schema 校验为自研，无 `jsonschema` / LLM SDK 依赖）。
+- **测试**：仍使用标准库 `unittest`，不新增测试框架依赖；当前 **373 个测试**全部通过（含第八阶段 `test_auto_masks_stage8.py` 23 个、第九阶段 `test_substyles_stage9.py` 15 个、第十阶段 `test_stage10_primitives_and_io.py` 12 个、第十一阶段 `test_stage11_substyle_driver_and_schema.py` 11 个、第十二阶段 `test_stage12_normalized_masks_and_proxy.py` 12 个与 `test_stage12_studio_http.py` 10 个、自动调色自适应 `test_algorithm_optimize.py` 6 个、快速预览 4 个、惰性导入 5 个、Studio 一键启动 `test_studio_launcher.py` 6 个）。运行依赖为 `numpy` + `opencv-python-headless` + `rawpy`（SQLite 用标准库 `sqlite3`；Web 调色台用标准库 `http.server`；工具层 JSON Schema 校验为自研，无 `jsonschema` / LLM SDK 依赖）。Windows 打包依赖 `pyinstaller` 只放在 `requirements-build.txt`。

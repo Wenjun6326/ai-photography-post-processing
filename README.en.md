@@ -3,7 +3,7 @@
 **Real photos. Real post-processing.**
 
 ![version](https://img.shields.io/badge/version-0.12.1-2f6f4e?style=flat-square)
-![tests](https://img.shields.io/badge/tests-367%20passing-2f6f4e?style=flat-square)
+![tests](https://img.shields.io/badge/tests-373%20passing-2f6f4e?style=flat-square)
 ![non-generative](https://img.shields.io/badge/non--generative-no%20diffusion-8a5a2b?style=flat-square)
 ![cpu](https://img.shields.io/badge/CPU%20only-no%20GPU-44546a?style=flat-square)
 ![deps](https://img.shields.io/badge/deps-3%20%C2%B7%20numpy%20opencv%20rawpy-44546a?style=flat-square)
@@ -42,6 +42,7 @@ python main.py demo
 # 3) Launch the local Studio and open http://127.0.0.1:8765 — enter a local image path on the left
 python main.py studio
 python main.py studio examples/output/demo_synthetic_source.jpg
+python -m ai_photography.studio.launcher
 
 # 4) Run the full test suite (no pytest, network, or GPU needed)
 python -m unittest discover -s ai_photography/tests -t .
@@ -177,7 +178,8 @@ original (read-only) ─► ProxyPreviewSession (≤1024 proxy + node prefix cac
 
 ## Quality and validation
 
-- **Automated tests**: `python -m unittest discover -s ai_photography/tests -t .` → **367 tests passing** (Stage 12 baseline 352, plus 6 auto-grade tests, 4 fast-preview tests, and 5 lean-import tests); stdlib `unittest`, no pytest / network / GPU / models. No flaky timing assertions. Performance lives in docs.
+- **Automated tests**: `python -m unittest discover -s ai_photography/tests -t .` → **373 tests passing** (Stage 12 baseline 352, plus 6 auto-grade tests, 4 fast-preview tests, 5 lean-import tests, and 6 Studio launcher tests); stdlib `unittest`, no pytest / network / GPU / models. No flaky timing assertions. Performance lives in docs.
+- **Windows one-click bundle**: `WriteCould-Studio-Windows.zip` needs no Python install. It binds localhost, picks a free port if `8765` is busy, and opens the default browser when ready. Buyer guides: [docs/studio-quickstart-en.md](docs/studio-quickstart-en.md) and [docs/studio-quickstart-zh.md](docs/studio-quickstart-zh.md). WriteCould is an adaptive grading engine for developing a personal style, not a static filter pack.
 - **Fast preview performance** (local, synthetic 12MP): rerun on 2026-12-23 with `python scripts/bench_studio.py --runs 3 --full-runs 1`. Median 320px fast preview **16.5 ms** when changing the last split-tone node, **25.7 ms** after clarity, **2.5 ms** on a same-state cache hit; 1024px full preview about **649–809 ms**; commit **821 ms**; full-resolution 9-node render **27.8 s**. Fast preview is about **1080–1680×** vs full-resolution render and **31–39×** vs 1024px preview. See [docs/performance.md](docs/performance.md).
 - **Stage 12 code size vs the old cloud Studio**: current `ai_photography/studio/` is 7 source files, **3029** lines. The old Studio in worktree `cloud/stage-10-11` is 7 source files, **8437** lines. This is a line-count comparison, not a claim of equal features.
 - **"Delete half and it still runs"**: `python scripts/lean_core_check.py --full-tests` passed on 2026-12-23. Production Python plus Studio static assets went from **22942** lines to **8120**, a **64.6%** cut. The trimmed core passed **200** tests; the full install uses the current suite. See [docs/lean-core.md](docs/lean-core.md).
@@ -189,6 +191,7 @@ original (read-only) ─► ProxyPreviewSession (≤1024 proxy + node prefix cac
 | Document | Contents |
 | --- | --- |
 | [docs/studio.md](docs/studio.md) | Studio manual + technical reference: launch/args, UI tour, workflows, HTTP routes, fast preview, normalised masks & `ProxyPreviewSession`, local trust model, privacy/storage, limits, troubleshooting, Stage 11 recipes/calibration integration |
+| [docs/studio-quickstart-en.md](docs/studio-quickstart-en.md) · [docs/studio-quickstart-zh.md](docs/studio-quickstart-zh.md) | Windows bundle buyer guides: double-click launch, adaptive auto-grade, brush masks, RAW / 16-bit export, A/B ratings and style metrics |
 | [docs/performance.md](docs/performance.md) | Benchmark method, environment, 12MP numbers, fast-preview honesty and limits, reproduction (`scripts/bench_studio.py`), export cost |
 | [docs/lean-core.md](docs/lean-core.md) | Optional-pack trimming / "delete half" experiment: removed ratio, remaining core, core tests & CLI, import time, reproduce script, limits |
 | [docs/substyles.md](docs/substyles.md) | 9 reference sources, 7 substyles and operation logic, 52 metrics, two-tier soft IQR calibration, recipe/check semantics, limits |

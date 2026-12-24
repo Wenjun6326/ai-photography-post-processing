@@ -3,7 +3,7 @@
 **真实照片，真实后期。** · Real photos, real post-processing.
 
 ![version](https://img.shields.io/badge/version-0.12.1-2f6f4e?style=flat-square)
-![tests](https://img.shields.io/badge/tests-367%20passing-2f6f4e?style=flat-square)
+![tests](https://img.shields.io/badge/tests-373%20passing-2f6f4e?style=flat-square)
 ![non-generative](https://img.shields.io/badge/non--generative-no%20diffusion-8a5a2b?style=flat-square)
 ![cpu](https://img.shields.io/badge/CPU%20only-no%20GPU-44546a?style=flat-square)
 ![deps](https://img.shields.io/badge/deps-3%20%C2%B7%20numpy%20opencv%20rawpy-44546a?style=flat-square)
@@ -50,6 +50,7 @@ python main.py demo
 # 3) 打开本地 Studio 调色台：浏览器访问 http://127.0.0.1:8765，在左侧输入本地图片路径加载
 python main.py studio
 python main.py studio examples/output/demo_synthetic_source.jpg    # 也可启动时预加载
+python -m ai_photography.studio.launcher                           # 一键启动：端口占用时自动换端口，就绪后打开浏览器
 
 # 4) 运行全部测试（无需 pytest / 网络 / GPU）
 python -m unittest discover -s ai_photography/tests -t .
@@ -101,6 +102,7 @@ python main.py substyle check mono_quiet build/calibrations/mono_quiet.json 输�
 - **A/B 候选与训练导出**：保存 2–4 个同原图候选（各带预览快照），1–5 星评分并排定名次，一键导出带 `comparison_group_id` / `candidate_rank` 的 `TrainingSample 1.1` 成对训练组。
 - **工程与导出**：工程存入本地 SQLite（完整历史、蒙版、审计、导出记录）；成片支持 8-bit JPG/PNG 与 16-bit PNG/TIFF，全尺寸渲染，默认写到 `build/studio_exports/`（`--export-dir` 可改），默认不覆盖已有文件，永不覆盖原图。
 - **仅本机**：默认只绑定 `127.0.0.1`；显式 `--host 0.0.0.0` 才开放局域网并打印访问提示（Studio 无 TLS、无 token；仅限可信网络）。
+- **Windows 一键包**：`WriteCould-Studio-Windows.zip` 免装 Python；双击后绑定本机、端口占用时自动换端口、就绪后打开浏览器。买家说明见 [docs/studio-quickstart-zh.md](docs/studio-quickstart-zh.md) / [docs/studio-quickstart-en.md](docs/studio-quickstart-en.md)。WriteCould 是按照片自适应的调色引擎，用来形成个人风格，不是固定滤镜包。
 
 ![子风格基底、52 项度量与校准检查（合成演示图，非真实照片）](docs/images/studio-substyle-check.png)
 
@@ -208,7 +210,8 @@ python main.py substyle check mono_quiet build/calibrations/mono_quiet.json 输�
 | 持久化与数据 | `storage/`、`training/` | SQLite 工程、原图副本、蒙版文件、完整性校验；`TrainingSample 1.1` 与成对组导出 |
 | 工具接口 | `agent/` | 30 个工具的 JSON Schema、OpenAI-compatible 清单、`tool_calls` 解析、确认门控；不调用 LLM |
 | 本地调色台 | `studio/`、`core/proxy.py` | `state.py` 状态机（加载 / 风格 / 蒙版 / 校准 / 候选 / 工程 / 导出 / 快速预览）；`server.py`（标准库 HTTP 路由）；零构建 `static/` |
-| 入口 | `main.py`、`examples/` | CLI（`edit / demo / analyze / tools / looks / style / auto / substyle / studio`）与各阶段可运行示例 |
+| 入口 | `main.py`、`examples/`、`studio/launcher.py` | CLI（`edit / demo / analyze / tools / looks / style / auto / substyle / studio`）、一键启动器与各阶段可运行示例 |
+| Windows 打包 | `packaging/`、`scripts/build_windows.ps1` | PyInstaller 独立目录包 `WriteCould-Studio-Windows.zip`（含 LICENSE 与中英快速上手）；`pyinstaller` 只在 `requirements-build.txt` |
 
 **可选功能包与核心的边界**：`substyles/`、`agent/`、`storage/`、`training/`、`auto/`、`studio/`、`masks/heuristic.py + directory.py` 是可裁剪的可选切片；核心（`Editor`、`Pipeline`、调整、效果、几何 / 画笔蒙版、分析、I/O、风格预设、守卫 / 审计 / 历史）可独立运行。仓库已有惰性导入解耦与 `scripts/lean_core_check.py` 验证脚本；删除可选包后核心仍能编辑、导出并通过核心测试。数字、命令与限制见 **[docs/lean-core.md](docs/lean-core.md)**。
 
@@ -216,7 +219,7 @@ python main.py substyle check mono_quiet build/calibrations/mono_quiet.json 输�
 
 ## 质量与验证
 
-**自动化测试**：`python -m unittest discover -s ai_photography/tests -t .` → **367 个测试全部通过**（Stage 12 基线 352，自动调色 6 个，快速预览 4 个，惰性导入 5 个）；`unittest` 标准库，无 pytest / 网络 / GPU / 模型依赖。测试不做易波动的时间断言，性能只记录在文档。
+**自动化测试**：`python -m unittest discover -s ai_photography/tests -t .` → **373 个测试全部通过**（Stage 12 基线 352，自动调色 6 个，快速预览 4 个，惰性导入 5 个，Studio 一键启动 6 个）；`unittest` 标准库，无 pytest / 网络 / GPU / 模型依赖。测试不做易波动的时间断言，性能只记录在文档。
 
 **快速预览性能（本机实测，合成 12MP 图）**：2026-12-23 复跑 `python scripts/bench_studio.py --runs 3 --full-runs 1`。改末尾冷暖节点的 320px 快速预览中位数 **16.5 ms**，清晰度后再改冷暖 **25.7 ms**，同参数缓存命中 **2.5 ms**；1024px 完整预览约 **649–809 ms**；松手提交 **821 ms**；全尺寸 9 节点渲染 **27.8 s**。快速预览相对全尺寸约 **1080–1680×**，相对 1024px 完整预览约 **31–39×**。口径与限制见 [docs/performance.md](docs/performance.md)。
 
@@ -235,6 +238,7 @@ python main.py substyle check mono_quiet build/calibrations/mono_quiet.json 输�
 | 文档 | 内容 |
 | --- | --- |
 | [docs/studio.md](docs/studio.md) | **Studio 用户手册 + 技术参考**：启动 / 参数 / 界面导览 / 工作流 / HTTP API 路由表 / 快速预览与提交 / 归一化蒙版与 `ProxyPreviewSession` / 本地信任模型 / 隐私与存储 / 限制 / 排障 / Stage 11 配方与校准接入 |
+| [docs/studio-quickstart-zh.md](docs/studio-quickstart-zh.md) · [docs/studio-quickstart-en.md](docs/studio-quickstart-en.md) | Windows 一键包买家说明：双击启动、自适应自动调色、画笔蒙版、RAW / 16-bit 导出、A/B 打分与风格度量 |
 | [docs/performance.md](docs/performance.md) | **性能基准**：方法 / 环境 / 12MP 数据 / 快速预览口径与诚实限制 / 复现命令 / 导出耗时 / 与旧实现对比 |
 | [docs/lean-core.md](docs/lean-core.md) | 可选功能包裁剪 / “剪半仍跑”实验：删除比例、剩余核心、核心测试与 CLI、导入时间、复现脚本与限制 |
 | [docs/substyles.md](docs/substyles.md) | 参考库（9 来源）、7 个子风格与四类操作逻辑、52 项度量口径、`substyle-calibration/1.1` 双层软 IQR、配方与检查语义、局限 |

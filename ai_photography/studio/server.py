@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import mimetypes
+import sys
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from typing import Any, Mapping
@@ -19,7 +20,18 @@ from ..substyles.errors import SubstyleError
 from .errors import StudioError
 from .state import StudioState
 
-_STATIC_DIR = Path(__file__).with_name("static")
+def studio_static_dir() -> Path:
+    """返回 Studio 静态资源目录；PyInstaller 冻结包从 ``_MEIPASS`` 读取。"""
+    if getattr(sys, "frozen", False):
+        bundle_root = getattr(sys, "_MEIPASS", None)
+        if bundle_root:
+            bundled = Path(bundle_root) / "ai_photography" / "studio" / "static"
+            if bundled.is_dir():
+                return bundled
+    return Path(__file__).with_name("static")
+
+
+_STATIC_DIR = studio_static_dir()
 _MAX_BODY_BYTES = 8 * 1024 * 1024
 _CONTENT_TYPES = {
     ".html": "text/html; charset=utf-8",

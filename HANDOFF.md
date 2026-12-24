@@ -17,7 +17,7 @@ git log --oneline --decorate -8
 /workspace/writecould/.venv/bin/python -m unittest discover -s ai_photography/tests -t . -v
 ```
 
-- 当前预期：测试 **367 个全过**，版本 `0.12.1`，分支 `grokbot-main`。
+- 当前预期：测试 **373 个全过**，版本 `0.12.1`。Windows 一键 Studio 包见 `scripts/build_windows.ps1` 与 `docs/studio-quickstart-zh.md`；WriteCould 是自适应调色引擎，不出售静态 LUT 包。
 - 已完成底座与闭环：
   - **第十阶段**：高光 `>1.0` 余量保留、16-bit PNG/TIFF 无损导出、Display P3 / Adobe RGB ICC 自动转 sRGB、`rawpy` 相机 RAW 直读、`BlackAndWhiteMixAdjustment`、`ClarityEffect`（仅正向）、`SplitToneEffect`（OKLab 高彩保护）、第 9 预设 `mono`、`AutoMaskPlanner(monochrome=True)`。
   - **第十一阶段**：抗 8×8 JPEG 块伪影中频清晰度、`substyle-calibration/1.1`（向后兼容 `1`）场景准入 vs 后期可调双层软 IQR 校准与连续 `deviation_score`、`AutoMaskPlanner.detect_regions` + `MaskSubject.DEFINED_REGION`、全部 7 个确定性非生成式子风格配方（`recipe_available`，切换风格时按 `AdjustmentNode.group` 替换旧 `style:*` 基底防重复堆叠）、`TrainingSample 1.1` 成对偏好导出、`AgentToolbox` 补齐 5 个 Stage 8–11 工具（23 基础 + 7 工程/训练 = 30 个）以及 `main.py substyle apply`。

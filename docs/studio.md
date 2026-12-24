@@ -46,7 +46,7 @@ python main.py studio --store build/studio_projects --dataset-dir build/studio_t
 
 - 启动后终端打印 `本地调色台已启动：http://127.0.0.1:8765/` 与数据集 / 工程 / 导出目录；`--host 0.0.0.0` 时打印局域网访问提示。按 `Ctrl+C` 停止并关闭工程数据库。
 - 用现代 Chrome / Edge 打开（需要 JavaScript）；无旧浏览器兼容承诺。页面无外部资源请求；CSP / 安全响应头不是本 Studio 的模型（见 §7）。
-- 端口被占用时换端口。Studio 不提供“自动打开浏览器”开关，复制终端 URL 即可。
+- `python main.py studio` 在端口被占用时需要手动换端口。一键启动请用 `python -m ai_photography.studio.launcher` 或 Windows 包中的 `WriteCould-Studio.exe`：默认绑定 `127.0.0.1`，`8765` 被占用时自动改用空闲端口，服务就绪后打开默认浏览器，关闭窗口或 `Ctrl+C` 后干净退出。买家说明见 [studio-quickstart-zh.md](studio-quickstart-zh.md)。
 
 ## 3. 界面导览
 
@@ -378,7 +378,7 @@ StudioState（加载 / 风格 / 节点 / 蒙版 / 校准 / 候选 / 工程 / 导
 
 ## 12. 测试与 smoke 验证
 
-- **自动化测试**：`python -m unittest discover -s ai_photography/tests -t .` → **367 个测试全部通过**（Stage 12 基线 352，自动调色 6 个，快速预览 4 个，惰性导入 5 个）。Stage 12 相关测试：`test_stage12_normalized_masks_and_proxy.py`（12 个：归一化蒙版与 resize、1024 代理 / 前缀缓存 / 暂态预览 / commit / 全尺寸导出）、`test_stage12_studio_http.py`（10 个：静态页 / 状态、加载与错误、HTTP 预览 / commit、风格切换、校准检查、蒙版、8/16-bit 导出与路径保护、A/B 导出、工程、CLI 默认回环与局域网提示）、`test_stage12_fast_preview.py`（快速预览：`fast` 语义 / 默认不变 / 无历史审计 / 缓存 / commit 一次 / JPEG 320）、`test_stage12_lean_imports.py`（惰性导出与裁剪副本行为）。
+- **自动化测试**：`python -m unittest discover -s ai_photography/tests -t .` → **373 个测试全部通过**（Stage 12 基线 352，自动调色 6 个，快速预览 4 个，惰性导入 5 个，Studio 一键启动 6 个）。Stage 12 相关测试：`test_stage12_normalized_masks_and_proxy.py`（12 个：归一化蒙版与 resize、1024 代理 / 前缀缓存 / 暂态预览 / commit / 全尺寸导出）、`test_stage12_studio_http.py`（10 个：静态页 / 状态、加载与错误、HTTP 预览 / commit、风格切换、校准检查、蒙版、8/16-bit 导出与路径保护、A/B 导出、工程、CLI 默认回环与局域网提示）、`test_stage12_fast_preview.py`（快速预览：`fast` 语义 / 默认不变 / 无历史审计 / 缓存 / commit 一次 / JPEG 320）、`test_stage12_lean_imports.py`（惰性导出与裁剪副本行为）。
 - **浏览器 smoke**：2026-12-23 打开 `http://127.0.0.1:8767/`，加载本地黑白建筑照，应用 `mono_quiet`，死黑占比 0.343 → 0.000，导出 1773×2364 PNG；再加载合成演示图并应用 `filmic`。截图见 [images/studio-overview.png](images/studio-overview.png)，画面是合成演示图。
 - **复跑**：用浏览器打开 `python main.py studio` 给出的本机地址，按路径加载、套风格、导出。页面元素 id 见 `static/index.html`。本地旧脚本 `build/team/grokbot_smoke.mjs` 在 2026-12-22 跑到 31/33，失败项是子风格与 clarity commit 超时，不能当作通过证明。
 

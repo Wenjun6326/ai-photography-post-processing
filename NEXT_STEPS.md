@@ -14,7 +14,7 @@
 
 ## 1. 当前基线 / 不可破坏的红线
 
-- 版本 `0.12.1`；测试 **367 个全过**；当前工作区在 `grokbot-main`（未合入 `main`）；运行依赖仍仅 `numpy`、`opencv-python-headless`、`rawpy`（Web 调色台只用 Python 标准库 `http.server`）。
+- 版本 `0.12.1`；测试 **373 个全过**；运行依赖仍仅 `numpy`、`opencv-python-headless`、`rawpy`（Web 调色台只用 Python 标准库 `http.server`）。Windows 一键包用 `requirements-build.txt` 中的 PyInstaller 构建 `WriteCould-Studio-Windows.zip`。
 - **摄影后期六大底线**：非生成式、非破坏性、原图只读、不覆盖原图、不增删物体、不改结构纹理；所有编辑必须经 `Editor` + `ContentGuard` + 只追加 `AuditLog`；`ClarityEffect` 严格仅正向（不做假景深模糊）；切换风格时按 `AdjustmentNode.group` 替换旧 `style:*` 基底，不重复堆叠多个 `FilmicToneEffect`。
 - **工程新红线（2026-12-19 用户确认）**：
   - **禁止 99% 代码注释**（见 `CLAUDE.md`）：靠清晰代码、严格类型注解、Lint 规则和测试堵死问题，不写叙述性行内注释，不用 `# noqa` / `# pragma: no cover` 糊弄；
