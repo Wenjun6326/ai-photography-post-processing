@@ -37,10 +37,8 @@
 
 **环境**：Python ≥ 3.11；普通 CPU 即可，无需 GPU、无需 Node.js / npm。运行依赖只有 `numpy`、`opencv-python-headless`、`rawpy`（相机 RAW）；SQLite 与本地 HTTP 服务使用 Python 标准库。
 
-当前公开版本在 `grokbot-main`。默认分支 `main` 仍是 Stage 11，还没有 Studio。
-
 ```bash
-git clone -b grokbot-main https://github.com/Wenjun6326/ai-photography-post-processing.git
+git clone https://github.com/Wenjun6326/ai-photography-post-processing.git
 cd ai-photography-post-processing
 
 # 1) 安装
@@ -212,7 +210,7 @@ python main.py substyle check mono_quiet build/calibrations/mono_quiet.json 输�
 | 本地调色台 | `studio/`、`core/proxy.py` | `state.py` 状态机（加载 / 风格 / 蒙版 / 校准 / 候选 / 工程 / 导出 / 快速预览）；`server.py`（标准库 HTTP 路由）；零构建 `static/` |
 | 入口 | `main.py`、`examples/` | CLI（`edit / demo / analyze / tools / looks / style / auto / substyle / studio`）与各阶段可运行示例 |
 
-**可选功能包与核心的边界**：`substyles/`、`agent/`、`storage/`、`training/`、`auto/`、`studio/`、`masks/heuristic.py + directory.py` 是可裁剪的可选切片；核心（`Editor`、`Pipeline`、调整、效果、几何 / 画笔蒙版、分析、I/O、风格预设、守卫 / 审计 / 历史）可独立运行。`grokbot-main` 上已有惰性导入解耦与 `scripts/lean_core_check.py` 验证脚本；删除可选包后核心仍能编辑、导出并通过核心测试。数字、命令与限制见 **[docs/lean-core.md](docs/lean-core.md)**。
+**可选功能包与核心的边界**：`substyles/`、`agent/`、`storage/`、`training/`、`auto/`、`studio/`、`masks/heuristic.py + directory.py` 是可裁剪的可选切片；核心（`Editor`、`Pipeline`、调整、效果、几何 / 画笔蒙版、分析、I/O、风格预设、守卫 / 审计 / 历史）可独立运行。仓库已有惰性导入解耦与 `scripts/lean_core_check.py` 验证脚本；删除可选包后核心仍能编辑、导出并通过核心测试。数字、命令与限制见 **[docs/lean-core.md](docs/lean-core.md)**。
 
 ---
 

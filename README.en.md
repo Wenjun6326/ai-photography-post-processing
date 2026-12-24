@@ -29,10 +29,8 @@ The original photo is always read-only. Every change is a reversible, toggleable
 
 **Requirements**: Python ≥ 3.11; any modern CPU (no GPU, no Node.js / npm). Runtime dependencies are only `numpy`, `opencv-python-headless`, and `rawpy` (camera RAW); SQLite and the local HTTP server come from the standard library.
 
-This public build lives on `grokbot-main`. Default branch `main` is still Stage 11 and does not include Studio.
-
 ```bash
-git clone -b grokbot-main https://github.com/Wenjun6326/ai-photography-post-processing.git
+git clone https://github.com/Wenjun6326/ai-photography-post-processing.git
 cd ai-photography-post-processing
 
 # 1) Install
