@@ -245,8 +245,8 @@ python main.py substyle check mono_quiet build/calibrations/mono_quiet.json 输�
 | [docs/auto-masks.md](docs/auto-masks.md) | 启发式 / 外部模型两条蒙版路径、`AutoMaskPlanner` 规则、覆盖率阈值、验证结果、已知局限 |
 | [docs/research/perceptual-soft-looks.md](docs/research/perceptual-soft-looks.md) | 感知友好柔和写实调色的调研、算法依据、新旧指标与局限 |
 | [README.en.md](README.en.md) | English overview（简版；详细文档以中文为准） |
-| [HANDOFF.md](HANDOFF.md) · [NEXT_STEPS.md](NEXT_STEPS.md) · [PROGRESS.md](PROGRESS.md) · [CLAUDE.md](CLAUDE.md) | 交接、下一步执行计划、进度与长期工程规则（面向维护者 / 接手的代理） |
-| [.cursor/skills/ai-photo-post-processing/SKILL.md](.cursor/skills/ai-photo-post-processing/SKILL.md) | 大白话实战手册：10 分钟上手、Studio 用法、常见任务、排雷、红线与交付清单 |
+| [CLAUDE.md](CLAUDE.md) | 产品意图与测试命令 |
+| [.cursor/skills/ai-photo-post-processing/SKILL.md](.cursor/skills/ai-photo-post-processing/SKILL.md) | 大白话实战手册：10 分钟上手、Studio 用法、常见任务与排雷 |
 | [examples/](examples/) | 各阶段可运行示例：基础调整、局部蒙版、分析 / 风格、工程、工具模拟、自动蒙版、子风格 |
 
 ---

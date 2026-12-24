@@ -351,7 +351,6 @@ python main.py auto build/flower/DSC09080.webp build/auto_flower.jpg
 | `docs/images/auto_masks_demo.jpg` | 合成彩色风景自动蒙版对照（可提交） |
 | `docs/images/auto_masks_bw_demo.jpg` | 合成黑白建筑自动蒙版对照（可提交） |
 | `build/auto_stage8/` | 本地真实照片自动蒙版结果、对照与工程 / 训练样本（不提交） |
-| `HANDOFF.md` / `PROGRESS.md` | 交接文档与进度文档（供 Codex / Grok Bot 接手） |
 
 ## 9. 下一步建议（优先级）
 
@@ -365,4 +364,4 @@ python main.py auto build/flower/DSC09080.webp build/auto_flower.jpg
    或调阈值；保持节点与审计可追溯；
 5. **更多类别与场景**：人物肤色保护、建筑 / 夜景 / 雪景 / 霓虹专项评估；
 6. **评估**：在更多真实照片上做人工 A/B 与蒙版准确率统计，避免只凭少数样本调参；
-   记录失败案例（误检 / 漏检）到 `PROGRESS.md`。
+   记下失败案例（误检 / 漏检）。
